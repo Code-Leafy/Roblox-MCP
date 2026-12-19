@@ -1,0 +1,56 @@
+{
+  "name": "roblox-mcp",
+  "version": "1.0.0",
+  "description": "MCP server that lets AI clients inspect, execute, and automate a Roblox client through a loopback HTTP bridge — 139 capability-gated tools, no guessed executor calls.",
+  "type": "module",
+  "main": "dist/server.js",
+  "license": "MIT",
+  "author": {
+    "name": "Code-Leafy",
+    "url": "https://github.com/Code-Leafy"
+  },
+  "homepage": "https://github.com/Code-Leafy/Roblox-MCP#readme",
+  "bugs": {
+    "url": "https://github.com/Code-Leafy/Roblox-MCP/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Code-Leafy/Roblox-MCP.git"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "roblox",
+    "luau",
+    "ai-agents",
+    "executor",
+    "automation",
+    "typescript"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist",
+    "roblox",
+    "opencode.json.example",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/server.js",
+    "dev": "tsc --watch",
+    "test": "npm run build && node --experimental-strip-types --test test/"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.5.0"
+  }
+}
