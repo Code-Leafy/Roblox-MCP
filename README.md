@@ -18,8 +18,6 @@ it needs.
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-green?logo=node.js)](https://nodejs.org)
 [![Downloads](https://img.shields.io/github/downloads/Code-Leafy/Roblox-MCP/total?label=release%20downloads)](https://github.com/Code-Leafy/Roblox-MCP/releases)
-[![Stars](https://img.shields.io/github/stars/Code-Leafy/Roblox-MCP)](https://github.com/Code-Leafy/Roblox-MCP/stargazers)
-[![Forks](https://img.shields.io/github/forks/Code-Leafy/Roblox-MCP)](https://github.com/Code-Leafy/Roblox-MCP/forks)
 
 **139 tools · 7 resources · 3 prompts · loopback-only · no guessed calls · 1200+ tests**
 
@@ -439,6 +437,10 @@ see [`docs/RELEASE.md`](docs/RELEASE.md) and [`CHANGELOG.md`](CHANGELOG.md).
 
 Host-side tools require Windows; executor-side tools run anywhere Node + a supporting
 executor do.
+
+## Star history
+
+[![Star History Chart](https://api.star-history.com/svg?repos=Code-Leafy/Roblox-MCP&type=Date)](https://star-history.com/#Code-Leafy/Roblox-MCP&Date)
 
 ## License
 
