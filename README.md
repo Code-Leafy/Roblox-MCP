@@ -440,7 +440,7 @@ executor do.
 
 ## Star history
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Code-Leafy/Roblox-MCP&type=Date)](https://star-history.com/#Code-Leafy/Roblox-MCP&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=Code-Leafy/Roblox-MCP&type=Date&theme=dark)](https://star-history.com/#Code-Leafy/Roblox-MCP&Date)
 
 ## License
 
