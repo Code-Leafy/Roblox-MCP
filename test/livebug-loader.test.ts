@@ -57,7 +57,7 @@ const drawingBlock: string = sliceBetween("HANDLERS.drawing_list = function", "-
 const uiBlock: string = sliceBetween("HANDLERS.ui_text = function", "-- Heap string harvest (heap_strings): gated on getgc.");
 const findBlock: string = sliceBetween("HANDLERS.instance_find = function", "-- [explorer:class_histogram]");
 const provenanceBlock: string = sliceBetween("HANDLERS.script_provenance = function", "HANDLERS.status_pill");
-const cacheHelperBlock: string = sliceBetween("-- Bounded snapshot caches (MB-36a/MB-36b)", "-- Deterministic ordering + offset paging");
+const cacheHelperBlock: string = sliceBetween("-- Bounded snapshot caches.", "-- Deterministic ordering + offset paging");
 const pagingHelperBlock: string = sliceBetween("-- Deterministic ordering + offset paging for list-style jobs", "-- Client identity.");
 
 // ---------------------------------------------------------------------------
