@@ -1050,7 +1050,7 @@ serializeValue = function(v, depth, seen)
 end
 
 ----------------------------------------------------------------------
--- Bounded snapshot caches (MB-36a/MB-36b). Short TTL, keyed, LRU-capped,
+-- Bounded snapshot caches. Short TTL, keyed, LRU-capped,
 -- with an explicit refresh bypass. A cached entry is a plain table the
 -- caller owns; the cache only stamps createdAt/lastUsed/ageMs/snapshotId.
 ----------------------------------------------------------------------
@@ -2267,7 +2267,7 @@ local EXPLORER_MAX_PROPS = 200
 local EXPLORER_FIND_MAX_LIMIT = 500
 local EXPLORER_FIND_MATCH_CAP = 10000
 local EXPLORER_SCAN_CAP = 200000
--- MB-36a: bounded snapshot cache for instance_find paging. Page N+1 reuses
+-- Bounded snapshot cache for instance_find paging. Page N+1 reuses
 -- the page-1 snapshot when root + every filter signature matches; TTL 30s,
 -- refresh:true bypasses, at most 4 snapshots kept (LRU).
 local INSTANCE_FIND_CACHE_TTL_MS = 30000
@@ -2590,7 +2590,7 @@ HANDLERS.instance_find = function(payload)
     rootPath = payload.rootPath
   end
 
-  -- MB-36a: bounded snapshot cache. Paging must not re-scan the whole
+  -- Bounded snapshot cache. Paging must not re-scan the whole
   -- descendant list per page: the key covers root + every filter, while
   -- limit/cursor only page the cached match list, so page N+1 returns exactly
   -- the same rows as a fresh scan of a stable tree. TTL 30s, LRU cap 4,
@@ -5373,7 +5373,7 @@ HANDLERS.click = function(payload)
     if ok then return v end
     return nil
   end
-  -- Coordinate honesty (MB-43/MB-44): click coordinates are viewport pixels.
+  -- Coordinate honesty: click coordinates are viewport pixels.
   -- Clamp into the live camera viewport (points outside are swallowed by the
   -- GUI hit test), echo requested vs effective, and report the GUI objects at
   -- the point so a miss is diagnosable instead of a silent {ok:true}.
@@ -6301,7 +6301,7 @@ end
 -- Honest best-effort: getcallingscript may return nil outside a call/hook
 -- context, and getscriptfromthread needs a thread. Both are reported as-is.
 
--- MB-36b: the script inventory (getscripts / descendant walk) behind
+-- The script inventory (getscripts / descendant walk) behind
 -- script_provenance is expensive and barely changes between calls. One
 -- snapshot, 30s TTL, refresh:true forces a rescan (an explicit refresh never
 -- returns the stale entry).
@@ -6342,7 +6342,7 @@ HANDLERS.script_provenance = function(payload)
   else
     out.scriptFromThreadSkipped = "missing capability: getscriptfromthread"
   end
-  -- Script inventory with a warm cache (MB-36b): additive count + cache
+  -- Script inventory with a warm cache: additive count + cache
   -- state; a scan failure never fails the provenance response.
   local invNow = osClockMs()
   local invRefresh = payload.refresh == true
