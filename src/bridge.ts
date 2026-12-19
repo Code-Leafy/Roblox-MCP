@@ -538,7 +538,11 @@ const MAX_LOGS = 10000;
 const MAX_BODY = 64 * 1024 * 1024;
 const POLL_MS = 10_000;
 const DEBUG = !!process.env.ROBLOX_MCP_DEBUG;
-function dbg(...args: unknown[]): void { if (DEBUG) console.error("[bridge-debug]", ...args); }
+function dbg(...args: unknown[]): void {
+  // Strip CR/LF from string args so client-influenced values cannot forge
+  // extra log lines (log injection).
+  if (DEBUG) console.error("[bridge-debug]", ...args.map((a) => (typeof a === "string" ? a.replace(/[\r\n]+/g, " ") : a)));
+}
 const DEFAULT_JOB_TIMEOUT_MS = 30_000;
 const DEFAULT_OFFLINE_AFTER_MS = 60_000;
 const DEFAULT_SESSION_TTL_MS = 120_000;

@@ -40,6 +40,7 @@
  * return verified:false with explanatory notes for every built roblox://
  * string. Strings only — this module never launches anything.
  */
+import { randomUUID } from "node:crypto";
 
 /** Minimal fetch surface we rely on (real fetch satisfies it; mocks may too). */
 export type FetchFn = (input: string, init?: Record<string, unknown>) => Promise<unknown>;
@@ -391,11 +392,7 @@ function headerGet(headers: unknown, name: string): string | null {
 }
 
 function genSessionId(): string {
-  const c = (globalThis as { crypto?: { randomUUID?: unknown } }).crypto;
-  if (c && typeof c.randomUUID === "function") {
-    return String((c.randomUUID as () => unknown).call(c));
-  }
-  return `roblox-web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return randomUUID();
 }
 
 const defaultSleep = (ms: number): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
