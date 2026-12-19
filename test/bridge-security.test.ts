@@ -291,6 +291,10 @@ test("loader distribution: served /loader.lua embeds the token (no placeholder);
     assert.ok(served.includes(`local BRIDGE_TOKEN_PLACEHOLDER = "__ROBLOX_MCP_BRIDGE_" .. "TOKEN__"`), "guard placeholder construction intact in served copy");
     assert.ok(served.includes("if BRIDGE_TOKEN == BRIDGE_TOKEN_PLACEHOLDER then"), "guard compares against the constructed placeholder, not the token");
     assert.ok(served.includes('"x-roblox-mcp-token"'), "loader sends the x-roblox-mcp-token header");
+    // Port substitution: the served BRIDGE_URL must name THIS bridge's port
+    // (ephemeral in tests), not the on-disk default 8787.
+    const servedPort = new URL(base).port;
+    assert.ok(served.includes(`local BRIDGE_URL = "http://127.0.0.1:${servedPort}"`), "served BRIDGE_URL carries the bound port");
     const rawDisk: string = readFileSync(resolve(import.meta.dirname, "..", "roblox", "loader.lua"), "utf8");
     assert.ok(rawDisk.includes("__ROBLOX_MCP_BRIDGE_TOKEN__"), "raw loader.lua keeps the placeholder");
     assert.ok(!rawDisk.includes(TOKEN), "raw loader.lua contains no secret");

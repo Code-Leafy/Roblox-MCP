@@ -2119,6 +2119,11 @@ export class Bridge {
             if (fi >= 0) text = text.slice(0, fi) + this.token + text.slice(fi + TOKEN_PLACEHOLDER.length);
           }
         }
+        // Served copy ONLY: rewrite the port in the BRIDGE_URL assignment to
+        // the port this bridge actually bound, so a non-default
+        // ROBLOX_MCP_PORT works straight from GET /loader.lua with no manual
+        // loader edit (anchored to the const assignment, first occurrence).
+        text = text.replace(/(local BRIDGE_URL = "http:\/\/127\.0\.0\.1:)\d+(")/, `$1${this.port}$2`);
         const data = Buffer.from(text, "utf8");
         res.writeHead(200, { "content-type": "text/x-lua", "content-length": data.length, ...this.protocolHeaders() });
         res.end(data);
