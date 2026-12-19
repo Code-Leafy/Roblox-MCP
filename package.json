@@ -43,7 +43,7 @@
     "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
     "dev": "tsc --watch",
-    "test": "npm run build && node --experimental-strip-types --test test/"
+    "test": "npm run build && node --experimental-strip-types --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
