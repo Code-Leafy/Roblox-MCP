@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 533" width="1600" height="533" role="img" aria-label="Roblox-MCP banner: schematic of a terminal connected to a voxel game world">
+  <defs>
+    <pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse">
+      <path d="M46 0H0V46" fill="none" stroke="#1d2126" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="vig" cx="50%" cy="46%" r="78%">
+      <stop offset="58%" stop-color="#000" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0.42"/>
+    </radialGradient>
+  </defs>
+
+  <!-- paper -->
+  <rect width="1600" height="533" fill="#14161a"/>
+  <rect width="1600" height="533" fill="url(#grid)"/>
+  <rect width="1600" height="533" fill="url(#vig)"/>
+
+  <!-- corner registration ticks -->
+  <g stroke="#3a4048" stroke-width="2" fill="none">
+    <path d="M28 52V28H52"/>
+    <path d="M1548 52V28H1572"/>
+    <path d="M28 481V505H52"/>
+    <path d="M1548 481V505H1572"/>
+  </g>
+
+  <!-- connector lines: terminal -> world -->
+  <g fill="none" stroke="#4b545f" stroke-width="1.6" stroke-dasharray="7 6">
+    <path d="M520 250 H660 L700 210"/>
+    <path d="M520 300 H640 L690 330"/>
+    <path d="M520 352 H700 L760 390"/>
+  </g>
+  <g fill="#14161a" stroke="#7d8791" stroke-width="2">
+    <circle cx="520" cy="250" r="5"/>
+    <circle cx="520" cy="300" r="5"/>
+    <circle cx="520" cy="352" r="5"/>
+    <circle cx="700" cy="210" r="5"/>
+    <circle cx="690" cy="330" r="5"/>
+  </g>
+  <circle cx="760" cy="390" r="5" fill="#c93a3a" stroke="#e05555" stroke-width="2"/>
+
+  <!-- terminal window -->
+  <g>
+    <rect x="88" y="140" width="432" height="262" rx="10" fill="#0c0e10" stroke="#343b43" stroke-width="2"/>
+    <line x1="88" y1="182" x2="520" y2="182" stroke="#262c33" stroke-width="2"/>
+    <circle cx="116" cy="161" r="6" fill="#3d454f"/>
+    <circle cx="140" cy="161" r="6" fill="#3d454f"/>
+    <circle cx="164" cy="161" r="6" fill="#c93a3a"/>
+    <!-- code bars -->
+    <g fill="#646e79">
+      <rect x="116" y="206" width="150" height="9" rx="2"/>
+      <rect x="116" y="228" width="96" height="9" rx="2" fill="#8b96a1"/>
+      <rect x="116" y="250" width="210" height="9" rx="2"/>
+      <rect x="116" y="272" width="70" height="9" rx="2"/>
+      <rect x="116" y="294" width="178" height="9" rx="2" fill="#8b96a1"/>
+      <rect x="116" y="316" width="118" height="9" rx="2"/>
+      <rect x="116" y="338" width="58" height="9" rx="2" fill="#c93a3a"/>
+      <rect x="116" y="360" width="196" height="9" rx="2"/>
+    </g>
+    <g fill="#aeb7c0">
+      <rect x="222" y="228" width="54" height="9" rx="2"/>
+      <rect x="200" y="294" width="38" height="9" rx="2"/>
+    </g>
+    <rect x="322" y="360" width="10" height="14" fill="#c9ced6"/>
+  </g>
+
+  <!-- base platform (isometric slab) -->
+  <g stroke="#3d454f" stroke-width="1.6" stroke-linejoin="round">
+    <polygon points="980,300 1240,150 1500,300 1240,450" fill="#262b31"/>
+    <polygon points="980,300 1240,450 1240,486 980,336" fill="#1b1f24"/>
+    <polygon points="1240,450 1500,300 1500,336 1240,486" fill="#15181c"/>
+  </g>
+
+  <!-- voxel tower blocks -->
+  <g stroke="#454e59" stroke-width="1.6" stroke-linejoin="round">
+    <!-- block A (tall, left) -->
+    <polygon points="1065,205 1135,245 1065,285 995,245" fill="#31363e"/>
+    <polygon points="995,245 1065,285 1065,370 995,330" fill="#22262c"/>
+    <polygon points="1065,285 1135,245 1135,330 1065,370" fill="#191d22"/>
+    <!-- block B (short, middle) -->
+    <polygon points="1180,255 1248,294 1180,333 1112,294" fill="#2c3139"/>
+    <polygon points="1112,294 1180,333 1180,405 1112,366" fill="#20242a"/>
+    <polygon points="1180,333 1248,294 1248,366 1180,405" fill="#171b1f"/>
+    <!-- block C (right) -->
+    <polygon points="1330,232 1396,270 1330,308 1264,270" fill="#31363e"/>
+    <polygon points="1264,270 1330,308 1330,382 1264,344" fill="#22262c"/>
+    <polygon points="1330,308 1396,270 1396,344 1330,382" fill="#191d22"/>
+    <!-- stacked cube on B -->
+    <polygon points="1180,205 1226,228 1180,251 1134,228" fill="#3a4049"/>
+    <polygon points="1134,228 1180,251 1180,294 1134,271" fill="#272c33"/>
+    <polygon points="1180,251 1226,228 1226,271 1180,294" fill="#1d2127"/>
+  </g>
+
+  <!-- red teleport pad on block A top -->
+  <g stroke-linejoin="round">
+    <polygon points="1065,228 1106,250 1065,272 1024,250" fill="#a92f2f" stroke="#d64a4a" stroke-width="1.6"/>
+    <polygon points="1065,238 1092,252 1065,266 1038,252" fill="#c93a3a"/>
+  </g>
+
+  <!-- floating shards -->
+  <g stroke="#454e59" stroke-width="1.4" stroke-linejoin="round">
+    <polygon points="920,180 952,198 920,216 888,198" fill="#2c3139"/>
+    <polygon points="888,198 920,216 920,246 888,228" fill="#20242a"/>
+    <polygon points="920,216 952,198 952,228 920,246" fill="#171b1f"/>
+    <polygon points="1446,168 1472,183 1446,198 1420,183" fill="#2c3139"/>
+    <polygon points="1420,183 1446,198 1446,222 1420,207" fill="#20242a"/>
+    <polygon points="1446,198 1472,183 1472,207 1446,222" fill="#171b1f"/>
+  </g>
+
+  <!-- small plus marks / survey crosses -->
+  <g stroke="#4b545f" stroke-width="2">
+    <path d="M820 120h16M828 112v16"/>
+    <path d="M1488 420h16M1496 412v16"/>
+    <path d="M760 452h14M767 445v14"/>
+  </g>
+
+  <!-- annotations -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#5d6773">
+    <text x="88" y="446" font-size="17" letter-spacing="3">FIG.01 — LOCAL BRIDGE</text>
+    <text x="1280" y="512" font-size="17" letter-spacing="3" text-anchor="end">127.0.0.1 : 8787</text>
+    <text x="1170" y="120" font-size="15" letter-spacing="3">SCAN FIRST</text>
+  </g>
+</svg>

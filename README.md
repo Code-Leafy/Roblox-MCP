@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/banner.svg" alt="Roblox-MCP — schematic of a terminal bridged to a voxel game world" width="100%">
+
 # Roblox-MCP
 
 ### Reverse-engineer any Roblox game with your AI — in minutes, not guesswork.
