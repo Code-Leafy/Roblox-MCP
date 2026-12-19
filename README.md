@@ -17,7 +17,7 @@ it needs.
 [![Release](https://img.shields.io/github/v/release/Code-Leafy/Roblox-MCP?label=release)](https://github.com/Code-Leafy/Roblox-MCP/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-green?logo=node.js)](https://nodejs.org)
-[![Downloads](https://img.shields.io/github/downloads/Code-Leafy/Roblox-MCP/total?label=release%20downloads)](https://github.com/Code-Leafy/Roblox-MCP/releases)
+[![Downloads](https://img.shields.io/github/downloads/Code-Leafy/Roblox-MCP/total?label=downloads)](https://github.com/Code-Leafy/Roblox-MCP/releases)
 
 **139 tools · 7 resources · 3 prompts · loopback-only · no guessed calls · 1200+ tests**
 
