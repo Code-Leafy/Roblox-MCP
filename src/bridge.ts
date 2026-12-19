@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { spawn } from "node:child_process";
+import { inspect } from "node:util";
 import { psQuote, powerShellArgs } from "./host/windows.js";
 import { handleProxyRequest, ProxyError } from "./host/proxy.js";
 import { VirtualFS, VfsError } from "./host/vfs.js";
@@ -539,9 +540,11 @@ const MAX_BODY = 64 * 1024 * 1024;
 const POLL_MS = 10_000;
 const DEBUG = !!process.env.ROBLOX_MCP_DEBUG;
 function dbg(...args: unknown[]): void {
-  // Strip CR/LF from string args so client-influenced values cannot forge
-  // extra log lines (log injection).
-  if (DEBUG) console.error("[bridge-debug]", ...args.map((a) => (typeof a === "string" ? a.replace(/[\r\n]+/g, " ") : a)));
+  // Flatten every arg through inspect() and strip CR/LF before logging, so
+  // client-influenced values cannot forge extra log lines (log injection).
+  if (!DEBUG) return;
+  const line = args.map((a) => (typeof a === "string" ? a : inspect(a))).join(" ").replace(/[\r\n]+/g, " ");
+  console.error(`[bridge-debug] ${line}`);
 }
 const DEFAULT_JOB_TIMEOUT_MS = 30_000;
 const DEFAULT_OFFLINE_AFTER_MS = 60_000;
