@@ -19,8 +19,10 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      # Test suite uses --experimental-strip-types (Node 22+); the built
+      # server itself runs on Node 20+ (see "engines" in package.json).
       matrix:
-        node: [20, 22]
+        node: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
