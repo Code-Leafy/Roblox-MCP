@@ -210,3 +210,12 @@ test("loader static: remote_list includes UnreliableRemoteEvent alongside Remote
   assert.match(block, /total = total \+ 1/);
   assert.match(block, /truncated = total > #out/);
 });
+
+test("bootstrapper: fetches the bridge-served loader with no secret in the repo copy", () => {
+  const boot: string = readFileSync(resolve(root, "roblox", "bootstrapper.lua"), "utf8");
+  assert.ok(boot.includes('"/loader.lua"'), "targets the local bridge loader endpoint");
+  assert.ok(boot.includes("loadstring"), "loadstrings the served copy");
+  assert.ok(boot.includes("could not fetch"), "failure guidance explains the server must be running");
+  assert.ok(!boot.includes("__ROBLOX_MCP_BRIDGE_TOKEN__"), "no token placeholder or secret in the bootstrapper");
+  assert.ok(boot.includes("QUICKSTART"), "compact quickstart present for code-only readers");
+});

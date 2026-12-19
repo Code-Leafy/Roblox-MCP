@@ -66,7 +66,11 @@ bridge on `http://127.0.0.1:8787`.
 
 ## 5. Load the loader into your executor
 
-Do this **once per game session**:
+Do this **once per game session**. Fastest: paste this one line into your
+executor and Execute —
+`loadstring(game:HttpGet("https://raw.githubusercontent.com/Code-Leafy/Roblox-MCP/main/roblox/bootstrapper.lua"))()`
+— it pulls the bridge-served loader (port + token substituted) from your PC.
+Or manually:
 
 1. Open `http://127.0.0.1:8787/loader.lua` in a browser (or open
    `roblox/loader.lua` in this repo) and copy the whole file.

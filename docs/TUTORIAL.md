@@ -208,6 +208,15 @@ the program at this path."* Roblox-MCP ships an example you can copy:
 
 ## Step 4 — Paste the loader into your executor (once per session)
 
+**Fastest way:** open your executor, paste this one line, press **Execute** —
+it fetches the real loader from the program running on your PC:
+
+```
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Code-Leafy/Roblox-MCP/main/roblox/bootstrapper.lua"))()
+```
+
+Then skip to "Say the magic words" below. Prefer doing it by hand? Same result:
+
 1. Open your Roblox executor and join any game you like.
 2. In your web browser, go to:
 

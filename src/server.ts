@@ -1,4 +1,16 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
+/**
+ * Roblox-MCP server entry point — start here if you only have the code.
+ *
+ * WHAT:  MCP server (stdio, 139 tools) + loopback bridge (127.0.0.1) linking
+ *        your AI client to roblox/loader.lua inside a Roblox executor.
+ * RUN:   npm install && npm run build && npm start
+ *        — or point your MCP client at dist/server.js (see mcp.example.json).
+ * ENV:   ROBLOX_MCP_PORT (default 8787) · ROBLOX_MCP_TOKEN (optional shared
+ *        secret) · ROBLOX_MCP_DEBUG=1 · ROBLOX_MCP_DYNAMIC_TOOLS=0.
+ * DOCS:  docs/TUTORIAL.md (beginners) · docs/GUIDE.md (setup) ·
+ *        docs/reference.md (tool contract) · SECURITY.md (threat model).
+ */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { anchoredStateDir, createBridge, isAddressInUse, probeExistingInstance, removeServerLock, shouldExitAsDuplicate, takeoverFromLockHolder, writeServerLock, type CapabilityReport } from "./bridge.js";

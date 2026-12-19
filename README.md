@@ -178,8 +178,11 @@ npm run build
 
 1. **Connect your client** — copy [`mcp.example.json`](mcp.example.json), fix the path to
    this repo's `dist/server.js`, restart the client.
-2. **Load the loader** — open `http://127.0.0.1:8787/loader.lua`, paste it into your
-   executor, Execute. Once per game session; re-pasting later takes over cleanly.
+2. **Load the loader** — paste this one line into your executor and Execute:
+   `loadstring(game:HttpGet("https://raw.githubusercontent.com/Code-Leafy/Roblox-MCP/main/roblox/bootstrapper.lua"))()`
+   (It pulls the real loader from your local bridge at `http://127.0.0.1:8787/loader.lua`,
+   token + port already substituted; opening that URL and pasting the whole file works too.)
+   Once per game session either way; re-pasting takes over cleanly.
 3. **Scan first, always** — `executor_status` → `executor_capabilities` → (optional)
    `executor_selftest`. Gated tools stay blocked until the scan lands — by design.
 

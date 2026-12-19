@@ -1,4 +1,12 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
+/**
+ * Loopback bridge between the MCP server and the in-game Luau loader.
+ * Binds 127.0.0.1 only. Every route requires the per-session token except
+ * GET /loader.lua — the loopback bootstrap that substitutes token + port
+ * into the served loader copy. Wire protocol v14 is versioned in lockstep
+ * with roblox/loader.lua: bump both sides together. Contract and endpoint
+ * table: docs/reference.md ("Bridge endpoints"). Entry point: src/server.ts.
+ */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

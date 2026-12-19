@@ -6,6 +6,17 @@
   Watermark: this header is part of the file; the original project
   lives at the URL above. Copies found elsewhere may be outdated or altered.
 
+  QUICKSTART (compact — this file plus the line below is all you need)
+    1. Start the Roblox-MCP server on this PC (MCP client or START.bat).
+    2. Execute the one-liner (fetches the bridge-served copy of this file):
+         loadstring(game:HttpGet("https://raw.githubusercontent.com/Code-Leafy/Roblox-MCP/main/roblox/bootstrapper.lua"))()
+       …or paste this ENTIRE file instead (fails closed without the bridge
+       token — the served copy from GET /loader.lua is the correct one).
+    3. In your AI chat: executor_status -> executor_capabilities
+       (scan first; gated tools stay locked until then).
+    Docs: docs/TUTORIAL.md (beginners) · docs/GUIDE.md (setup) ·
+          docs/reference.md (all tools) · SECURITY.md (safety).
+
   HOW TO USE
     1. Start the local bridge server (it listens on 127.0.0.1:8787 by default).
     2. In your executor, paste this ENTIRE file and execute it once.
