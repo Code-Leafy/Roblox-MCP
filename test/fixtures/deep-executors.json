@@ -1,0 +1,4254 @@
+{
+  "generatedAt": "2026-12-17T00:00:00Z",
+  "methodology": "Deep executor-landscape pass on top of research/executors.md + research/executor-api.json (74-API catalog). Every apiGroups / uniqueFeatures / score / quirk claim cites a URL in sourceUrls. Third-party scores come from the live WEAO API (https://weao.xyz/api/status/exploits, fetched 2026-12-17, User-Agent WEAO-3PService, 31 exploits: 22 script executors + 9 externals) or from a named aggregator (executors.us.com, rbx.lol, ScriptBlox, fandom) with its own URL; where no source existed the value is null and the entry says unverified. Externals (Matcha, Serotonin, Photon, Lumen, Axis, DX9WARE V2, Severe, Madius, Matrix Hub, Focus, Melatonin) are not script executors and have no sUNC score; they are listed in the MD only. Boundary: no injector internals, no anti-cheat evasion detail, no credentials/alts - status only.",
+  "scoreSources": {
+    "weao": "https://weao.xyz/api/status/exploits (live API, fetched 2026-12-17)",
+    "weaoDocs": "https://docs.whatexpsare.online/weao-api-reference/exploits",
+    "rbxLol": "https://rbx.lol/executor-api (397 functions, 34 executors, per-executor sUNC runs with test count+month)",
+    "executorsUsCom": "https://executors.us.com/compare (WEAO snapshot 17 Dec 2026, 30 tools)",
+    "executorsOnline": "https://www.executors.online/executors (WEAO mirror, refreshed every minute)",
+    "scriptblox": "https://scriptblox.com/executors (WEAO-backed live status)",
+    "fandom": "https://roblox-cheats.fandom.com/wiki/Executors (community table: Level / UNC / sUNC / owner / status)",
+    "cheatsupply": "https://cheatsupply.com/guides/best-roblox-executors (editorial ranking, Nov 2026)",
+    "note": "WEAO has no entry for KRNL, Fluxus, Arceus X, Codex, Hydrogen, Appleware, Swift, AWP, Trigon, Frost, Vitrum, Saiko, Mystery, Synapse X (legacy) - scores for those are null here or come from a named aggregator with lower confidence."
+  },
+  "executors": [
+    {
+      "name": "Appleware",
+      "status": "mobile",
+      "platforms": [
+        "iOS"
+      ],
+      "price": "Free",
+      "docsUrl": "https://applewareexecutor.org/",
+      "apiGroups": [
+        {
+          "name": "Appleware",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "iOS Roblox executor (Appleware Executor v2.0.7 on applewareexecutor.org)",
+        "executors.us.com: 92% sUNC iOS working"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "92% sUNC iOS"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "Only one aggregator source; not in WEAO snapshot.",
+        "Site itself is distribution only, no API docs."
+      ],
+      "sourceUrls": [
+        "https://applewareexecutor.org/",
+        "https://executors.us.com/compare"
+      ]
+    },
+    {
+      "name": "Arceus X",
+      "status": "mobile",
+      "platforms": [
+        "Android",
+        "iOS"
+      ],
+      "price": "Free / $7.47 per month (rbx.lol)",
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "Arceus X",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Arceus X NEO on fandom: Level 8, UNC 100%, sUNC 80%, owner SPDM Team, spdmteam.com",
+        "One of three Android executors with official rewrites (fandom trivia, alongside Delta X and CodeX)",
+        "executors.us.com lists Arceus X 90% sUNC; rbx.lol: $7.47/month Android+iOS"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://roblox-cheats.fandom.com/wiki/Executors",
+          "value": "Level 8, UNC 100%, sUNC 80%"
+        },
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "90% sUNC, Android+iOS"
+        },
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "no sUNC run, $7.47/month, Decompiler No"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "Not in WEAO snapshot; scores only from lower-confidence aggregators (80% vs 90% conflict).",
+        "Community safety accusations exist (mxsynry/ExecStats: 'reported to steal users' data since 2021') - unverified allegation, recorded only as reputation note.",
+        "No official API docs located."
+      ],
+      "sourceUrls": [
+        "https://roblox-cheats.fandom.com/wiki/Executors",
+        "https://executors.us.com/compare",
+        "https://rbx.lol/executor-api",
+        "https://github.com/mxsynry/ExecStats",
+        "https://spdmteam.com"
+      ]
+    },
+    {
+      "name": "Argon",
+      "status": "unknown",
+      "platforms": [
+        "Minecraft"
+      ],
+      "price": null,
+      "docsUrl": "https://argon.rip/docs/guides/executor/executor-functions/",
+      "apiGroups": [
+        {
+          "name": "Executor functions (UNC-compatible names in Minecraft)",
+          "count": null,
+          "examples": [
+            "identifyexecutor",
+            "version",
+            "request/http_request",
+            "WebSocket.connect (OnMessage/OnClose/Send/Close)",
+            "queue_on_teleport",
+            "getrenv",
+            "getrunningscripts",
+            "toclipboard",
+            "setrbxclipboard",
+            "get_hidden_gui",
+            "getsynasset",
+            "consoleprint",
+            "http.request"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Argon is a Minecraft executor that reimplements Roblox executor function names (UNC) wherever they mean something in Minecraft - a cross-game naming piggyback",
+        "version() returns the Minecraft version; identifyexecutor() returns 'Argon'"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "Not a Roblox executor - included because it documents Roblox UNC alias names (toclipboard, get_hidden_gui, getsynasset) as first-class aliases.",
+        "Confirms alias zoo: http_request=toclipboard=get_hidden_gui=getsynasset=consoleprint."
+      ],
+      "sourceUrls": [
+        "https://argon.rip/docs/guides/executor/executor-functions/"
+      ]
+    },
+    {
+      "name": "Athena",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free - Key (WEAO)",
+      "docsUrl": "https://getathena.gg/",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "WEAO: 96 UNC / 100 sUNC"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Free key-system executor: sUNC 100% with 96% legacy UNC (WEAO)",
+        "ScriptBlox: tied highest sUNC among updated Windows executors"
+      ],
+      "uncScore": 96,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://scriptblox.com/executors",
+          "value": "free, key system, sUNC 100%"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "keysystem": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "1.0.9",
+        "updateStatus": false
+      },
+      "quirks": [
+        "WEAO: outdated 3d as of 2026-12-17.",
+        "UNC 96 < sUNC 100 - legacy UNC tests some things sUNC no longer does."
+      ],
+      "sourceUrls": [
+        "https://getathena.gg/",
+        "https://weao.xyz/api/status/exploits",
+        "https://scriptblox.com/executors"
+      ]
+    },
+    {
+      "name": "AWP",
+      "status": "unknown",
+      "platforms": [],
+      "price": null,
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "AWP",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "Only evidence found is a YouTube setup-guide video ('Is AWP The Best Executor? 2025'); no docs, no score site, not in WEAO - unverified."
+      ],
+      "sourceUrls": [
+        "https://www.youtube.com/watch?v=avFamK0i13w"
+      ]
+    },
+    {
+      "name": "Bunni",
+      "status": "unknown",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$1.99 per day 1d free (rbx.lol)",
+      "docsUrl": "https://bunni.fun/",
+      "apiGroups": [
+        {
+          "name": "Bunni",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "rbx.lol: Decompiler Yes, $1.99/day with 1-day free trial",
+        "Not in WEAO snapshot"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "Decompiler Yes, no sUNC run published"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "rbx.lol-only listing; no score."
+      ],
+      "sourceUrls": [
+        "https://bunni.fun/",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Codex",
+      "status": "mobile",
+      "platforms": [
+        "Android"
+      ],
+      "price": "$4.99 per month (rbx.lol)",
+      "docsUrl": "https://codex.lol",
+      "apiGroups": [
+        {
+          "name": "Codex",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Android executor by Furky; fandom: Level 8, UNC 98%, owner Furky, codex.lol",
+        "rbx.lol: Decompiler Yes, Android $4.99/month; executors.us.com: 96% sUNC",
+        "mxsynry/ExecStats: 'uses core technology from Arceus X' (claim)"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://roblox-cheats.fandom.com/wiki/Executors",
+          "value": "Level 8, UNC 98%"
+        },
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "96% sUNC Android"
+        },
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "Decompiler Yes, $4.99/month"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "Not tracked by WEAO in the 2026-12-17 snapshot - scores only from aggregators (96 vs 98 conflict).",
+        "ScriptBlox lists Codex under Android with no public numeric sUNC shown in snippet.",
+        "No public docs site reached (codex.lol is a landing page)."
+      ],
+      "sourceUrls": [
+        "https://codex.lol",
+        "https://roblox-cheats.fandom.com/wiki/Executors",
+        "https://executors.us.com/compare",
+        "https://rbx.lol/executor-api",
+        "https://github.com/mxsynry/ExecStats"
+      ]
+    },
+    {
+      "name": "Cryptic",
+      "status": "unknown",
+      "platforms": [
+        "Android",
+        "iOS",
+        "macOS",
+        "Windows"
+      ],
+      "price": "EUR 4.50/month (rbx.lol) / €5.75 macOS / €4.25/week Windows",
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "Cryptic",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Multi-platform paid listing on rbx.lol: Android/iOS/macOS/Windows with decompiler Yes on every platform",
+        "executors.us.com: 82% sUNC Android"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "Decompiler Yes; runs on Android, iOS, macOS, Windows"
+        },
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "82% sUNC Android"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "Not in WEAO snapshot.",
+        "Only executor in this survey listed by marketplaces on all four platforms at once (rbx.lol) - unverified beyond that listing."
+      ],
+      "sourceUrls": [
+        "https://rbx.lol/executor-api",
+        "https://executors.us.com/compare",
+        "https://scriptblox.com/executors"
+      ]
+    },
+    {
+      "name": "Delta",
+      "status": "mobile",
+      "platforms": [
+        "Android",
+        "iOS"
+      ],
+      "price": "Free - Key (WEAO)",
+      "docsUrl": "https://docs.deltaexploits.gg/",
+      "apiGroups": [
+        {
+          "name": "Actors",
+          "count": null,
+          "examples": [
+            "getactors",
+            "getallactors",
+            "getactorthreads",
+            "getactorfromthread",
+            "getactorstates",
+            "actor.runonactor",
+            "run_on_actor",
+            "create_comm_channel",
+            "get_comm_channel",
+            "checkparallel",
+            "get_current_actor",
+            "ActorProxy"
+          ]
+        },
+        {
+          "name": "Luau states / proxies",
+          "count": null,
+          "examples": [
+            "getluastate",
+            "getgamestate",
+            "isactorstate",
+            "state.Execute",
+            "LuaStateProxy",
+            "ProtoProxy",
+            "Stopwatch",
+            "Duration"
+          ]
+        },
+        {
+          "name": "Closures",
+          "count": null,
+          "examples": [
+            "hookfunction",
+            "hookproto",
+            "isprotohooked",
+            "restoreproto",
+            "setstackhidden",
+            "isnewcclosure",
+            "clonefunction",
+            "restorefunction",
+            "getfunctionhash",
+            "newcclosure"
+          ]
+        },
+        {
+          "name": "Scripts",
+          "count": null,
+          "examples": [
+            "getfunctionbytecode",
+            "dumpbytecode",
+            "getscriptthread",
+            "isexecutorthread",
+            "getscriptfromthread",
+            "getscriptclosure",
+            "getsenv",
+            "decompile",
+            "getscriptbytecode"
+          ]
+        },
+        {
+          "name": "Signals",
+          "count": null,
+          "examples": [
+            "getconnections",
+            "firesignal",
+            "DeltaConnection",
+            "DeltaSignal",
+            "getsignalargumentsinfo",
+            "getsignalwhitelist",
+            "isconnectionenabled",
+            "setconnectionenabled",
+            "isluaconnection",
+            "iswaitingconnection",
+            "getconnectionthread",
+            "getconnectionfunction",
+            "isgamescriptconnection",
+            "cansignalreplicate",
+            "replicatesignal"
+          ]
+        },
+        {
+          "name": "Reflection",
+          "count": null,
+          "examples": [
+            "gethiddenproperties",
+            "getproperties",
+            "getbspval",
+            "getpcd",
+            "getrendersteppedlist",
+            "getsimulationradius",
+            "setsimulationradius",
+            "isnetworkowner",
+            "getproximitypromptduration",
+            "setproximitypromptduration"
+          ]
+        },
+        {
+          "name": "Input",
+          "count": null,
+          "examples": [
+            "isrbxactive",
+            "getmousepos",
+            "keypress",
+            "keyrelease",
+            "keyclick",
+            "mouse1press",
+            "mouse1release",
+            "mouse1click",
+            "mouse2press",
+            "mouse2release",
+            "mouse2click",
+            "mousescroll",
+            "mousemoverel",
+            "mousemoveabs"
+          ]
+        },
+        {
+          "name": "Filesystem",
+          "count": null,
+          "examples": [
+            "readfile",
+            "writefile",
+            "appendfile",
+            "listfiles",
+            "isfile",
+            "makefolder",
+            "getsafedir"
+          ]
+        },
+        {
+          "name": "Encoding",
+          "count": null,
+          "examples": [
+            "base64encode/base64decode",
+            "zstdcompress",
+            "zstddecompress"
+          ]
+        },
+        {
+          "name": "Network",
+          "count": null,
+          "examples": [
+            "request",
+            "WebSocket.connect (Delta headers)",
+            "raknet.desync",
+            "raknet.is_enabled"
+          ]
+        },
+        {
+          "name": "Drawing",
+          "count": null,
+          "examples": [
+            "Drawing.new",
+            "remade Drawing library"
+          ]
+        },
+        {
+          "name": "oth",
+          "count": 5,
+          "examples": [
+            "oth.hook",
+            "oth.unhook",
+            "oth.is_hook_thread",
+            "oth.get_original_thread",
+            "oth.get_root_callback"
+          ]
+        },
+        {
+          "name": "Regex",
+          "count": null,
+          "examples": [
+            "Regex"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "zstdcompress / zstddecompress (added 2.738) - Zstd compression alongside base64/lz4, unique in this survey",
+        "getfunctionbytecode + dumpbytecode (found in Delta changelog; not in the 74-API catalog)",
+        "Delta library with DeltaSignal / DeltaConnection / DeltaConnection fields (Wait support for getconnections)",
+        "ProtoProxy, Stopwatch, Duration, Regex, LuaStateProxy, ActorProxy documented in changelog 2.729",
+        "isconnectionenabled / setconnectionenabled / isluaconnection / iswaitingconnection / getconnectionthread / getconnectionfunction / isgamescriptconnection (connection introspection, iOS 10.50 changelog)",
+        "raknet.desync + 'Verify Teleports' anti-scam setting; 'Anti AFK' setting; getmousepos; getsafedir",
+        "Decompiler rewrite advertised '50x faster' (2.708); 'Delta headers' on rewritten WebSocket library (2.670)"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://weao.xyz/api/status/exploits",
+          "value": "Android 99/100 updated v2.729.840 (2026-06-08); iOS 99/98 outdated v2.729.838 (2026-06-17)"
+        },
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "100% sUNC, Android+iOS+macOS, keyless"
+        },
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "iOS 100% 85/85 Aug 2025; Android/iOS $8.00/month 1d free"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": null,
+        "raknet": true,
+        "keysystem": true,
+        "detected": true,
+        "clientmods": true,
+        "androidVersion": "2.729.840",
+        "iosVersion": "2.729.838"
+      },
+      "quirks": [
+        "docs.deltaexploits.gg has only installation / license key / scripts / protections pages - NO function reference; the changelog (delta-executor.org/changelog) is the only vendor-side API evidence.",
+        "WEAO still shows Android 2.729.840 as 'updated' while the changelog lists 2.750.2046 on 16/12/2026 - WEAO's Delta status is stale/Unknown on executors.online ('Unknown').",
+        "Changelog includes the 'Added Herobrine' / 'Removed Herobrine' running joke and inconsistent dates (e.g. 10.108 dated 09/17/2026 listed after 09/29/2026) - changelog ordering is not chronological.",
+        "Delta is described as Android APK / iOS IPA only in the fetched changelog; some sites list macOS/Windows-via-emulator (executors.us.com says macOS; Chrome-extension listing says Windows via emulator) - unverified for macOS/Windows.",
+        "gethui returns a HiddenGui instance (2.662 changelog)."
+      ],
+      "sourceUrls": [
+        "https://docs.deltaexploits.gg/",
+        "https://delta-executor.org/changelog/",
+        "https://weao.xyz/api/status/exploits",
+        "https://executors.us.com/compare",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Exoliner",
+      "status": "unknown",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$9.99 Lifetime (rbx.lol)",
+      "docsUrl": "https://exoliner.wtf",
+      "apiGroups": [
+        {
+          "name": "Exoliner",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "rbx.lol: Windows, Decompiler No, $9.99 lifetime"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "rbx.lol-only listing."
+      ],
+      "sourceUrls": [
+        "https://exoliner.wtf",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Fluxus",
+      "status": "unknown",
+      "platforms": [
+        "Windows",
+        "Android"
+      ],
+      "price": "Free (historical)",
+      "docsUrl": "https://fluxusrbx.gitbook.io/fluxus/environment-functions",
+      "apiGroups": [
+        {
+          "name": "Environment functions (GitBook)",
+          "count": null,
+          "examples": [
+            "getgenv",
+            "getrenv",
+            "getreg",
+            "getgc",
+            "identifyexecutor (single value 'Fluxus')",
+            "fireclickdetector",
+            "fireproximityprompt",
+            "firetouchinterest"
+          ]
+        },
+        {
+          "name": "Libraries (GitBook llms.txt)",
+          "count": null,
+          "examples": [
+            "Crypt",
+            "Drawing",
+            "Environment"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "is_fluxus_closure alias",
+        "GitBook docs with library pages (Crypt, Drawing, Environment) and llms.txt index"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "82% sUNC, Windows+Android, listed Working"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "Not in WEAO 31-exploit snapshot - status uncertain ('unknown'); executors.us.com still lists 82% working (stale/SEO risk).",
+        "Older community reports disagree wildly (mxsynry/ExecStats: 'level 6, working undetected'; another says 82% UNC) - low confidence.",
+        "Prior research: 1-value identifyexecutor documented on Fluxus; 6.x legacy."
+      ],
+      "sourceUrls": [
+        "https://fluxusrbx.gitbook.io/fluxus/environment-functions",
+        "https://fluxusrbx.gitbook.io/fluxus/llms.txt",
+        "https://executors.us.com/compare",
+        "https://github.com/mxsynry/ExecStats"
+      ]
+    },
+    {
+      "name": "Frost",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free, keyless (vendor)",
+      "docsUrl": "https://projectfrost.live/",
+      "apiGroups": [
+        {
+          "name": "No public per-function reference found",
+          "count": null,
+          "examples": [
+            "vendor claims 100% sUNC and 100% Myriad; no API page located"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "MCP server: 'Let your AI tools read the game and run code' (vendor features list)",
+        "Script hub searching ScriptBlox, Rscripts and more, with key-system filter and one-click run",
+        "Auto-execute ('Runs your scripts on every inject'), Accounts, Versions panes, 11 themes, multi-instance",
+        "Decompiler, one-press inject, keybinds, custom theme colours",
+        "Vendor claim: 100% sUNC and 100% Myriad, $0, no key, 'No links and no checkpoints', 'No ads'",
+        "Status endpoint https://api.projectfrost.live/status linked from footer"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": "vendor claim only: https://projectfrost.live/ (100% sUNC, 100% Myriad)",
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "Not in WEAO 31-exploit snapshot 2026-12-17 - the 100% sUNC is a vendor claim, not an independent run (mark ★ claim-only).",
+        "'100% Myriad' references the Myriad environment test suite, not sUNC.",
+        "No per-API documentation page located - every Frost capability cell stays claim-based."
+      ],
+      "sourceUrls": [
+        "https://projectfrost.live/",
+        "https://api.projectfrost.live/status"
+      ]
+    },
+    {
+      "name": "Hydrogen",
+      "status": "unknown",
+      "platforms": [
+        "macOS",
+        "Android",
+        "iOS"
+      ],
+      "price": "$4.00 per week 1d free (rbx.lol)",
+      "docsUrl": "https://hydrogen.lat/",
+      "apiGroups": [
+        {
+          "name": "Hydrogen",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Vendor claims 96% sUNC and 'industry-leading compatibility' (hydrogen.lat landing)",
+        "rbx.lol: macOS $4.00/week 1d free, 97% 87/90 Apr 2025, Decompiler Yes",
+        "Install via script in Terminal on macOS ('Install Hydrogen' = copy install script, run in Terminal)"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "97% 87/90 Apr 2025 (macOS)"
+        },
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "88% sUNC Android+iOS"
+        },
+        {
+          "source": "https://hydrogen.lat/",
+          "value": "vendor claim 96% sUNC"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "Platform conflict: hydrogen.lat markets macOS; executors.us.com lists Android+iOS; mxsynry says MacOS+Android; third-party hydrogenexecutor.com claims Android/PC - unverified.",
+        "Not in WEAO snapshot.",
+        "Multiple look-alike sites (hydrogenexecutor.com etc.) - not official per hydrogen.lat."
+      ],
+      "sourceUrls": [
+        "https://hydrogen.lat/",
+        "https://hydrogen.lat/download",
+        "https://rbx.lol/executor-api",
+        "https://executors.us.com/compare",
+        "https://github.com/mxsynry/ExecStats"
+      ]
+    },
+    {
+      "name": "Isaeva",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$3.99 Weekly (WEAO)",
+      "docsUrl": "https://isaeva.xyz/docs",
+      "apiGroups": [
+        {
+          "name": "Closures",
+          "count": null,
+          "examples": [
+            "hookfunction",
+            "newcclosure",
+            "clonefunction"
+          ]
+        },
+        {
+          "name": "Debug",
+          "count": null,
+          "examples": [
+            "debug.getconstants",
+            "debug.setupvalue"
+          ]
+        },
+        {
+          "name": "Drawing",
+          "count": null,
+          "examples": [
+            "Drawing.new"
+          ]
+        },
+        {
+          "name": "Encoding",
+          "count": null,
+          "examples": [
+            "base64encode",
+            "lz4compress"
+          ]
+        },
+        {
+          "name": "Environment",
+          "count": null,
+          "examples": [
+            "getgenv",
+            "getrenv",
+            "getgc",
+            "filtergc",
+            "getreg"
+          ]
+        },
+        {
+          "name": "Filesystem",
+          "count": null,
+          "examples": [
+            "readfile",
+            "writefile",
+            "makefolder"
+          ]
+        },
+        {
+          "name": "Instances",
+          "count": null,
+          "examples": [
+            "getinstances",
+            "getnilinstances",
+            "gethui"
+          ]
+        },
+        {
+          "name": "Metatable",
+          "count": null,
+          "examples": [
+            "getrawmetatable",
+            "setrawmetatable"
+          ]
+        },
+        {
+          "name": "Miscellaneous",
+          "count": null,
+          "examples": [
+            "identifyexecutor",
+            "request"
+          ]
+        },
+        {
+          "name": "Reflection",
+          "count": null,
+          "examples": [
+            "gethiddenproperty",
+            "sethiddenproperty",
+            "getthreadidentity",
+            "setthreadidentity"
+          ]
+        },
+        {
+          "name": "Scripts",
+          "count": null,
+          "examples": [
+            "getscripts",
+            "getscriptbytecode",
+            "decompile"
+          ]
+        },
+        {
+          "name": "Signals",
+          "count": null,
+          "examples": [
+            "firesignal",
+            "getconnections"
+          ]
+        },
+        {
+          "name": "WebSocket",
+          "count": null,
+          "examples": [
+            "WebSocket.connect"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Docs are literally the sUNC reference (13 categories incl. WebSocket and Reflection) hosted at docs.isaeva.xyz - i.e. the vendor publishes the sUNC spec as its API docs",
+        "WebSocket.connect listed as its own category; Reflection category covers thread identity + hidden properties",
+        "No unique non-sUNC namespace found in docs index"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://scriptblox.com/executors",
+          "value": "sUNC 100%, $3.99 Weekly, no key system"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "2.7.8"
+      },
+      "quirks": [
+        "Docs domain redirects: isaeva.xyz/docs -> docs.isaeva.xyz/docs.",
+        "Docs link 'Official reference' to docs.sunc.su (the sUNC standard) - vendor docs are a re-host, so not independent evidence of support beyond the sUNC score.",
+        "No unique/super-set functions in the docs index - Isaeva is a strict-sUNC style executor."
+      ],
+      "sourceUrls": [
+        "https://isaeva.xyz/docs",
+        "https://weao.xyz/api/status/exploits",
+        "https://scriptblox.com/executors"
+      ]
+    },
+    {
+      "name": "KRNL",
+      "status": "defunct",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free (historical)",
+      "docsUrl": "https://app.archbee.com/public/2Jp4SDaAD4P1COFfx1p_t/EGN6vC6HY0gPz3S13B3Zc",
+      "apiGroups": [
+        {
+          "name": "UNC categories (Archbee API Reference)",
+          "count": null,
+          "examples": [
+            "closures",
+            "instances",
+            "metatable",
+            "misc",
+            "scripts"
+          ]
+        },
+        {
+          "name": "Legacy init shim aliases (init_2.lua)",
+          "count": null,
+          "examples": [
+            "http_request = request",
+            "hiddenUI = gethui",
+            "is_krnl_closure",
+            "getthreadidentity = getthreadcontext",
+            "checkclosure = iskrnlclosure"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Single-value identifyexecutor() shim returning 'Krnl' (arity differs from sUNC's (name, version))",
+        "is_krnl_closure / checkclosure aliases"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://roblox-cheats.fandom.com/wiki/Executors",
+          "value": "Level 8, UNC 100%, sUNC 'Unavailable', krnl.cat, Discontinued (2nd time)"
+        },
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "88% sUNC, listed Working (their snapshot)"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "WEAO has no KRNL entry; fandom marks it Discontinued (2nd time) - status 'defunct' from fandom.",
+        "executors.us.com still shows Krnl 88% WORKING - stale/SEO listing, treat as unreliable for status.",
+        "Prior research (executors.md): 1-value identifyexecutor documented."
+      ],
+      "sourceUrls": [
+        "https://app.archbee.com/public/2Jp4SDaAD4P1COFfx1p_t/EGN6vC6HY0gPz3S13B3Zc",
+        "https://raw.githubusercontent.com/michaeljuerobin/asdefhew4h4wh/main/init_2.lua",
+        "https://roblox-cheats.fandom.com/wiki/Executors",
+        "https://executors.us.com/compare"
+      ]
+    },
+    {
+      "name": "Lucid",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$5.99 Weekly (WEAO)",
+      "docsUrl": "https://getlucid.gg/",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "WEAO: 98 UNC / 96 sUNC"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Account manager: joins chosen accounts to the same server from a game ID",
+        "Client picker: runs one script across every Roblox window you tick; multi-inject supported",
+        "Built-in script hub and decompiler (cheatsupply / WEAO flags)"
+      ],
+      "uncScore": 98,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 96,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://cheatsupply.com/guides/best-roblox-executors",
+          "value": "Best for multiple accounts; 98% UNC / 96% sUNC"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "1.0.4"
+      },
+      "quirks": [
+        "Multi-account tooling is the headline; sUNC 96 is below the 100% cohort.",
+        "New on the board - short track record (cheatsupply)."
+      ],
+      "sourceUrls": [
+        "https://getlucid.gg/",
+        "https://weao.xyz/api/status/exploits",
+        "https://cheatsupply.com/guides/best-roblox-executors"
+      ]
+    },
+    {
+      "name": "Luna",
+      "status": "unknown",
+      "platforms": [
+        "iOS"
+      ],
+      "price": "Free",
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "Luna",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "executors.us.com: 82% sUNC iOS"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "82% sUNC iOS"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "Name collides with legacy 'Lunar' executor (mxsynry: discontinued) - likely different; unverified.",
+        "Single aggregator source only."
+      ],
+      "sourceUrls": [
+        "https://executors.us.com/compare",
+        "https://github.com/mxsynry/ExecStats"
+      ]
+    },
+    {
+      "name": "Lynx (formerly Cosmic)",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$14.99 Lifetime (WEAO)",
+      "docsUrl": "https://getlynx.gg/docs/introduction",
+      "apiGroups": [
+        {
+          "name": "API reference sections (map)",
+          "count": null,
+          "examples": [
+            "Closures (hookfunction...)",
+            "Drawing (Drawing.new returns object or shader resource)",
+            "guides: auto-execute, executing scripts"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Built-in own emulator: 'loads Lynx automatically the moment a game starts. There's no attach button' - vendor says only lifetime executor with its own emulator",
+        "Auto-execute folder: a file dropped in a folder runs every time Lynx loads",
+        "Drawing.new creates a drawing object OR shader resource",
+        "Docs cover 0.749; renames from Cosmic (cheatsupply: 'renamed and rebuilt')",
+        "cheatsupply: custom decompiler, custom saveinstance, full RakNet, ImGui and OTH libraries, unlimited multi-instance, script hub searching three script sites"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://cheatsupply.com/guides/best-roblox-executors",
+          "value": "Lynx (formerly Cosmic) cheapest lifetime $14.99, 100% sUNC"
+        },
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "Cosmic 100% 86/86 Mar 2026, $9.99 lifetime (separate listing)"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "0.751"
+      },
+      "quirks": [
+        "Cosmic -> Lynx rename: WEAO lists only Lynx; rbx.lol lists Cosmic with its own historical score.",
+        "Price differs: WEAO $14.99 lifetime vs rbx.lol Cosmic $9.99 lifetime.",
+        "Vendor emulator claim is marketing ('only lifetime-license executor with an emulator of its own')."
+      ],
+      "sourceUrls": [
+        "https://getlynx.gg/docs/introduction",
+        "https://weao.xyz/api/status/exploits",
+        "https://cheatsupply.com/guides/best-roblox-executors",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "MacSploit",
+      "status": "mac",
+      "platforms": [
+        "macOS"
+      ],
+      "price": "$9.99 Lifetime (WEAO) / $4.99 per month (rbx.lol)",
+      "docsUrl": "https://www.raptor.fun/",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "rbx.lol: sUNC 100% 90/90 May 2025"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "macOS internal executor tracked by WEAO (mexecutor) with decompiler, multiInject and raknet flags",
+        "Version tracks the Roblox client build (749.1)",
+        "rbx.lol: 90 sUNC tests run (more than the 85/86 runs used for Windows executors in 2025)"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "100% 90/90 May 2025, $4.99/month"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": false,
+        "clientmods": true,
+        "version": "749.1",
+        "updateStatus": false
+      },
+      "quirks": [
+        "WEAO: not updated for current Mac build (12d), undetected.",
+        "Price conflict: WEAO $9.99 lifetime vs rbx.lol $4.99/month.",
+        "Vendor domain raptor.fun (WEAO websitelink) - MacSploit is branded under Raptor."
+      ],
+      "sourceUrls": [
+        "https://www.raptor.fun/",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Madium",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free - Key (WEAO)",
+      "docsUrl": "https://getmadium.net/",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "WEAO: 98 UNC / 100 sUNC"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Free key-system Windows executor with 100% sUNC, decompiler, multiInject, raknet (WEAO)",
+        "Owner 'Olemad' (ScriptBlox)"
+      ],
+      "uncScore": 98,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "99% 85/86 Mar 2026, free"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "keysystem": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "3.1.6"
+      },
+      "quirks": [
+        "WEAO flags keysystem=true (free-with-key) while ScriptBlox editorial says keyless - conflict noted.",
+        "sUNC 100 vs legacy UNC 98 - inverse of most executors."
+      ],
+      "sourceUrls": [
+        "https://getmadium.net/",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Matrix",
+      "status": "unknown",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$4.99 Lifetime (rbx.lol)",
+      "docsUrl": "https://matrixhubs.shop/",
+      "apiGroups": [
+        {
+          "name": "Matrix",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "rbx.lol: Windows, $4.99 lifetime, Decompiler '-'",
+        "WEAO lists 'Matrix Hub' only as an external (wexternal) - not a script executor"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "Ambiguity: matrixhubs.shop is classified external by WEAO while rbx.lol lists 'Matrix' as a script executor - unverified."
+      ],
+      "sourceUrls": [
+        "https://matrixhubs.shop/",
+        "https://rbx.lol/executor-api",
+        "https://weao.xyz/api/status/exploits"
+      ]
+    },
+    {
+      "name": "Milkers",
+      "status": "unknown",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free (rbx.lol)",
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "Milkers",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "rbx.lol: free Windows, Decompiler Yes, no sUNC run"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "rbx.lol-only listing."
+      ],
+      "sourceUrls": [
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Mystery",
+      "status": "unknown",
+      "platforms": [],
+      "price": null,
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "Mystery",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "No source found for a Roblox executor named 'Mystery' in web search (search results only matched game names / 'Mystery Robot'); unverified name from the brief - do not assume it exists."
+      ],
+      "sourceUrls": []
+    },
+    {
+      "name": "Opiumware",
+      "status": "mac",
+      "platforms": [
+        "macOS"
+      ],
+      "price": "Free (WEAO)",
+      "docsUrl": "https://use.opiumware.today/",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "WEAO: free macOS executor by norby"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Free macOS executor with full 99 UNC / 100 sUNC, decompiler, multiInject, raknet per WEAO",
+        "Owner credited as 'norby' (ScriptBlox)"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "100% sUNC, macOS, working"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "keysystem": false,
+        "detected": false,
+        "free": true,
+        "version": "v3.0.0",
+        "updateStatus": false
+      },
+      "quirks": [
+        "WEAO 'updateStatus: false' (not updated for current Mac build 1d ago) though sunc 100.",
+        "No docs site beyond landing page fetched; API surface unverified."
+      ],
+      "sourceUrls": [
+        "https://use.opiumware.today/",
+        "https://weao.xyz/api/status/exploits",
+        "https://scriptblox.com/executors"
+      ]
+    },
+    {
+      "name": "Potassium",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$22.99 Lifetime (WEAO)",
+      "docsUrl": "https://docs.potassium.pro/",
+      "apiGroups": [
+        {
+          "name": "Actor Library",
+          "count": 8,
+          "examples": [
+            "create_comm_channel",
+            "get_comm_channel",
+            "getactors",
+            "getactorthreads",
+            "getdeletedactors",
+            "is_parallel",
+            "run_on_actor",
+            "run_on_thread"
+          ]
+        },
+        {
+          "name": "Cache Library",
+          "count": 5,
+          "examples": [
+            "cache.invalidate",
+            "cache.iscached",
+            "cache.replace",
+            "cloneref",
+            "compareinstances"
+          ]
+        },
+        {
+          "name": "Closure Library",
+          "count": 15,
+          "examples": [
+            "checkcaller",
+            "clonefunction",
+            "getfunctionhash",
+            "isfunctionhooked",
+            "isnewcclosure",
+            "isourthread",
+            "newcclosure",
+            "newlclosure",
+            "restorefunction",
+            "setstackhidden"
+          ]
+        },
+        {
+          "name": "Console Library",
+          "count": 9,
+          "examples": [
+            "rconsoleclear",
+            "rconsolecreate",
+            "rconsoledestroy",
+            "rconsoleerror",
+            "rconsoleinfo",
+            "rconsoleinput",
+            "rconsoleprint",
+            "rconsolesettitle",
+            "rconsolewarn"
+          ]
+        },
+        {
+          "name": "Crypt Library",
+          "count": 11,
+          "examples": [
+            "crypt.base64encode",
+            "crypt.base64decode",
+            "crypt.encrypt",
+            "crypt.decrypt",
+            "crypt.hash",
+            "crypt.hmac",
+            "crypt.generatekey",
+            "crypt.generatebytes",
+            "crypt.lz4compress",
+            "crypt.lz4decompress",
+            "crypt.random"
+          ]
+        },
+        {
+          "name": "Debug Library (+ProtoProxy)",
+          "count": 19,
+          "examples": [
+            "debug.getcallstack",
+            "debug.getconstants",
+            "debug.setconstants",
+            "debug.getproto",
+            "debug.getstack",
+            "debug.setstack",
+            "debug.getupvalues",
+            "debug.getsafeenv",
+            "ProtoProxy"
+          ]
+        },
+        {
+          "name": "Drawing Library",
+          "count": 6,
+          "examples": [
+            "Drawing.new",
+            "Drawing.Fonts",
+            "cleardrawcache",
+            "getrenderproperty",
+            "isrenderobj",
+            "setrenderproperty"
+          ],
+          "note": "object types: Base, Line, Text, Image, Circle, Square, Triangle, Quad, Font, Shader"
+        },
+        {
+          "name": "DrawingImmediate Library",
+          "count": 2,
+          "examples": [
+            "DrawingImmediate.GetPaint",
+            "DrawingImmediate.* one-frame shapes"
+          ]
+        },
+        {
+          "name": "Environment Library",
+          "count": 7,
+          "examples": [
+            "filtergc",
+            "getgc",
+            "getgenv",
+            "getreg",
+            "getrenv",
+            "getsenv",
+            "gettenv"
+          ]
+        },
+        {
+          "name": "FileSystem Library",
+          "count": 11,
+          "examples": [
+            "appendfile",
+            "delfile",
+            "delfolder",
+            "dofile",
+            "isfile",
+            "isfolder",
+            "listfiles",
+            "loadfile",
+            "makefolder",
+            "readfile",
+            "writefile"
+          ]
+        },
+        {
+          "name": "Input Library",
+          "count": 13,
+          "examples": [
+            "isrbxactive",
+            "keypress",
+            "keyrelease",
+            "keytap",
+            "mouse1click",
+            "mouse2click",
+            "mousemoveabs",
+            "mousemoverel",
+            "mousescroll"
+          ]
+        },
+        {
+          "name": "Instance Library",
+          "count": 9,
+          "examples": [
+            "fireclickdetector",
+            "fireproximityprompt",
+            "firetouchinterest",
+            "getcallbackvalue",
+            "getcustomasset",
+            "gethui",
+            "getinstances",
+            "getnilinstances",
+            "getrendersteppedlist"
+          ]
+        },
+        {
+          "name": "Oth Library",
+          "count": 5,
+          "examples": [
+            "oth.hook",
+            "oth.unhook",
+            "oth.get_original_thread",
+            "oth.get_root_callback",
+            "oth.is_hook_thread"
+          ]
+        },
+        {
+          "name": "Metatable Library",
+          "count": 9,
+          "examples": [
+            "getnamecallmethod",
+            "getrawmetatable",
+            "hookmetamethod",
+            "isreadonly",
+            "makereadonly",
+            "makewritable",
+            "setnamecallmethod",
+            "setrawmetatable",
+            "setreadonly"
+          ]
+        },
+        {
+          "name": "Miscellaneous Library",
+          "count": 17,
+          "examples": [
+            "clearteleportqueue",
+            "getfpscap",
+            "getallthreads",
+            "gethwid",
+            "getfflag",
+            "getfflagtype",
+            "getobjects",
+            "httpget",
+            "identifyexecutor",
+            "messagebox",
+            "queueonteleport",
+            "request",
+            "saveinstance",
+            "setclipboard",
+            "setfflag",
+            "setfpscap",
+            "setrbxclipboard"
+          ]
+        },
+        {
+          "name": "PsmSignal Library",
+          "count": 2,
+          "examples": [
+            "PsmSignal.new",
+            "PsmConnection"
+          ]
+        },
+        {
+          "name": "RakNet Library",
+          "count": 6,
+          "examples": [
+            "raknet.add_send_hook",
+            "raknet.remove_send_hook",
+            "raknet.add_receive_hook",
+            "raknet.remove_receive_hook",
+            "raknet.send",
+            "RakNetPacket"
+          ]
+        },
+        {
+          "name": "Reflection Library",
+          "count": 13,
+          "examples": [
+            "getbspval",
+            "gethiddenproperties",
+            "gethiddenproperty",
+            "getpcd",
+            "getproperties",
+            "getproximitypromptduration",
+            "getsimulationradius",
+            "isnetworkowner",
+            "isscriptable",
+            "sethiddenproperty",
+            "setproximitypromptduration",
+            "setscriptable",
+            "setsimulationradius"
+          ]
+        },
+        {
+          "name": "Regex Library",
+          "count": 2,
+          "examples": [
+            "Regex.new",
+            "Regex.Escape"
+          ]
+        },
+        {
+          "name": "Script Library",
+          "count": 13,
+          "examples": [
+            "getloadedmodules",
+            "getrunningscripts",
+            "getscriptbytecode",
+            "getscriptclosure",
+            "getscriptfromthread",
+            "getscriptthread",
+            "getcallingscript",
+            "getscripthash",
+            "getscripts",
+            "getthreadidentity",
+            "setthreadidentity",
+            "dumpbytecode",
+            "decompile"
+          ]
+        },
+        {
+          "name": "Signal Library",
+          "count": 8,
+          "examples": [
+            "cansignalreplicate",
+            "firesignal",
+            "getconnection",
+            "getconnections",
+            "getsignalarguments",
+            "getsignalargumentsinfo",
+            "getsignalwhitelist",
+            "replicatesignal"
+          ]
+        },
+        {
+          "name": "WebSocket Library",
+          "count": 1,
+          "examples": [
+            "WebSocket.connect"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Drawing Shader object type + DrawingImmediate.GetPaint (one-frame / retained paint API) - shared with Volt/Saiko class libraries, documented per-type",
+        "PsmSignal.new / PsmConnection - Potassium's own userland signal class",
+        "ProtoProxy and Regex libraries; Regex.new/Regex.Escape documented as first-class executor functions",
+        "saveinstance( ) and getobjects(assetId) for Studio-opening dumps / catalogue asset loading",
+        "getallthreads, getfflagtype, getbspval, getpcd, getrendersteppedlist, getproximitypromptduration/setproximitypromptduration",
+        "Custom themes documented (theming/custom-themes, theming/reference) - UI theme reference is part of the docs",
+        "Greenfield docs site (docs.potassium.pro, Mintlify) with per-function examples"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "100% 85/85 Nov 2025"
+        },
+        {
+          "source": "https://docs.potassium.pro/",
+          "value": "API reference grouped into 22 libraries"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "2.7.3"
+      },
+      "quirks": [
+        "WEAO vendor description discloses a kernel-level component and recommends a restart before playing kernel-anti-cheat games; WEAO also notes it was detected in the past over specific functions that were later fixed (no technical detail reproduced here).",
+        "Legacy GitBook (potassium.gitbook.io/api) is stale relative to docs.potassium.pro - use the Mintlify site.",
+        "Docs advertise 'UNC standard with lots of tweaks and additions' - the additions (ProtoProxy, PsmSignal, Shader) are what naive code must not assume elsewhere.",
+        "rbt.lol/rbx.lol table lists Potassium with sUNC 100% and decompiler Yes; WEAO agrees."
+      ],
+      "sourceUrls": [
+        "https://docs.potassium.pro/",
+        "https://potassium.gitbook.io/api/environment/scripts",
+        "https://www.potassium.pro/",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "ProtoSmasher",
+      "status": "defunct",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free (historical)",
+      "docsUrl": "https://luau.github.io/Executor-API-Docs/ProtoSmasher",
+      "apiGroups": [
+        {
+          "name": "WebSocket",
+          "count": null,
+          "examples": [
+            "WebSocket.new(url)",
+            "OnMessage/OnConnect/OnClose/OnFail callbacks",
+            "ConnectToServer()",
+            "Close(code, reason)",
+            "Status"
+          ]
+        },
+        {
+          "name": "Drawing",
+          "count": null,
+          "examples": [
+            "Line",
+            "Text (TextBounds readonly, Uri image, Loaded, ScaleFactor)",
+            "Circle",
+            "Triangle",
+            "Quad",
+            "Remove()"
+          ]
+        },
+        {
+          "name": "Window",
+          "count": null,
+          "examples": [
+            "Window functions / SameLine / Remove"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Early documented WebSocket API: WebSocket.new + ConnectToServer/Close callbacks (callback-style, unlike modern WebSocket.connect(event.Connection style))",
+        "Image drawing documented with Uri + readonly Loaded + ScaleFactor (pre-UNC style Drawing.Image with URL)",
+        "Window UI library (SameLine, Remove) embedded in executor API docs"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "Legacy executor; docs hosted on luau.github.io (community archive) - historical reference only.",
+        "Drawing Remove() (no colon in old doc) vs modern :Destroy() - legacy naming."
+      ],
+      "sourceUrls": [
+        "https://luau.github.io/Executor-API-Docs/ProtoSmasher"
+      ]
+    },
+    {
+      "name": "RbxCli",
+      "status": "unknown",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$3.99 per week (rbx.lol)",
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "RbxCli",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "rbx.lol: Windows, Decompiler Yes, $3.99/week"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "rbx.lol-only listing; name suggests CLI-first executor."
+      ],
+      "sourceUrls": [
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Real",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free - Key (WEAO)",
+      "docsUrl": "https://projectreal.gg/",
+      "apiGroups": [
+        {
+          "name": "Identity",
+          "count": null,
+          "examples": [
+            "identifyexecutor",
+            "getexecutorname"
+          ]
+        },
+        {
+          "name": "Environment",
+          "count": null,
+          "examples": [
+            "getgc(includeTables)",
+            "getgenv",
+            "getreg",
+            "getrenv",
+            "getsenv",
+            "filtergc"
+          ]
+        },
+        {
+          "name": "Closures",
+          "count": null,
+          "examples": [
+            "checkcaller",
+            "clonefunction",
+            "hookfunction",
+            "hookmetamethod",
+            "newcclosure",
+            "newlclosure",
+            "restorefunction",
+            "replaceclosure",
+            "iscclosure",
+            "islclosure",
+            "isexecutorclosure",
+            "isourclosure",
+            "getfunctionhash"
+          ]
+        },
+        {
+          "name": "Debug",
+          "count": null,
+          "examples": [
+            "debug.getconstant(s)",
+            "getproto(s)",
+            "getstack",
+            "getupvalue(s)",
+            "setconstant",
+            "setstack",
+            "setupvalue",
+            "traceback",
+            "profilebegin/end",
+            "getinfo"
+          ]
+        },
+        {
+          "name": "Instances",
+          "count": null,
+          "examples": [
+            "getinstances",
+            "getnilinstances",
+            "getconnections",
+            "firesignal",
+            "firetouchinterest",
+            "fireproximityprompt",
+            "fireclickdetector",
+            "cloneref",
+            "compareinstances",
+            "gethiddenproperty",
+            "sethiddenproperty",
+            "getproperties"
+          ]
+        },
+        {
+          "name": "Metatables",
+          "count": null,
+          "examples": [
+            "getrawmetatable",
+            "setrawmetatable",
+            "setreadonly",
+            "isreadonly",
+            "getnamecallmethod",
+            "setnamecallmethod"
+          ]
+        },
+        {
+          "name": "Scripts",
+          "count": null,
+          "examples": [
+            "getscripts",
+            "getloadedmodules",
+            "getcallingscript",
+            "decompile",
+            "getcallbackvalue"
+          ]
+        },
+        {
+          "name": "Filesystem",
+          "count": null,
+          "examples": [
+            "readfile",
+            "writefile",
+            "appendfile",
+            "isfile",
+            "isfolder",
+            "listfiles",
+            "makefolder",
+            "delfile",
+            "delfolder",
+            "loadfile",
+            "dofile",
+            "getcustomasset"
+          ]
+        },
+        {
+          "name": "Input",
+          "count": null,
+          "examples": [
+            "keypress",
+            "keyrelease",
+            "mouse1click",
+            "mouse2click",
+            "mousescroll",
+            "mousemoverel",
+            "mousemoveabs"
+          ]
+        },
+        {
+          "name": "Clipboard",
+          "count": null,
+          "examples": [
+            "setclipboard",
+            "getclipboard"
+          ]
+        },
+        {
+          "name": "Network",
+          "count": null,
+          "examples": [
+            "request",
+            "http_request",
+            "syn_request",
+            "WebSocket.connect"
+          ]
+        },
+        {
+          "name": "Drawing",
+          "count": null,
+          "examples": [
+            "Drawing.new(Line, Text, Image, Circle, Square, Triangle, Quad, Font)",
+            "cleardrawcache",
+            "isrenderobj",
+            "getrenderproperty",
+            "setrenderproperty"
+          ]
+        },
+        {
+          "name": "Encoding",
+          "count": null,
+          "examples": [
+            "base64encode/decode",
+            "lz4compress/decompress",
+            "crypt.hash",
+            "crypt.encrypt/decrypt",
+            "crypt.generatebytes/generatekey"
+          ]
+        },
+        {
+          "name": "Console",
+          "count": null,
+          "examples": [
+            "rconsoleprint",
+            "rconsoleinfo",
+            "rconsolewarn",
+            "rconsoleerr",
+            "rconsoleclear",
+            "rconsolename",
+            "rconsoleinput"
+          ]
+        },
+        {
+          "name": "Compat",
+          "count": null,
+          "examples": [
+            "syn.request",
+            "getsynasset",
+            "queue_on_teleport",
+            "clearqueueonteleport"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Independent full-stack reverse (clubhouseac.com, 2026-07-12): UI ships three .d.luau declaration files for Monaco autocomplete; 87 of 105 probed functions found in Real.dll",
+        "Declares newlclosure, replaceclosure, isourclosure, iscclosure/islclosure, getfunctionhash, debug.profilebegin/end, dofile, getclipboard, syn_request",
+        "Drawing includes Font type; WebSocket.connect present",
+        "Free with key; decompiler + multiInject + raknake flags on WEAO (99 UNC / 100 sUNC)"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "100% 86/86 May 2026, free"
+        },
+        {
+          "source": "https://clubhouseac.com/research/real-executor",
+          "value": "87/105 probed functions present in Real.dll"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "keysystem": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "3.4.3"
+      },
+      "quirks": [
+        "Only executor in this survey with a published third-party reverse-engineering report of its API surface (clubhouseac) - third-party, not vendor.",
+        "Function list above is from that report (static probe of Real.dll), not from vendor docs.",
+        "WEAO site realest.gg; independent site projectreal.gg - same product."
+      ],
+      "sourceUrls": [
+        "https://clubhouseac.com/research/real-executor",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api",
+        "https://projectreal.gg/"
+      ]
+    },
+    {
+      "name": "Ronix",
+      "status": "unknown",
+      "platforms": [
+        "Windows",
+        "Android"
+      ],
+      "price": "Free",
+      "docsUrl": "https://wearedevs.com/d/Ronix",
+      "apiGroups": [
+        {
+          "name": "Ronix",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "executors.us.com: 88% sUNC, Windows+Android",
+        "fandom: Level 8, UNC 99%, owner rangeronver, distributed via wearedevs.com already"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://roblox-cheats.fandom.com/wiki/Executors",
+          "value": "Level 8, UNC 99%"
+        },
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "88% sUNC Windows+Android"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "Not in WEAO snapshot; only aggregator/fandom evidence."
+      ],
+      "sourceUrls": [
+        "https://wearedevs.com/d/Ronix",
+        "https://roblox-cheats.fandom.com/wiki/Executors",
+        "https://executors.us.com/compare"
+      ]
+    },
+    {
+      "name": "Saiko",
+      "status": "unknown",
+      "platforms": [
+        "Windows"
+      ],
+      "price": null,
+      "docsUrl": "https://saiko.fun/docs/",
+      "apiGroups": [
+        {
+          "name": "Actors",
+          "count": 14,
+          "examples": [
+            "getactors",
+            "getactorstates",
+            "getactorthreads",
+            "getdeletedactors",
+            "getgamestate",
+            "getluastate",
+            "run_on_actor",
+            "run_on_thread",
+            "create_comm_channel",
+            "is_parallel",
+            "on_actor_state_created"
+          ]
+        },
+        {
+          "name": "Bit",
+          "count": 16,
+          "examples": [
+            "bit.band",
+            "bit.bor",
+            "bit.bxor",
+            "bit.rol",
+            "bit.ror",
+            "bit.bswap",
+            "bit.tobit",
+            "bit.tohex"
+          ]
+        },
+        {
+          "name": "Cache",
+          "count": 4,
+          "examples": [
+            "cache.invalidate",
+            "cache.iscached",
+            "cache.replace",
+            "getinstancecache"
+          ]
+        },
+        {
+          "name": "Closures",
+          "count": 20,
+          "examples": [
+            "hookfunction",
+            "hookmetamethod",
+            "hookproto",
+            "restoreproto",
+            "isprotohooked",
+            "clonefunction",
+            "newcclosure",
+            "newlclosure",
+            "trampoline_call",
+            "setstackhidden",
+            "isnewcclosure",
+            "isourthread"
+          ]
+        },
+        {
+          "name": "Crypt",
+          "count": 7,
+          "examples": [
+            "crypt.encrypt",
+            "crypt.decrypt",
+            "crypt.hash",
+            "crypt.hmac",
+            "crypt.generatekey",
+            "crypt.generatebytes",
+            "crypt.random"
+          ]
+        },
+        {
+          "name": "Debug",
+          "count": 18,
+          "examples": [
+            "debug.getcallstack",
+            "debug.getconstants",
+            "debug.setconstant",
+            "debug.setinfo",
+            "debug.setname",
+            "debug.getsafeenv",
+            "debug.setsafeenv",
+            "debug.getproto(s)",
+            "debug.getstack/setstack"
+          ]
+        },
+        {
+          "name": "Drawing",
+          "count": 21,
+          "examples": [
+            "Drawing.new",
+            "Drawing.Fonts",
+            "DrawingImmediate.Line",
+            "DrawingImmediate.Rectangle",
+            "DrawingImmediate.FilledRectangle",
+            "DrawingImmediate.OutlinedText",
+            "DrawingImmediate.GetPaint",
+            "DrawFont.Register",
+            "getrenderproperty",
+            "setrenderproperty",
+            "cleardrawcache"
+          ]
+        },
+        {
+          "name": "Encoding",
+          "count": 4,
+          "examples": [
+            "base64encode",
+            "base64decode",
+            "lz4compress",
+            "lz4decompress"
+          ]
+        },
+        {
+          "name": "Environment",
+          "count": 8,
+          "examples": [
+            "getgenv",
+            "getrenv",
+            "gettenv",
+            "getreg",
+            "getgc",
+            "filtergc",
+            "getallthreads",
+            "isexecutorthread"
+          ]
+        },
+        {
+          "name": "External",
+          "count": 13,
+          "examples": [
+            "messagebox",
+            "rconsoleprint",
+            "rconsoleinfo",
+            "rconsolewarn",
+            "rconsoleerr",
+            "rconsoleinput",
+            "rconsoleclear",
+            "rconsoletoggle",
+            "rconsoletop",
+            "rconsoleshow",
+            "rconsolehide",
+            "rconsolehidden",
+            "rconsolename"
+          ]
+        },
+        {
+          "name": "FileDialog",
+          "count": 4,
+          "examples": [
+            "openfiledialog",
+            "openfilesdialog",
+            "openfolderdialog",
+            "savefiledialog"
+          ]
+        },
+        {
+          "name": "Filesystem",
+          "count": 11,
+          "examples": [
+            "readfile",
+            "writefile",
+            "appendfile",
+            "loadfile",
+            "listfiles",
+            "isfile",
+            "isfolder",
+            "makefolder",
+            "delfile",
+            "delfolder",
+            "getcustomasset"
+          ]
+        },
+        {
+          "name": "Input",
+          "count": 15,
+          "examples": [
+            "keypress",
+            "keyrelease",
+            "keyclick",
+            "mouse1click",
+            "mousemoveabs",
+            "isrbxactive",
+            "setclipboard",
+            "setrbxclipboard"
+          ]
+        },
+        {
+          "name": "Instances",
+          "count": 12,
+          "examples": [
+            "getinstances",
+            "getnilinstances",
+            "gethui",
+            "getcallbackvalue",
+            "saveinstance",
+            "getproximitypromptduration",
+            "setproximitypromptduration",
+            "fireclickdetector",
+            "fireproximityprompt",
+            "firetouchinterest"
+          ]
+        },
+        {
+          "name": "Metatable",
+          "count": 7,
+          "examples": [
+            "getrawmetatable",
+            "setrawmetatable",
+            "isreadonly",
+            "makereadonly",
+            "setreadonly",
+            "iswritable",
+            "getnamecallmethod"
+          ]
+        },
+        {
+          "name": "Miscellaneous",
+          "count": 13,
+          "examples": [
+            "allow_blocked_methods",
+            "clearqueueonteleport",
+            "get_process_identifier",
+            "getfflag",
+            "getfflagtype",
+            "getfpscap",
+            "setfpscap",
+            "identifyexecutor",
+            "queueonteleport",
+            "request",
+            "saveplace",
+            "setfflag",
+            "verity"
+          ]
+        },
+        {
+          "name": "OTH",
+          "count": 5,
+          "examples": [
+            "oth.hook",
+            "oth.unhook",
+            "oth.get_root_callback",
+            "oth.is_hook_thread",
+            "oth.get_original_thread"
+          ]
+        },
+        {
+          "name": "RakNet",
+          "count": 6,
+          "examples": [
+            "raknet.add_send_hook",
+            "raknet.add_receive_hook",
+            "raknet.remove_send_hook",
+            "raknet.remove_receive_hook",
+            "raknet.send",
+            "raknet.is_enabled"
+          ]
+        },
+        {
+          "name": "Regex",
+          "count": 2,
+          "examples": [
+            "Regex.new",
+            "Regex.Escape"
+          ]
+        },
+        {
+          "name": "Reflection",
+          "count": 14,
+          "examples": [
+            "gethiddenproperty",
+            "gethiddenproperties",
+            "getproperties",
+            "getbspval",
+            "getpcd",
+            "getsimulationradius",
+            "setsimulationradius",
+            "getthreadidentity",
+            "setthreadidentity",
+            "getrendersteppedlist",
+            "isnetworkowner"
+          ]
+        },
+        {
+          "name": "Scripts",
+          "count": 15,
+          "examples": [
+            "getscripts",
+            "getrunningscripts",
+            "getloadedmodules",
+            "getmodules",
+            "getscriptbytecode",
+            "getfunctionbytecode",
+            "dumpbytecode",
+            "decompile",
+            "getscriptthread",
+            "getscriptfromthread",
+            "getsenv",
+            "require"
+          ]
+        },
+        {
+          "name": "Signals",
+          "count": 9,
+          "examples": [
+            "firesignal",
+            "getconnections",
+            "getconnection",
+            "replicatesignal",
+            "cansignalreplicate",
+            "getsignalarguments",
+            "getsignalargumentsinfo",
+            "getsignalwhitelist",
+            "Signal.new"
+          ]
+        },
+        {
+          "name": "WebSocket",
+          "count": 2,
+          "examples": [
+            "WebSocket.connect",
+            "WebSocket"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Shader / RenderTarget / Texture / Sampler / ShaderPass / DrawFont classes: Direct3D 11 effects, RTX lighting, DLSS 5 neural rendering, frame generation, custom HLSL shaders (vendor doc wording)",
+        "10 documented classes: DrawFont, DrawingImmediate, LuaStateProxy, RakNetPacket, Regex, RenderTarget, Sampler, Shader, ShaderPass, Texture",
+        "Custom UI mode: start Saiko with no window, drive it from your own program over command line or a local WebSocket protocol (/docs/custom-ui, /docs/custom-ui/websocket)",
+        "allow_blocked_methods (specific to Saiko docs), verity, saveplace, get_process_identifier, getfflagtype",
+        "hookproto / isprotohooked / restoreproto / trampoline_call / setstackhidden / isnewcclosure / isourthread / newlclosure",
+        "getdeletedactors, getactorstates, getgamestate, getluastate, on_actor_state_created (deep parallel-Luau surface)",
+        "DrawingImmediate one-frame API incl. FilledRectangle (rounded corners), OutlinedText, GetPaint"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "Not in WEAO snapshot 2026-12-17 - no third-party score (null).",
+        "Docs emphasise 'the Saiko module' injected into the game (a module that exposes an executor-grade environment); vendor/ownership not stated on the docs index.",
+        "Vendor claims DLSS 5 neural rendering/frame generation in a Luau drawing path - marketing claim, treat as unverified prior to runtime probe.",
+        "Docs list 240 functions in 23 groups; several classes (Shader/RenderTarget/Texture) have no equivalent in sUNC."
+      ],
+      "sourceUrls": [
+        "https://saiko.fun/docs/",
+        "https://saiko.fun/docs/classes/",
+        "https://saiko.fun/docs/custom-ui/",
+        "https://saiko.fun/docs/shaders/"
+      ]
+    },
+    {
+      "name": "Seliware",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$3.99 Weekly (WEAO)",
+      "docsUrl": "https://seliware.com",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "WEAO (hidden): 99 UNC / 100 sUNC"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Hidden from WEAO frontend (hidden:true) but API returns full data",
+        "rbx.lol: 100% 86/86 Apr 2026, $3.99/week, decompiler"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "100% 86/86 Apr 2026"
+        },
+        {
+          "source": "https://scriptblox.com/executors",
+          "value": "Outdated, sUNC 100%"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "2.4.9",
+        "updateStatus": false,
+        "hidden": true
+      },
+      "quirks": [
+        "hidden:true in WEAO API - it does not appear on public tracker tables.",
+        "Last updated 2026-05-23 per WEAO."
+      ],
+      "sourceUrls": [
+        "https://seliware.com",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "SirHurt",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$2.80 Weekly (WEAO)",
+      "docsUrl": "https://sirhurt.net",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "WEAO: 99 UNC / 100 sUNC"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Long-running paid Windows executor (v5.485); decompiler, multiInject, raknet; owner 'spook' (ScriptBlox)"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "100% sUNC working"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "V5.485"
+      },
+      "quirks": [
+        "Version format 'V5.485' is not Roblox-build-matching like MacSploit/Delta."
+      ],
+      "sourceUrls": [
+        "https://sirhurt.net",
+        "https://weao.xyz/api/status/exploits",
+        "https://scriptblox.com/executors"
+      ]
+    },
+    {
+      "name": "Solara",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free (WEAO)",
+      "docsUrl": "https://getsolara.dev/docs/",
+      "apiGroups": [
+        {
+          "name": "All (121 functions, JS-rendered)",
+          "count": 121,
+          "examples": [
+            "(per-function list not retrievable as static text - page loads the reference client-side)"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Docs size: 121 functions; marks some functions 'compatibility' (kept so older scripts keep working; behaviour may not match the same name in other executors)",
+        "WEAO: decompiler=true and multiInject=true for a free executor; keyless",
+        "Ad-supported free distribution (ScriptBlox description: 'free external Windows script executor ... No key system, only advertisements to download the bootstrapper/portable download')"
+      ],
+      "uncScore": 66,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 59,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "40% 34/86 Jan 2026"
+        },
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "53% sUNC (their snapshot)"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": null,
+        "detected": true,
+        "clientmods": true,
+        "version": "0.1.9b"
+      },
+      "quirks": [
+        "Scores disagree by source: WEAO 59% sUNC (UNC 66%), rbx.lol 40% (Jan 2026 run), executors.us.com 53%, executors.md earlier noted homepage claim 76% UNC / 59% sUNC.",
+        "WEAO lists Solara as 'Internal'; ScriptBlox/ScriptBlox description calls it 'external' - classification conflict, unverified.",
+        "Per-function reference is client-rendered; llms.txt at getsolara.dev did not resolve (fetch failed). Solara cells stay unknown unless probed.",
+        "executors.md prior research: no per-API evidence - keep everything '?'."
+      ],
+      "sourceUrls": [
+        "https://getsolara.dev/docs/",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api",
+        "https://scriptblox.com/executors",
+        "https://www.executors.online/executors"
+      ]
+    },
+    {
+      "name": "Swift",
+      "status": "unknown",
+      "platforms": [
+        "Windows",
+        "Android",
+        "iOS"
+      ],
+      "price": "Free (executors.us.com)",
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "Swift",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "executors.us.com lists Swift: platforms Windows+Android+iOS, sUNC '-' (no score published)"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "sUNC '-', Windows/Android/iOS, free"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "No docs, no score, not in WEAO - effectively unverifiable; name collides with Apple Swift 'Executor' docs in search.",
+        "Status unknown."
+      ],
+      "sourceUrls": [
+        "https://executors.us.com/compare"
+      ]
+    },
+    {
+      "name": "Synapse X (legacy)",
+      "status": "defunct",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Paid (historical)",
+      "docsUrl": "https://synapsexdocs.github.io/",
+      "apiGroups": [
+        {
+          "name": "syn.* custom Lua library",
+          "count": null,
+          "examples": [
+            "syn.request",
+            "syn.http_request",
+            "syn.write_clipboard",
+            "syn.queue_on_teleport",
+            "syn.protectgui/protect_gui",
+            "syn.unprotectgui",
+            "syn.threadidentity",
+            "syn.getauroraservice",
+            "syn.killprocess",
+            "syn.toastnotification"
+          ]
+        },
+        {
+          "name": "Hooking functions",
+          "count": null,
+          "examples": [
+            "hookfunction",
+            "newcclosure",
+            "hookmetamethod",
+            "checkcaller",
+            "getnamecallmethod"
+          ]
+        },
+        {
+          "name": "syn.crypt.* (legacy)",
+          "count": null,
+          "examples": [
+            "syn.crypt.base64.*",
+            "syn.crypt.encrypt/decrypt",
+            "syn.crypt.hash"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Origin of the syn.* namespace that compat shims imitate: syn.request, syn.write_clipboard, syn.queue_on_teleport, syn.protectgui, syn.threadidentity",
+        "syn.getauroraservice, syn.killprocess, syn.toastnotification - Synapse-only declared functions listed on rbx.lol"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "Legacy reference implementation for naming (syn.*) - not in WEAO; defunct status from general knowledge/site (docs remain online at synapsexdocs.github.io).",
+        "Synapse Z (z.synapse.do) is a separate current product.",
+        "syn.* names still appear as compat aliases in other executors (Real: syn_request, syn.request; Volt docs declare syn.* compat) - do not infer Synapse is alive from those."
+      ],
+      "sourceUrls": [
+        "https://synapsexdocs.github.io/libraries/syn",
+        "https://synapsexdocs.github.io/custom-lua-functions/hooking-functions",
+        "https://github.com/OrangeDoggo/synapse-x-docs/blob/main/src/development/metamethod_hook_examples.md",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Synapse Z",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$3.99 Weekly (WEAO)",
+      "docsUrl": "https://z.synapse.do",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "WEAO: 99 UNC / 98 sUNC, decompiler, multiInject, raknet"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Modern successor brand to Synapse (site z.synapse.do), separate product from legacy Synapse X",
+        "Paid only ($3.99/week); decompiler + multiInject + raknet flags"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 98,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://www.executors.online/executors",
+          "value": "Not updated, UNC 99% sUNC 98%"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "1.0.4.1",
+        "updateStatus": false
+      },
+      "quirks": [
+        "Not the same as legacy Synapse X (syn.* namespace docs).",
+        "WEAO: outdated 8d as of 2026-12-17."
+      ],
+      "sourceUrls": [
+        "https://z.synapse.do",
+        "https://weao.xyz/api/status/exploits",
+        "https://www.executors.online/executors"
+      ]
+    },
+    {
+      "name": "Tomato",
+      "status": "unknown",
+      "platforms": [
+        "Windows"
+      ],
+      "price": null,
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "Tomato",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "rbx.lol: sUNC 42% 36/86 Apr 2026, Decompiler No"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": 42,
+      "suncSource": "https://rbx.lol/executor-api",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "42% 36/86 Apr 2026"
+        }
+      ],
+      "weaoFlags": null,
+      "quirks": [
+        "Not in WEAO; low sUNC run only from rbx.lol.",
+        "No docs."
+      ],
+      "sourceUrls": [
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Trigon Evo",
+      "status": "mobile",
+      "platforms": [
+        "Android"
+      ],
+      "price": "Free with 6-hour key",
+      "docsUrl": "https://trigonevo.com/",
+      "apiGroups": [
+        {
+          "name": "Trigon Evo",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Free Android executor with an overlay Trigon logo on the edge of the screen while playing",
+        "APK includes a Luau script editor, a console and a script browser in one panel",
+        "Key system: free key that lasts 6 hours (not keyless) per vendor guide"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "Not in WEAO; no score published; vendor guides only (is-trigon-evo-safe, not-working, keyless).",
+        "Vendor says 'not keyless' - free key lasts 6 hours."
+      ],
+      "sourceUrls": [
+        "https://trigonevo.com/",
+        "https://trigonevo.com/guides/is-trigon-evo-keyless",
+        "https://trigonevo.com/android"
+      ]
+    },
+    {
+      "name": "Vega X",
+      "status": "mobile",
+      "platforms": [
+        "Android"
+      ],
+      "price": "Free - Key (WEAO)",
+      "docsUrl": "https://www.vegax.gg",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "WEAO: 98 UNC / 98 sUNC"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Android executor with 98/98 legacy UNC+sUNC and decompiler (WEAO)",
+        "Fandom: Level 8, owner '1 F0', vegax.gg, 98% UNC",
+        "rbx.lol: $4.99/month 2d free (price surface differs from WEAO free-key)"
+      ],
+      "uncScore": 98,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 98,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "98% sUNC Android working"
+        },
+        {
+          "source": "https://roblox-cheats.fandom.com/wiki/Executors",
+          "value": "Level 8, UNC 98%"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "keysystem": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "2.734.917",
+        "updateStatus": false
+      },
+      "quirks": [
+        "WEAO: not updated since 2026-08-22 (4 months) - likely dormant for current Android builds.",
+        "executors.md prior: Android, key system; Vega X alongside Arceus X/CodeX as 'official rewrites' (fandom trivia)."
+      ],
+      "sourceUrls": [
+        "https://www.vegax.gg",
+        "https://weao.xyz/api/status/exploits",
+        "https://roblox-cheats.fandom.com/wiki/Executors",
+        "https://executors.us.com/compare"
+      ]
+    },
+    {
+      "name": "Velocity",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free - Key (WEAO)",
+      "docsUrl": "https://getvelocity.llc/docs",
+      "apiGroups": [
+        {
+          "name": "Environment",
+          "count": 19,
+          "examples": [
+            "identifyexecutor",
+            "gethwid",
+            "thread capabilities",
+            "fast flags",
+            "sandboxed globals",
+            "script loading"
+          ]
+        },
+        {
+          "name": "File system",
+          "count": 12,
+          "examples": [
+            "readfile",
+            "writefile",
+            "listfiles"
+          ]
+        },
+        {
+          "name": "File dialogs",
+          "count": 4,
+          "examples": [
+            "open/save dialogs"
+          ]
+        },
+        {
+          "name": "Console",
+          "count": 10,
+          "examples": [
+            "rconsole*"
+          ]
+        },
+        {
+          "name": "Debug",
+          "count": 14,
+          "examples": [
+            "debug.* plus top-level globals"
+          ]
+        },
+        {
+          "name": "Closures",
+          "count": 16,
+          "examples": [
+            "hookfunction",
+            "callstack inspection"
+          ]
+        },
+        {
+          "name": "Instance",
+          "count": 4,
+          "examples": [
+            "getinstances incl hidden services + nil-parent"
+          ]
+        },
+        {
+          "name": "Script",
+          "count": 14,
+          "examples": [
+            "script bytecode, environments, hidden properties, enumeration"
+          ]
+        },
+        {
+          "name": "Metatable",
+          "count": 8,
+          "examples": [
+            "raw metatable, readonly toggle, namecall introspection"
+          ]
+        },
+        {
+          "name": "Signal",
+          "count": 16,
+          "examples": [
+            "firesignal",
+            "Signal.new (pure C++ userland)",
+            "getconnections"
+          ]
+        },
+        {
+          "name": "Actor",
+          "count": 7,
+          "examples": [
+            "cross-VM actors"
+          ]
+        },
+        {
+          "name": "Garbage collector",
+          "count": 2,
+          "examples": [
+            "getgc",
+            "filtergc"
+          ]
+        },
+        {
+          "name": "Crypt",
+          "count": 11,
+          "examples": [
+            "Base64",
+            "AES-256",
+            "SHA/MD5",
+            "HMAC",
+            "LZ4"
+          ]
+        },
+        {
+          "name": "Bit",
+          "count": 10,
+          "examples": [
+            "LuaJIT-compatible bit.*"
+          ]
+        },
+        {
+          "name": "HTTP",
+          "count": 3,
+          "examples": [
+            "request",
+            "http helpers"
+          ]
+        },
+        {
+          "name": "Input",
+          "count": 8,
+          "examples": [
+            "OS-level mouse/keyboard"
+          ]
+        },
+        {
+          "name": "Drawing",
+          "count": 7,
+          "examples": [
+            "native D3D11 overlay renderer"
+          ]
+        },
+        {
+          "name": "Window",
+          "count": 1,
+          "examples": [
+            "focus state"
+          ]
+        },
+        {
+          "name": "Cache",
+          "count": 3,
+          "examples": [
+            "instance-cache manipulation"
+          ]
+        },
+        {
+          "name": "Compression",
+          "count": 2,
+          "examples": [
+            "lz4compress/lz4decompress"
+          ]
+        },
+        {
+          "name": "RakNet",
+          "count": 34,
+          "examples": [
+            "observe/modify/block/patch/send packets",
+            "physics-replication suppression",
+            "per-ID rules"
+          ]
+        },
+        {
+          "name": "WebSocket",
+          "count": 5,
+          "examples": [
+            "WebSocket.connect (yielding client wrapping Roblox WebSocketService)"
+          ]
+        },
+        {
+          "name": "OTH",
+          "count": 5,
+          "examples": [
+            "stack multiple hooks on a single C closure (chain into earlier hooks)"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "RakNet group with 34 functions: physics-replication suppression + per-ID rules (largest RakNet surface in this survey)",
+        "Signal.new described as a pure C++ userland signal implementation",
+        "Basic Signal.new is NOT sUNC - it is a custom class",
+        "OTH variant: stack multiple hooks on a single C closure; later hooks can chain into earlier hooks",
+        "Native D3D11 overlay Drawing renderer; AES-256 crypt; LuaJIT-compatible bit.*",
+        "File dialogs (4) and Window focus-state function documented as own groups"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://scriptblox.com/executors",
+          "value": "sUNC 100% (WEAO), free key system"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "keysystem": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "1.7.4"
+      },
+      "quirks": [
+        "Docs site getvelocity.llc/docs; WEAO website is realvelocity.xyz - two domains for the same product.",
+        "Docs describe RakNet 'physics-replication suppression' - feature-level note only; behaviour not described here.",
+        "WebSocket is 'wrapping Roblox's WebSocketService' per docs summary.",
+        "23 groups - second largest documented group structure after Saiko's 23."
+      ],
+      "sourceUrls": [
+        "https://getvelocity.llc/docs",
+        "https://weao.xyz/api/status/exploits",
+        "https://scriptblox.com/executors",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Vitrum",
+      "status": "active",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "price": null,
+      "docsUrl": "https://vitrum.cc/docs/",
+      "apiGroups": [
+        {
+          "name": "Environment",
+          "count": 16,
+          "examples": [
+            "getgenv",
+            "getrenv",
+            "getgc",
+            "filtergc",
+            "getreg",
+            "getthreadidentity",
+            "setthreadidentity"
+          ]
+        },
+        {
+          "name": "Closures",
+          "count": 12,
+          "examples": [
+            "hookfunction",
+            "hookmetamethod",
+            "newcclosure",
+            "clonefunction",
+            "checkcaller",
+            "getcallingscript"
+          ]
+        },
+        {
+          "name": "Metatables",
+          "count": 8,
+          "examples": [
+            "getrawmetatable",
+            "setrawmetatable",
+            "setreadonly",
+            "getnamecallmethod"
+          ]
+        },
+        {
+          "name": "Debug",
+          "count": 11,
+          "examples": [
+            "debug.getconstants",
+            "debug.setconstants",
+            "debug.getupvalues",
+            "debug.getprotos",
+            "debug.getstack"
+          ]
+        },
+        {
+          "name": "Scripts",
+          "count": 15,
+          "examples": [
+            "getscripts",
+            "getrunningscripts",
+            "getloadedmodules",
+            "getscriptbytecode",
+            "decompile",
+            "loadstring"
+          ]
+        },
+        {
+          "name": "Instances",
+          "count": 17,
+          "examples": [
+            "getinstances",
+            "getnilinstances",
+            "gethui",
+            "cloneref",
+            "firesignal",
+            "firetouchinterest",
+            "setthreadidentity"
+          ]
+        },
+        {
+          "name": "Actors",
+          "count": 5,
+          "examples": [
+            "actor.getactors",
+            "actor.runonactor",
+            "getactors"
+          ]
+        },
+        {
+          "name": "Signals",
+          "count": 11,
+          "examples": [
+            "getconnections",
+            "firesignal",
+            "fireclickdetector",
+            "fireproximityprompt"
+          ]
+        },
+        {
+          "name": "Cache",
+          "count": 3,
+          "examples": [
+            "cache.invalidate",
+            "cache.iscached",
+            "cache.replace"
+          ]
+        },
+        {
+          "name": "Filesystem",
+          "count": 17,
+          "examples": [
+            "readfile",
+            "writefile",
+            "appendfile",
+            "loadfile",
+            "dofile",
+            "listfiles",
+            "getcustomasset",
+            "saveinstance",
+            "openfiledialog",
+            "openfilesdialog",
+            "openfolderdialog",
+            "savefiledialog"
+          ]
+        },
+        {
+          "name": "Network",
+          "count": 8,
+          "examples": [
+            "request",
+            "HttpGet",
+            "game:HttpGet",
+            "game:HttpPost",
+            "game:GetObjects",
+            "queue_on_teleport",
+            "clear_teleport_queue",
+            "WebSocket.connect"
+          ]
+        },
+        {
+          "name": "Crypt",
+          "count": 13,
+          "examples": [
+            "crypt.* hashing/encryption",
+            "base64",
+            "lz4"
+          ]
+        },
+        {
+          "name": "Input",
+          "count": 13,
+          "examples": [
+            "keypress",
+            "keyrelease",
+            "keyclick",
+            "mouse1click",
+            "mousemoveabs",
+            "isrbxactive"
+          ]
+        },
+        {
+          "name": "System",
+          "count": 10,
+          "examples": [
+            "setclipboard",
+            "getclipboard",
+            "messagebox",
+            "takescreenshot",
+            "worldtoscreen",
+            "getfps",
+            "getping",
+            "getmemoryusage",
+            "getfpscap",
+            "setfpscap"
+          ]
+        },
+        {
+          "name": "Console",
+          "count": 11,
+          "examples": [
+            "rconsoleprint",
+            "console.print twin"
+          ]
+        },
+        {
+          "name": "Drawing",
+          "count": 16,
+          "examples": [
+            "Drawing.new",
+            "Line",
+            "Square",
+            "Circle",
+            "Triangle",
+            "Quad",
+            "Text",
+            "Image",
+            "Shader",
+            "shader:Create",
+            "getshader",
+            "drawing:Remove"
+          ]
+        },
+        {
+          "name": "RakNet",
+          "count": 20,
+          "examples": [
+            "raknet capture/filter/send",
+            "raknet.start"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "takescreenshot() -> PNG bytes of the game window (Drawing objects excluded) - rare screenshot API",
+        "worldtoscreen(worldPos) - converts a 3D world position to the screen coordinates Drawing uses",
+        "getfps() (30-frame average), getping(), getmemoryusage() (MB) - client telemetry functions",
+        "Native file dialogs: openfiledialog, openfilesdialog, openfolderdialog, savefiledialog (all return nil on cancel)",
+        "Drawing.new('Shader') + shader:Create + getshader() (HLSL pixel shader drawn over the game)",
+        "game:HttpGet / game:HttpPost / game:GetObjects documented as executor-overridden network functions",
+        "dofile(), saveinstance(), queue_on_teleport + clear_teleport_queue (new sUNC spelling)",
+        "Guides for multi-client ('Several clients' - pick which Roblox client a script runs on), attach-and-execute, shortcuts, folders, output tagging",
+        "Ships on both Windows and macOS from one vendor (vitrum.cc); sUNC-docs-style reference with 206 functions"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "Not present in the WEAO 31-exploit snapshot fetched 2026-12-17 - no independent score available (null, unverified).",
+        "Docs say every rconsole* function has a `console` twin - alias probes should check both.",
+        "getcustomasset returns an rbxasset:// URL for a workspace file (docs wording).",
+        "Paths cannot leave the workspace folder (docs).",
+        "Docs call positions screen pixels with origin top-left for Drawing."
+      ],
+      "sourceUrls": [
+        "https://vitrum.cc/docs/",
+        "https://vitrum.cc/docs/system/",
+        "https://vitrum.cc/docs/network/",
+        "https://vitrum.cc/docs/filesystem/",
+        "https://vitrum.cc/docs/drawing/"
+      ]
+    },
+    {
+      "name": "Volcano",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free - Key (WEAO)",
+      "docsUrl": "https://volcano.wtf",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched",
+          "count": null,
+          "examples": [
+            "WEAO: 99 UNC / 96 sUNC"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Free key-system Windows executor; decompiler=true but multiInject=false in WEAO"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 96,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "98% 83/85 Oct 2025, $5.99/week"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": false,
+        "raknet": null,
+        "keysystem": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "v3.2.14"
+      },
+      "quirks": [
+        "Only clearly multiInject=false among updated Windows executors in WEAO snapshot.",
+        "rbx.lol listed $5.99/week while WEAO says free key."
+      ],
+      "sourceUrls": [
+        "https://volcano.wtf",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Volt",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$5.99 Weekly (WEAO)",
+      "docsUrl": "https://volt.rs/docs",
+      "apiGroups": [
+        {
+          "name": "Closures",
+          "count": null,
+          "examples": [
+            "hookfunction",
+            "hookproto",
+            "isprotohooked",
+            "restoreproto",
+            "clonefunction",
+            "newcclosure",
+            "newlclosure",
+            "trampoline_call",
+            "getfunctionhash",
+            "isnewcclosure",
+            "setstackhidden"
+          ]
+        },
+        {
+          "name": "Debug",
+          "count": null,
+          "examples": [
+            "debug.getconstants",
+            "debug.setconstants",
+            "debug.getproto(s)",
+            "debug.getstack/setstack",
+            "debug.getupvalues/setupvalue",
+            "debug.getcallstack"
+          ]
+        },
+        {
+          "name": "Reflection",
+          "count": null,
+          "examples": [
+            "gethiddenproperty",
+            "sethiddenproperty",
+            "gethiddenproperties",
+            "getproperties",
+            "getbspval",
+            "getpcd",
+            "getproximitypromptduration",
+            "setproximitypromptduration",
+            "getthreadidentity",
+            "setthreadidentity",
+            "getsimulationradius",
+            "setsimulationradius",
+            "getrendersteppedlist"
+          ]
+        },
+        {
+          "name": "Metatable",
+          "count": null,
+          "examples": [
+            "getrawmetatable",
+            "setrawmetatable",
+            "setreadonly",
+            "setnamecallmethod",
+            "getnamecallmethod"
+          ]
+        },
+        {
+          "name": "Environment",
+          "count": null,
+          "examples": [
+            "getgenv",
+            "getrenv",
+            "getsenv",
+            "gettenv",
+            "getgc",
+            "filtergc",
+            "getreg",
+            "getallthreads",
+            "decompile"
+          ]
+        },
+        {
+          "name": "Bit",
+          "count": 16,
+          "examples": [
+            "bit.band",
+            "bit.bor",
+            "bit.bxor",
+            "bit.lshift",
+            "bit.rshift",
+            "bit.rol",
+            "bit.ror",
+            "bit.bswap",
+            "bit.tobit",
+            "bit.tohex"
+          ]
+        },
+        {
+          "name": "Scripts",
+          "count": null,
+          "examples": [
+            "getscripts",
+            "getrunningscripts",
+            "getloadedmodules",
+            "getscriptbytecode",
+            "getscriptclosure",
+            "getscripthash",
+            "getscriptfromthread",
+            "getfunctionbytecode"
+          ]
+        },
+        {
+          "name": "LuaStateProxy",
+          "count": null,
+          "examples": [
+            "LuaStateProxy.new",
+            "state.Execute",
+            "id",
+            "isactorstate",
+            "event",
+            "getluastate",
+            "getgamestate"
+          ]
+        },
+        {
+          "name": "oth",
+          "count": 5,
+          "examples": [
+            "oth.hook",
+            "oth.unhook",
+            "oth.getoriginalthread",
+            "oth.getrootcallback",
+            "oth.ishookthread"
+          ]
+        },
+        {
+          "name": "Instances",
+          "count": null,
+          "examples": [
+            "getinstances",
+            "getnilinstances",
+            "getinstancecache",
+            "cloneref",
+            "compareinstances"
+          ]
+        },
+        {
+          "name": "Cache",
+          "count": 3,
+          "examples": [
+            "cache.invalidate",
+            "cache.iscached",
+            "cache.replace"
+          ]
+        },
+        {
+          "name": "Signals",
+          "count": null,
+          "examples": [
+            "firesignal",
+            "getconnections",
+            "replicatesignal",
+            "cansignalreplicate",
+            "fireclickdetector",
+            "fireproximityprompt",
+            "firetouchinterest",
+            "getsignalarguments"
+          ]
+        },
+        {
+          "name": "VoltSignal",
+          "count": null,
+          "examples": [
+            "VoltSignal.new",
+            "VoltSignal.Connect",
+            "VoltSignal.Fire",
+            "VoltSignal.Once",
+            "VoltSignal.Wait",
+            "VoltConnection.Disconnect"
+          ]
+        },
+        {
+          "name": "Actors",
+          "count": null,
+          "examples": [
+            "actor.getactors",
+            "actor.runonactor",
+            "actor.getactorthreads",
+            "on_actor_state_created",
+            "getactorstates",
+            "getdeletedactors"
+          ]
+        },
+        {
+          "name": "Filesystem",
+          "count": null,
+          "examples": [
+            "readfile",
+            "writefile",
+            "appendfile",
+            "listfiles",
+            "isfile",
+            "makefolder",
+            "loadfile",
+            "delfile"
+          ]
+        },
+        {
+          "name": "Input",
+          "count": null,
+          "examples": [
+            "keypress",
+            "keyrelease",
+            "keytap",
+            "mouse1click",
+            "mousemoveabs",
+            "mousemoverel",
+            "mousescroll"
+          ]
+        },
+        {
+          "name": "Console",
+          "count": null,
+          "examples": [
+            "rconsoleprint",
+            "rconsoleinfo",
+            "rconsolewarn",
+            "rconsoleerr"
+          ]
+        },
+        {
+          "name": "Crypt",
+          "count": null,
+          "examples": [
+            "crypt.encrypt",
+            "crypt.decrypt",
+            "crypt.hash",
+            "crypt.hmac",
+            "crypt.derivekey",
+            "crypt.seal",
+            "crypt.sign",
+            "crypt.hexencode"
+          ]
+        },
+        {
+          "name": "Encoding",
+          "count": 4,
+          "examples": [
+            "base64encode",
+            "base64decode",
+            "lz4compress",
+            "lz4decompress"
+          ]
+        },
+        {
+          "name": "Miscellaneous",
+          "count": null,
+          "examples": [
+            "identifyexecutor",
+            "messagebox",
+            "saveinstance",
+            "saveplace",
+            "setrbxclipboard",
+            "setfflag",
+            "setfpscap",
+            "get_process_identifier",
+            "queueonteleport",
+            "clearqueueonteleport"
+          ]
+        },
+        {
+          "name": "Drawing",
+          "count": null,
+          "examples": [
+            "Drawing.new",
+            "Drawing.Fonts",
+            "DrawingImmediate.* (one-frame shapes)",
+            "drawfont",
+            "cleardrawcache",
+            "setrenderproperty"
+          ]
+        },
+        {
+          "name": "WebSocket",
+          "count": null,
+          "examples": [
+            "WebSocket.connect",
+            "onmessage",
+            "onclose",
+            "WebSocket.Send",
+            "WebSocket.Close"
+          ]
+        },
+        {
+          "name": "Net / RakNet",
+          "count": null,
+          "examples": [
+            "raknet.add_send_hook",
+            "raknet.add_receive_hook",
+            "raknet.send",
+            "raknet.is_enabled",
+            "RakNetPacket:Block",
+            "RakNetPacket:SetData"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "Built-in MCP server: local Model Context Protocol endpoint (stdio `volt mcp stdio` or Streamable HTTP with bearer token) exposing list_instances, get_game_info, take_screenshot, read_console; access levels Safe/Balanced/Full/Custom; per-skill scoping (rbx-docs-search, volt-docs-search)",
+        "CLI & SDK: `volt` terminal CLI and SDK to launch games, follow logs, monitor instances (own docs section /docs/sdk)",
+        "Account Manager: launch multiple Roblox accounts on Windows and see per-game CPU/memory (own docs page /docs/account-manager)",
+        "VoltSignal userland signal class (new/Connect/Fire/Once/Wait) + VoltConnection.Disconnect",
+        "LuaStateProxy / state.Execute / getgamestate / getluastate / getactorstates - first-class handle on separate Luau states and actor workers (own docs section)",
+        "hookproto/restoreproto/isprotohooked (hook a nested proto without touching the outer function); trampoline_call",
+        "Bit library (16 LuaJIT-style functions) - only Volt among rbx.lol-tracked executors documents bit.*",
+        "Full oth.* C-hook library plus RakNet packet hooks (docs section /docs/raknet)",
+        "Documented Decompiler page (/docs/decompiler) and built-in decompiler"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "rbx.lol tracks 217 documented Volt functions (largest of K/V/W)"
+        },
+        {
+          "source": "https://www.executors.online/executors",
+          "value": "UNC 99% / sUNC 100%"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "1.4.0.2"
+      },
+      "quirks": [
+        "Volt is the most-documented executor by surface (217 functions on rbx.lol) partly because of its Bit, ImGui-free, LuaStateProxy and VoltSignal namespaces.",
+        "rbx.lol's executor table lists Volt 'Decompiler: No' while Volt's own docs have a Decompiler page - trust the vendor docs for the capability.",
+        "Docs carry CN mirrors (readthedocs / docs.volt.rs.cn per search index); official is volt.rs/docs.",
+        "WEAO: last banwave noted for peers; Volt itself detected=true but clientmods=true.",
+        "Volt ships syn.* compat names in rbx.lol's misc list (syn.protectgui etc. 'declared') - treat syn.* as alias-only, not a Solara-style shim guarantee."
+      ],
+      "sourceUrls": [
+        "https://volt.rs/docs",
+        "https://volt.rs/docs/mcp",
+        "https://volt.rs/docs/sdk",
+        "https://volt.rs/docs/account-manager",
+        "https://volt.rs/docs/raknet",
+        "https://volt.rs/docs/luastateproxy",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Wave",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$4.99 Weekly (WEAO) / $2.49 per day (rbx.lol)",
+      "docsUrl": "https://getwave.gg/documentation",
+      "apiGroups": [
+        {
+          "name": "Cache & References",
+          "count": 5,
+          "examples": [
+            "cache.invalidate",
+            "cache.iscached",
+            "cache.replace",
+            "cloneref",
+            "compareinstances"
+          ]
+        },
+        {
+          "name": "Closures",
+          "count": 15,
+          "examples": [
+            "hookfunction",
+            "restorefunction",
+            "clonefunction",
+            "newlclosure",
+            "getfunctionhash",
+            "islineinfo",
+            "isunhookable",
+            "makeunhookable",
+            "isfunctionhooked"
+          ]
+        },
+        {
+          "name": "Crypt & Encoding",
+          "count": 19,
+          "examples": [
+            "crypt.encrypt",
+            "crypt.decrypt",
+            "crypt.hash",
+            "crypt.hmac",
+            "crypt.base64encode",
+            "crypt.base64.encode",
+            "base64.encode",
+            "lz4compress"
+          ]
+        },
+        {
+          "name": "Console",
+          "count": 9,
+          "examples": [
+            "rconsoleprint",
+            "rconsoledebug",
+            "rconsolewarn",
+            "rconsoleinput",
+            "rconsolesettitle",
+            "rconsolehide"
+          ]
+        },
+        {
+          "name": "Debug",
+          "count": 17,
+          "examples": [
+            "debug.getconstant",
+            "debug.setconstant",
+            "debug.getproto",
+            "debug.getstack",
+            "debug.setstack",
+            "debug.getregistry",
+            "sethiddenstack"
+          ]
+        },
+        {
+          "name": "Drawing",
+          "count": 5,
+          "examples": [
+            "Drawing.new",
+            "cleardrawcache",
+            "getrenderproperty",
+            "isrenderproperty",
+            "setrenderproperty"
+          ]
+        },
+        {
+          "name": "Filesystem",
+          "count": 14,
+          "examples": [
+            "readfile",
+            "writefile",
+            "appendfile",
+            "dofile",
+            "writefileasync",
+            "appendfileasync",
+            "loadfileasync"
+          ]
+        },
+        {
+          "name": "Input",
+          "count": 13,
+          "examples": [
+            "isrbxactive",
+            "keypress",
+            "keyrelease",
+            "keyclick",
+            "mouse1click",
+            "mousemoveabs",
+            "mousescroll"
+          ]
+        },
+        {
+          "name": "Instances, Signals & Reflection",
+          "count": 20,
+          "examples": [
+            "getinstances",
+            "getnilinstances",
+            "firesignal",
+            "defersignal",
+            "getconnections",
+            "getcallbackvalue",
+            "replicatesignal",
+            "cansignalreplicate",
+            "gethiddenproperty",
+            "setsimulationradius",
+            "isnetworkowner"
+          ]
+        },
+        {
+          "name": "Metatables",
+          "count": 11,
+          "examples": [
+            "hookmetamethod",
+            "getrawmetatable",
+            "setrawmetatable",
+            "setreadonly",
+            "setnamecallmethod",
+            "makewriteable"
+          ]
+        },
+        {
+          "name": "HTTP & WebSocket",
+          "count": 5,
+          "examples": [
+            "request",
+            "http.request",
+            "httpget",
+            "httppost",
+            "WebSocket.connect"
+          ]
+        },
+        {
+          "name": "Scripts & Environment",
+          "count": 21,
+          "examples": [
+            "getscripts",
+            "getrunningscripts",
+            "getloadedmodules",
+            "ismoduleloaded",
+            "iscorescript",
+            "setcorescript",
+            "getscriptfromthread",
+            "getthreadcontext",
+            "setthreadcontext",
+            "getgc",
+            "filtergc",
+            "decompile",
+            "gettenv"
+          ]
+        },
+        {
+          "name": "Miscellaneous",
+          "count": 16,
+          "examples": [
+            "identifyexecutor",
+            "messagebox",
+            "executescript",
+            "queueonteleport",
+            "getteleportqueue",
+            "clearteleportqueue",
+            "setrbxclipboard",
+            "getclipboard",
+            "setfpscap",
+            "getfflag",
+            "setfflag",
+            "require",
+            "isluau",
+            "gethwid"
+          ]
+        },
+        {
+          "name": "Actors",
+          "count": 9,
+          "examples": [
+            "actor.getactors",
+            "actor.getactorthreads",
+            "actor.runonactor",
+            "actor.runonthread",
+            "actor.createcommchannel",
+            "actor.getcommchannel",
+            "checkparallel"
+          ]
+        },
+        {
+          "name": "OTH",
+          "count": 5,
+          "examples": [
+            "oth.hook",
+            "oth.unhook",
+            "oth.getrootcallback",
+            "oth.ishookthread",
+            "oth.getoriginalthread"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "getteleportqueue() - lists code queued for the next teleport (inverse of queueonteleport; not in sUNC)",
+        "executescript(source) - runs Luau through the executor; getclipboard() and setrbxclipboard() companions",
+        "newlclosure - wrap a function as a Luau closure; islineinfo; isunhookable/makeunhookable; isfunctionhooked",
+        "defersignal (fires signal connections on next frame); replicatesignal/cansignalreplicate (server-visible signals)",
+        "Async filesystem: writefileasync / appendfileasync / loadfileasync",
+        "Legacy crypt.* kept in full alongside sUNC base64*/lz4* globals (encrypt/decrypt/hash/hmac/generatekey/generatebytes/lz4compress)",
+        "Setsimulationradius/getsimulationradius/isnetworkowner; getfflag/setfflag; isluau; require(module|string)",
+        "Vendor claims 86/86 sUNC on its benchmarks page (claim, not independent)"
+      ],
+      "uncScore": 99,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 100,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "100% 85/85 Sep 2025"
+        },
+        {
+          "source": "https://www.executors.online/executors",
+          "value": "UNC 99% / sUNC 100%"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": true,
+        "detected": true,
+        "clientmods": true,
+        "version": "NEW-1.6.6_RC2"
+      },
+      "quirks": [
+        "184 functions / 15 categories is the documented surface; rbx.lol tracks 184 for Wave (letters K/V/W).",
+        "keypress/keyrelease/keyclick take a virtual-key code number (Wave docs), not Enum.KeyCode or a string.",
+        "crypt.* table still present while sUNC warns on crypt existing - do not use crypt as a capability probe.",
+        "httpget/httppost take a `game` Instance as first argument (game:HttpGet style) on top of request/http.request.",
+        "WEAO shows legacy UNC 99% and sUNC 100%; rbx.lol's published run was 85/86 tests in Sep 2025 - test counts differ per run."
+      ],
+      "sourceUrls": [
+        "https://getwave.gg/documentation",
+        "https://getwave.gg/benchmarks",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api",
+        "https://www.executors.online/executors",
+        "https://getexecutors.com/docs/wave"
+      ]
+    },
+    {
+      "name": "Xeno",
+      "status": "active",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free (WEAO)",
+      "docsUrl": "https://www.xeno.onl/home",
+      "apiGroups": [
+        {
+          "name": "No public function reference fetched (GitHub repo only)",
+          "count": null,
+          "examples": [
+            "rbx.lol/Xeno sUNC 41% 35/86 Mar 2026"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "External executor written entirely in C++ for the web version of Roblox (GitHub repo description)",
+        "Free, multiInject + decompiler flags on WEAO despite low sUNC",
+        "Sources on GitHub: tyronetheqt/Xeno (open source repo)"
+      ],
+      "uncScore": 84,
+      "uncSource": "https://weao.xyz/api/status/exploits",
+      "suncScore": 40,
+      "suncSource": "https://weao.xyz/api/status/exploits",
+      "thirdPartyScores": [
+        {
+          "source": "https://rbx.lol/executor-api",
+          "value": "41% 35/86 Mar 2026"
+        },
+        {
+          "source": "https://executors.us.com/compare",
+          "value": "40% sUNC working"
+        }
+      ],
+      "weaoFlags": {
+        "decompiler": true,
+        "multiInject": true,
+        "raknet": null,
+        "detected": true,
+        "clientmods": true,
+        "version": "1.3.65",
+        "updateStatus": false
+      },
+      "quirks": [
+        "WEAO: not updated (8d), detected=true, UNC 84 / sUNC 40 - large gap between legacy UNC and behavioural sUNC.",
+        "executor-lib.com listed Xeno 90% in one table - conflicts with WEAO; WEAO is the primary.",
+        "Multiple unofficial 'xeno' clones exist (xeno.now / xeno.onl WEAO site)."
+      ],
+      "sourceUrls": [
+        "https://github.com/tyronetheqt/Xeno",
+        "https://weao.xyz/api/status/exploits",
+        "https://rbx.lol/executor-api",
+        "https://executor-lib.com/guides/what-is-sunc"
+      ]
+    },
+    {
+      "name": "Yerba",
+      "status": "unknown",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "$9.99 Lifetime (rbx.lol)",
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "Yerba",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "rbx.lol: Decompiler Yes, $9.99 lifetime"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "rbx.lol-only listing; no docs; not in WEAO."
+      ],
+      "sourceUrls": [
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "name": "Yub-X",
+      "status": "unknown",
+      "platforms": [
+        "Windows"
+      ],
+      "price": "Free (rbx.lol)",
+      "docsUrl": null,
+      "apiGroups": [
+        {
+          "name": "Yub-X",
+          "count": null,
+          "examples": [
+            "no public per-function reference found in fetched sources"
+          ]
+        }
+      ],
+      "uniqueFeatures": [
+        "rbx.lol: listed Windows, free, no decompiler flag, no sUNC run"
+      ],
+      "uncScore": null,
+      "uncSource": null,
+      "suncScore": null,
+      "suncSource": null,
+      "thirdPartyScores": [],
+      "weaoFlags": null,
+      "quirks": [
+        "rbx.lol-only listing; no docs; not in WEAO."
+      ],
+      "sourceUrls": [
+        "https://rbx.lol/executor-api"
+      ]
+    }
+  ]
+}

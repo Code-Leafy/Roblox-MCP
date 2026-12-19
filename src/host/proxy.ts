@@ -388,11 +388,11 @@ function makeSignal(timeoutMs: number): SignalBundle {
     // (Using the bare timeout signal here would make manual abort a no-op.)
     signal = controller.signal;
   }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  if (!timeoutSignal) {
-    timer = setTimeout(() => controller.abort(), timeoutMs);
-    timer.unref?.();
-  }
+  // Always arm a ref'd abort timer (cleared in dispose): AbortSignal.timeout
+  // timers are unref'd in Node, so without this an awaited request whose only
+  // pending handle is the timeout would let the event loop drain early.
+  // Double-abort with timeoutSignal is harmless (abort is idempotent).
+  const timer: ReturnType<typeof setTimeout> = setTimeout(() => controller.abort(), timeoutMs);
   return {
     signal,
     abort: () => controller.abort(),

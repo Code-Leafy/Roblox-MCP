@@ -1,0 +1,2028 @@
+{
+ "generatedAt": "2026-12-17T15:21:32.117Z",
+ "project": "C:\\Users\\Artin\\Documents\\Projects\\Lab#3",
+ "bead": "roblox-mcp-8bybl8-mxrognvgn3f",
+ "author": "SwiftWind",
+ "method": {
+  "itemUniverse": "81 sUNC documented functions (docs.sunc.io Metadata API 79 + Drawing.new + WebSocket.connect) + 36 legacy-UNC-only test names from UNCCheckEnv.lua + 4 catalog-only tracked APIs.",
+  "tierDefinitions": {
+   "A": "pure-Luau polyfillable (stdlib/Luau only; implementable in roblox/polyfills.lua)",
+   "B": "bridge-assisted (needs MCP server/host endpoint: HTTP proxy, virtual FS, clipboard, WebSocket relay, messagebox, queue-on-teleport)",
+   "C": "standard Roblox API based (standard services/instances; may approximate or be RobloxScriptSecurity-gated)",
+   "D": "impossible-gated in pure Luau (native VM/engine internals or executor privilege required)"
+  },
+  "solaraScan": "Probed exactly the 74 executor-api.json catalog entries: 66 present, 8 missing. solaraLive='n/a' means the item was outside the probe set (not tested, not necessarily absent)."
+ },
+ "sources": [
+  {
+   "url": "https://docs.sunc.io/sitemap.xml",
+   "kind": "fetched",
+   "role": "sUNC docs URL index (104 locs / 95 function pages + category READMEs); canonical sUNC documentation surface."
+  },
+  {
+   "url": "https://docs.sunc.su/api/jumbo.json",
+   "kind": "fetched",
+   "role": "sUNC Metadata API: 79 function entries across 12 populated categories; canonical machine list of sUNC functions (excludes Drawing.new and WebSocket.connect, which are documented in category READMEs)."
+  },
+  {
+   "url": "https://github.com/sUNC-Utilities/docs",
+   "kind": "fetched",
+   "role": "sUNC docs source markdown (raw.githubusercontent.com/sUNC-Utilities/docs/main/docs/<Category>/<fn>.md) for per-function signature/notes/test-behaviour citations."
+  },
+  {
+   "url": "https://github.com/unified-naming-convention/NamingStandard",
+   "kind": "fetched",
+   "role": "Legacy UNC standard repo: UNCCheckEnv.lua (106 registered test() names; 36 not in sUNC) and api/*.md (Drawing, WebSocket, cache, closures, console, crypt, debug, filesystem, input, instances, metatable, misc, scripts)."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua",
+   "kind": "fetched",
+   "role": "Legacy UNC test script text parsed for test names and assertions (loadstring, newcclosure, cloneref, table.freeze, crypt, cache, etc.)."
+  },
+  {
+   "url": "https://create.roblox.com/docs/reference/engine/globals/LuaGlobals.md",
+   "kind": "fetched",
+   "role": "Roblox globals: loadstring disabled by default and cannot load compiled bytecode; getfenv/setfenv available; Roblox-function list."
+  },
+  {
+   "url": "https://create.roblox.com/docs/reference/engine/classes/ModuleScript.md",
+   "kind": "fetched",
+   "role": "ModuleScript.Source is ProtectedString with PluginOrOpenCloud capability (not general runtime write path) — rules out the ModuleScript.Source loadstring trick in plain client."
+  },
+  {
+   "url": "https://create.roblox.com/docs/reference/engine/classes/VirtualInputManager.md",
+   "kind": "fetched",
+   "role": "VirtualInputManager: internal service, 'offers no functionality to developers'; underpins the RobloxScriptSecurity caveat on input items."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/flipbook-labs/react-testing-library-luau/main/docs/EVENT_DISPATCH.md",
+   "kind": "fetched",
+   "role": "Confirms VirtualInputManager is RobloxScriptSecurity and GetService throws in Open Cloud / normal contexts; RBXScriptSignals cannot be fired from user Luau."
+  },
+  {
+   "url": "https://create.roblox.com/docs/reference/engine/libraries/debug.md",
+   "kind": "fetched",
+   "role": "Roblox debug library surface: traceback, info, profilebegin/end, memorycategory, dumpcodesize, resetmemorycategory — no getproto/getconstants/upvalues/stack/getinfo table."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/luau-lang/rfcs/master/docs/function-debug-info.md",
+   "kind": "fetched",
+   "role": "debug.info accepts a function, returns source identifier; C functions render as '[C]' — basis for pure-Luau iscclosure/islclosure."
+  },
+  {
+   "url": "https://create.roblox.com/docs/reference/engine/libraries/table.md",
+   "kind": "fetched",
+   "role": "table.freeze / table.isfrozen — basis for pure-Luau isreadonly and partial setreadonly."
+  },
+  {
+   "url": "https://create.roblox.com/docs/reference/engine/classes/UserInputService.md",
+   "kind": "fetched",
+   "role": "WindowFocused / WindowFocusReleased events — basis for isrbxactive approximation (tier C)."
+  },
+  {
+   "url": "https://create.roblox.com/docs/reference/engine/classes/HttpService.md",
+   "kind": "fetched",
+   "role": "HttpService request restrictions/server-side context — why client request/http_request need bridge HTTP proxy (tier B)."
+  },
+  {
+   "url": "research/executor-api.json",
+   "kind": "local",
+   "role": "74-entry canonical executor API catalog (canonical_name, category, aliases, namespaces, executor_support); used for executorApiRef mapping and as the probe set for the Solara live scan."
+  },
+  {
+   "url": "research/features-host.json",
+   "kind": "local",
+   "role": "14 host mechanisms (Win32 window enumeration, PrintWindow, SendInput, clipboard, etc.) — evidence for tier B host endpoints (input fallback, clipboard, messagebox)."
+  },
+  {
+   "url": "coordinator live Solara capability scan (2026-12-17T14:38:33Z; executor-api.json 74 probes: 66 present, 8 missing)",
+   "kind": "live-scan",
+   "role": "Solara present/missing per catalog entry. Missing 8: syn.request, hookmetamethod, hookfunction, isexecutorclosure, getrunnablescripts, getsenv, fireresource, firesignal. Items outside catalog are n/a (not probed)."
+  },
+  {
+   "url": "https://github.com/Egor-Skriptunoff/pure_lua_SHA",
+   "kind": "searched",
+   "role": "Pure-Lua SHA-1/SHA-2/SHA-3 (and MD5) implementations demonstrating feasibility of crypt.hash in pure Luau/Lua (tier A with complexity caveat)."
+  },
+  {
+   "url": "https://github.com/luau-lang/rfcs/blob/master/docs/function-debug-info.md",
+   "kind": "fetched",
+   "role": "Duplicate canonical link for debug.info RFC (debug.info(function, 's'/'n'/'a'/'l'/'f') semantics)."
+  }
+ ],
+ "items": [
+  {
+   "name": "getgc",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Environment/getgc/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: returns every non-dead garbage-collectable value (functions, userdata, optionally tables) from the Luau heap. Pure Luau has no heap/GC enumeration API (debug library is sandboxed to traceback/info/profile/memory-category).",
+   "polyfillSketch": "None in pure Luau. A stub returning {} passes type checks but fails any membership/population assertion.",
+   "caveats": "Requires native GC traversal (executor C++); cannot be reconstructed from Roblox APIs. sUNC marks it deprecated in some executor notes but it remains in the Metadata API.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "getreg",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Environment/getreg/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: returns the internal Luau registry table shared between C and Luau. The registry is not exposed to Luau scripts; debug.getregistry does not exist in Roblox's debug library (only traceback, info, profilebegin/end, memorycategory, dumpcodesize, resetmemorycategory per Roblox debug docs).",
+   "polyfillSketch": "None. No stdlib function returns the registry.",
+   "caveats": "Native-only (VM internals).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "filtergc",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Environment/filtergc/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: filters garbage-collectable values by FunctionFilterOptions/TableFilterOptions (type, name, hash, ignoreDead, etc.). Built on getgc heap traversal, which pure Luau lacks.",
+   "polyfillSketch": "None; cannot enumerate GC objects to filter.",
+   "caveats": "Native-only; filtergc/FunctionFilterOptions and TableFilterOptions doc pages define criteria requiring native object metadata and hashing.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "getgenv",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Environment/getgenv/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getgenv",
+   "tier": "A",
+   "rationale": "Legacy UNC test sets getgenv().__TEST_GLOBAL = true and asserts the bare global __TEST_GLOBAL (and sUNC docs: shared executor global table). Pure Luau can return a shared table (e.g. _G/getfenv(0) or a dedicated shared table set as the chunk env via setfenv) and persist values across calls.",
+   "polyfillSketch": "local shared = {}; function getgenv() return shared end -- or return getfenv(0) / _G; execute bridge chunks with setfenv(chunk, shared) so bare globals resolve.",
+   "caveats": "Works only if the loader/executor runs test chunks in the same environment table (bare __TEST_GLOBAL must resolve through getgenv()); must not pollute the game's real _G if sUNC semantics forbid it (return dedicated table and setfenv bridge chunks to it).",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getrenv",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Environment/getrenv/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getrenv",
+   "tier": "A",
+   "rationale": "Legacy UNC test asserts _G ~= getrenv()._G (executor global table must differ from game env). Roblox exposes getfenv/setfenv (LuaGlobals); a polyfill can return the game global environment table obtained via getfenv of a game-context function / getfenv(0), provided the loader's own env is distinct.",
+   "polyfillSketch": "function getrenv() return gameEnv end -- capture game env via getfenv(2) of a Roblox callback or getfenv(0); keep loader/executor globals in a separate getgenv table so _G ~= gameEnv._G.",
+   "caveats": "Environment separation is a loader/executor prerequisite; if the polyfill simply returns the same env as _G the legacy assertion fails. In a plain game script with no elevated env, getfenv(0) is the same table as _G, so A holds only with the executor/bridge env split. sUNC docs warn against getfenv pollution.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getscripthash",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Scripts/getscripthash/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getscripthash",
+   "tier": "D",
+   "rationale": "sUNC docs: returns SHA-384 hex of the script's raw (encrypted/compressed) bytecode; nil if no bytecode. Reading a script's compiled bytecode buffer is impossible from Luau (ModuleScript.Source is access-restricted and is source text, not compiled bytecode). SHA-384 itself is implementable in pure Luau, but the input is gated.",
+   "polyfillSketch": "None for bytecode access. Pure-Luau SHA-384 exists (e.g. pure_lua_SHA) but needs native getscriptbytecode input.",
+   "caveats": "Native-only bytecode handle. Even a plugin/OpenCloud Source read gives source text, whose hash is NOT the documented raw-bytecode SHA-384.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getscripts",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Scripts/getscripts/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getscripts",
+   "tier": "C",
+   "rationale": "sUNC docs: returns all Script/LocalScript/ModuleScript present (excluding CoreScripts). Standard Roblox API can enumerate game:GetDescendants() filtered by IsA('LuaSourceContainer'/'BaseScript'/'ModuleScript'); legacy test only checks table, #>0, first is Instance and ModuleScript or LocalScript.",
+   "polyfillSketch": "local out={}; for _,d in game:GetDescendants() do if d:IsA('BaseScript') or d:IsA('ModuleScript') then table.insert(out,d) end end; return out",
+   "caveats": "Misses destroyed/nil-parented scripts and CoreScripts are not enumerable anyway (game:GetDescendants excludes them), which matches the CoreScripts exclusion; execution order differs from native registry.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getsenv",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Scripts/getsenv/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getsenv",
+   "tier": "D",
+   "rationale": "sUNC docs: returns the global environment table of a Script/LocalScript/ModuleScript; throws if not running, nil if running on another Lua State (Actor). Legacy test: getsenv(Players.LocalPlayer.Character.Animate).script == Animate. Luau getfenv only inspects functions you can reference; other scripts' chunks/environments are not reachable from a polyfill.",
+   "polyfillSketch": "None. A partial fallback returning a fake table cannot satisfy env.script == Animate or observe script-defined globals.",
+   "caveats": "Native thread/closure environment access. Solara scan reports missing.",
+   "solaraLive": "missing"
+  },
+  {
+   "name": "getrunningscripts",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Scripts/getrunningscripts/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getrunningscripts",
+   "tier": "C",
+   "rationale": "sUNC docs: all running scripts in caller's global state, excluding CoreScripts, independent of script-global mutations. Standard API approximation: enumerate enabled/run-context scripts (BaseScript/LocalScript/ModuleScript descendants, Enabled/RunContext filters); legacy test only checks table, #>0, first is Instance.",
+   "polyfillSketch": "game:GetDescendants() filtered to LuaSourceContainer, keeping Enabled/Enabled~=false (and ModuleScripts required/running state if tracked by loader).",
+   "caveats": "Cannot know true thread-running state or whether the `script` global was nil'd/reassigned; strict sUNC 'running, regardless of mutations' semantics is native-only. Approximation passes basic population/type checks.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getloadedmodules",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Scripts/getloadedmodules/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getloadedmodules",
+   "tier": "C",
+   "rationale": "sUNC docs: only ModuleScripts loaded via require with completed execution. Standard API can enumerate ModuleScript instances (descendants) but cannot read the module cache to distinguish required vs unrequired; legacy test checks table, #>0, first Instance.",
+   "polyfillSketch": "Return all game:GetDescendants() where IsA('ModuleScript'); optionally track modules required through our loader's require hook.",
+   "caveats": "Over-includes unrequired/errored modules; sUNC strict exclusion assertion (like 'module not required must not appear') fails — that part is D-gated. Enabled on standard Roblox API for the population test.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getscriptbytecode",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Scripts/getscriptbytecode/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getscriptbytecode",
+   "tier": "D",
+   "rationale": "sUNC docs: retrieves compiled bytecode of a Script/LocalScript/ModuleScript (nil if none). No Roblox Luau API exposes compiled bytecode; Script.Source is restricted (PluginOrOpenCloud capability, not runtime client) and is source not bytecode.",
+   "polyfillSketch": "None; no bytecode buffer reachable from pure Luau.",
+   "caveats": "Native-only.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getscriptfromthread",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Scripts/getscriptfromthread/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: returns the script associated with a thread regardless of script-global mutation; uses a weak script reference stored on the thread by the engine. Pure Luau can only inspect the current thread (coroutine.running) and debug.info source strings; arbitrary thread→script weak refs are engine internals.",
+   "polyfillSketch": "None. debug.info(thread, level, 's') yields a source path string, not a reliable Script instance, and fails after env mutation.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "getcallingscript",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Scripts/getcallingscript/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/closures.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: returns the Script/LocalScript/ModuleScript that called the current function, even if the `script` global is nil. Standard Luau cannot map a caller stack frame to a Script instance reliably (debug.info only yields source path strings; executor chunks have no instance). Legacy test is presence-only, but strict semantics need engine thread metadata.",
+   "polyfillSketch": "Partial: debug.info(2,'s') source string + scanning game scripts by path/name; unreliable across require/executor functions.",
+   "caveats": "Native thread→script mapping required for true semantics; partial C/A heuristic can misidentify and cannot resolve destroyed/nil-script sources.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "getscriptclosure",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Scripts/getscriptclosure/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getscriptclosure",
+   "tier": "D",
+   "rationale": "sUNC docs: creates a new Luau closure compiled from a script's bytecode with identical metadata. Luau cannot compile arbitrary bytecode nor fetch script closures; require(module) returns the cached module value (same identity) and does not work for LocalScripts.",
+   "polyfillSketch": "None faithful. Hack: return function() return deepCopy(require(script)) end could spoof the legacy Constants shallowEqual example, but changes identity/does not compile bytecode.",
+   "caveats": "Native-only. Do not rely on the require hack; sUNC test also checks constants ~= generated and module environments.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getnamecallmethod",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Metatable/getnamecallmethod/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/metatable.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getnamecallmethod",
+   "tier": "D",
+   "rationale": "sUNC docs: returns the active __namecall method name inside a namecall invocation/hook (nil when none). Pure Luau cannot intercept or inspect namecalls; only meaningful inside hookmetamethod(__namecall) (itself D).",
+   "polyfillSketch": "None; returning nil outside a native hook matches the doc but cannot pass a hook-based test.",
+   "caveats": "Native-only.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "isreadonly",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Metatable/isreadonly/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/metatable.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "sUNC/legacy test: table.freeze(object); assert(isreadonly(object)). Roblox Luau exposes table.isfrozen(t) (docs table.isfrozen) which reports VM readonly status for frozen tables; pure-Luau polyfill `return table.isfrozen(t)` passes.",
+   "polyfillSketch": "local function isreadonly(t) return type(t)=='table' and table.isfrozen(t) end",
+   "caveats": "Only detects Luau-readonly tables (table.freeze); internal VM-readonly tables returned by getrawmetatable (D) require native checks. Non-table userdata readonly checks not covered.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "getrawmetatable",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Metatable/getrawmetatable/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/metatable.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC/legacy tests: returns the real metatable even when __metatable is set (legacy test compares to original metatable table; sUNC example gets DataModel raw mt). Luau getmetatable returns the __metatable protection value or the mt, and there is no raw-getter for protected/locked tables or userdata metatables.",
+   "polyfillSketch": "None; getmetatable is not equivalent when __metatable is set.",
+   "caveats": "Native-only VM table access.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "setrawmetatable",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Metatable/setrawmetatable/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/metatable.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC/legacy: forcibly replaces the metatable bypassing __metatable locks. setmetatable in Luau respects __metatable protection ('cannot change a protected metatable') and cannot set metatables on most userdata.",
+   "polyfillSketch": "None; setmetatable fails on protected/host userdata.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "setreadonly",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Metatable/setreadonly/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/metatable.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Legacy UNC test: table.freeze(object); setreadonly(object, false); object.success = true; assert(object.success). Thawing a VM-readonly/frozen table and toggling VM readonly state is not exposed to Luau (table.freeze is irreversible; table.isfrozen is read-only).",
+   "polyfillSketch": "None for thawing. table.freeze(t) can only emulate setreadonly(t,true) one-way; setreadonly(t,false) cannot un-freeze in pure Luau.",
+   "caveats": "Native VM readonly flag manipulation. Partial A: one-way lock via table.freeze(t).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.getproto",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/getproto/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC/legacy debug tests inspect function prototypes/constants/upvalues/stack. Roblox's debug library only provides traceback, info, profilebegin/end, memorycategory, dumpcodesize, resetmemorycategory (Roblox debug docs) — no getproto/protos/constants/upvalues/stack/set variants.",
+   "polyfillSketch": "None. debug.info(f,'slnfa') gives only source/line/name/arity/function.",
+   "caveats": "Native Lua debug internals; Roblox sandboxes debug.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.getconstants",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/getconstants/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Returns the table of constants of a Luau function. Not exposed by Roblox debug library; requires VM proto inspection.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.getprotos",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/getprotos/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Returns child prototypes of a function. Not exposed by Roblox debug library.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.setstack",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/setstack/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Writes values into another function's stack frame (legacy/sUNC debug tests). Requires VM stack access.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.getconstant",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/getconstant/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Reads one constant by index from a function proto. Not exposed by Roblox debug library.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.getupvalue",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/getupvalue/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Reads upvalue by index of a function. Roblox debug library has no getupvalue.",
+   "polyfillSketch": "None; debug.info('f') only returns the function itself.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.getupvalues",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/getupvalues/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Returns all upvalues of a function. Not exposed by Roblox debug library.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.setupvalue",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/setupvalue/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Writes an upvalue of a function. Not exposed by Roblox debug library.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.setconstant",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/setconstant/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Replaces a constant in a function proto (mutates bytecode metadata). Native VM only.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "debug.getstack",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Debug/getstack/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Reads a function's stack frame slot. Native VM only.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "gethiddenproperty",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Reflection/gethiddenproperty/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC/legacy: reads hidden/non-scriptable properties (e.g. DefinesCapabilities, BinaryString/SharedString) and returns (value, wasHidden). Roblox standard indexing throws on notscriptable props; no standard API queries hidden property storage.",
+   "polyfillSketch": "Partial only: pcall(function() return obj[prop] end) works for normal scriptable properties, never for hidden/notscriptable ones.",
+   "caveats": "Native reflection required; sUNC docs warn against implementing via setscriptable.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "sethiddenproperty",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Reflection/sethiddenproperty/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "Writes hidden/non-scriptable properties, returns whether the property was hidden. Standard Luau assignment rejects them; no stdlib path.",
+   "polyfillSketch": "Partial: pcall assignment for normal scriptable properties only.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "setthreadidentity",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Reflection/setthreadidentity/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: sets current Luau thread identity/capabilities (e.g. identity 8 to access CoreGui). Thread identity is engine/executor state; Luau has no API to change security identity.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only; requires elevated executor identity to even call.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "getthreadidentity",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Reflection/getthreadidentity/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/scripts.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC/legacy: reads current Luau thread identity number. Not exposed to Luau.",
+   "polyfillSketch": "None (could only return a hard-coded constant, which fails identity-change tests).",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "isscriptable",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Reflection/isscriptable/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: returns whether a property is scriptable (not tagged notscriptable), nil if property doesn't exist. Requires engine property metadata/tags; pcall indexing only tells accessibility under current identity.",
+   "polyfillSketch": "Partial heuristic: pcall(function() return obj[prop] end) tells accessible vs not, not the notscriptable tag; fails existing hidden property checks.",
+   "caveats": "Native-only for exact semantics; legacy test checks Fire.size_xml == false and a settable prop == true.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "setscriptable",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Reflection/setscriptable/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: toggles scriptability of a property (returns prior state); changes engine property tags. No Luau API. sUNC warns detection risks and limited property support.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "replicatesignal",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Signals/replicatesignal/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: replicates a signal to the server with matching arguments (examples: ClickDetector.MouseActionReplicated, GuiObject.MouseWheelForward), throws on argument mismatch. Engine replication internals; Luau can only FireServer on RemoteEvent/RemoteFunction, not arbitrary RBXScriptSignals.",
+   "polyfillSketch": "Partial: RemoteEvent:FireServer for remote signals only; no generic signal replication.",
+   "caveats": "Native-only for arbitrary signals/argument validation.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "getconnections",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Signals/getconnections/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC/legacy docs: returns Connection objects for all connections attached to an RBXScriptSignal, including C connections. Roblox exposes no signal-introspection API; cannot enumerate callbacks from Luau.",
+   "polyfillSketch": "None. Own-wrapper signal registry only tracks connections we create, not game signals.",
+   "caveats": "Native-only; docs warn game can crash if C connections aren't handled.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "firesignal",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Signals/firesignal/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": "firesignal",
+   "tier": "D",
+   "rationale": "sUNC docs: invokes all connections of an RBXScriptSignal immediately, ignoring SignalBehavior. Requires enumerating/invoking signal connections (native); Luau cannot fire arbitrary RBXScriptSignals (confirmed by Roblox testing-library notes: RBXScriptSignals cannot be fired from user Luau).",
+   "polyfillSketch": "None for arbitrary signals; can only invoke callbacks recorded in our own wrapper registry.",
+   "caveats": "Native-only. Solara scan reports missing.",
+   "solaraLive": "missing"
+  },
+  {
+   "name": "cleardrawcache",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Drawing/cleardrawcache/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/Drawing.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "cleardrawcache",
+   "tier": "D",
+   "rationale": "sUNC docs: clears the Drawing render-object cache. Tied to executor's native 2D renderer; no Roblox Luau API exposes Drawing objects or their cache.",
+   "polyfillSketch": "None. A polyfill can only clear a table of our own stub objects.",
+   "caveats": "Native renderer only.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "isrenderobj",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Drawing/isrenderobj/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/Drawing.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "isrenderobj",
+   "tier": "D",
+   "rationale": "sUNC docs: returns whether a value is a Drawing render object. Our own stub registry could answer for stubs (A-partial), but real Drawing objects only exist with a native renderer (D).",
+   "polyfillSketch": "Partial stub: weak registry of objects we create; cannot validate native Drawing objects.",
+   "caveats": "Native renderer; a fake registry passes only self-created stubs.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getrenderproperty",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Drawing/getrenderproperty/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/Drawing.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: reads a property of a Drawing object (shared/shape properties). Requires native render objects; our own stubs could store fields but there is no real renderer state.",
+   "polyfillSketch": "Partial stub property getter on our own tables.",
+   "caveats": "Native renderer only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "setrenderproperty",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Drawing/setrenderproperty/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/Drawing.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC docs: sets Drawing properties. Requires native renderer objects; Luau cannot draw direct-to-window primitives.",
+   "polyfillSketch": "Partial stub setter; GUI Frame/Drawing emulation would need ScreenGui instances and still not satisfy Drawing semantics.",
+   "caveats": "Native renderer only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "Drawing.new",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/sUNC-Utilities/docs/blob/main/docs/Drawing/README.md",
+    "https://docs.sunc.io/Drawing/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/Drawing.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "Drawing.new",
+   "tier": "D",
+   "rationale": "sUNC Drawing README + legacy test: Drawing.new('Square') must return an object whose :Destroy() succeeds and render primitives directly to the window, outside DataModel. Standard Roblox API has no direct 2D overlay primitive API; closest is ScreenGui/Frame/ImageLabel instances (not Drawing semantics, not direct-render, detectable).",
+   "polyfillSketch": "None faithful. Stub object {Visible=false, Destroy=function() end} can pass the trivial legacy pcall but renders nothing and fails Visual/Transparency/rgb property tests.",
+   "caveats": "Native renderer required. Solara scan: present (native).",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getcustomasset",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/getcustomasset/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getcustomasset",
+   "tier": "B",
+   "rationale": "Creates a content-provider asset from a workspace file and returns a rbxasset://-style path usable by Roblox content properties. No standard Luau API registers new local assets for a running client; host bridge can place/proxy the file and return a content URL it serves/registers.",
+   "polyfillSketch": "Bridge endpoint /fs/customasset: writes file hash into host path (or content dir) and returns rbxasset:// path or host-served content URL; cache by content hash.",
+   "caveats": "Only works if host can write into a location the Roblox client accepts for rbxasset:// (content dir) or serve an accepted URL; sandboxed clients may reject local HTTP content. Bridge-dependent.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "makefolder",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/makefolder/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "makefolder",
+   "tier": "B",
+   "rationale": "Filesystem function: creates a folder in the executor workspace. Pure Luau has no OS filesystem access; requires host/bridge virtual FS (workspace-scoped).",
+   "polyfillSketch": "Bridge /fs/mkdir {path} -> host mkdir -p under a workspace sandbox root; tracks virtual dirs.",
+   "caveats": "Sandbox root confinement path traversal checks; requires bridge endpoint (not yet in src/bridge.ts routes — implementation work).",
+   "solaraLive": "present"
+  },
+  {
+   "name": "isfile",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/isfile/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "isfile",
+   "tier": "B",
+   "rationale": "Filesystem function: checks whether path is a file in executor workspace. No Luau filesystem API; bridge host stat via VFS endpoint.",
+   "polyfillSketch": "Bridge /fs/stat {path} -> stat host file under sandbox root; true if regular file.",
+   "caveats": "Bridge-dependent; path canonicalization/traversal guard needed.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "delfile",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/delfile/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "delfile",
+   "tier": "B",
+   "rationale": "Deletes a file from the executor workspace. Pure Luau cannot touch host files; bridge VFS delete.",
+   "polyfillSketch": "Bridge /fs/delete {path}; reject missing/mismatch; enforce sandbox root.",
+   "caveats": "Bridge-dependent; risk of destructive host deletes -> confine to workspace root.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "loadfile",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/loadfile/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "loadfile",
+   "tier": "B",
+   "rationale": "sUNC docs: reads a file and compiles it into a chunk; throws on syntax error (unlike loadstring returning nil+err). Bridge reads the file text, then compilation needs native loadstring; on a minimal executor (execute+loadstring) this is B.",
+   "polyfillSketch": "Bridge /fs/read {path} -> source; local chunk = loadstring(source, '@'..path); if not chunk then error(err, 0) end; return chunk",
+   "caveats": "Depends on the loadstring tier (loadstring is D in pure Luau; available on minimal executor). Path sandbox/extension rules.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "writefile",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/writefile/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "writefile",
+   "tier": "B",
+   "rationale": "Writes/overwrites a file in executor workspace. Requires OS/workspace access via bridge VFS. sUNC security rule: must reject blocked extensions (.exe,.com,.bat,.ps1,.js,.zip,.xml,.msi, etc. full list in sUNC Filesystem README).",
+   "polyfillSketch": "Bridge /fs/write {path,data}; validate extension blocklist + sandbox root, then fs.writeFile.",
+   "caveats": "Blocked-extension enforcement mandatory; bridge-dependent; binary strings preserved via base64/buffer transport.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "isfolder",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/isfolder/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "isfolder",
+   "tier": "B",
+   "rationale": "Checks whether path is a folder in executor workspace. No Luau filesystem API; bridge stat.",
+   "polyfillSketch": "Bridge /fs/stat -> isDirectory.",
+   "caveats": "Bridge-dependent.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "listfiles",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/listfiles/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "listfiles",
+   "tier": "B",
+   "rationale": "Lists files/folders under a workspace directory (sUNC docs: relative paths). Pure Luau cannot read directories; bridge endpoint.",
+   "polyfillSketch": "Bridge /fs/list {path} -> readdir recursive relative paths array.",
+   "caveats": "Bridge-dependent; must return sorted relative paths/consistent format per sUNC docs.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "delfolder",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/delfolder/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "delfolder",
+   "tier": "B",
+   "rationale": "Deletes a folder from the executor workspace. Bridge VFS delete directory.",
+   "polyfillSketch": "Bridge /fs/delete {path, recursive:true} confined to sandbox root.",
+   "caveats": "Bridge-dependent; destructive -> strict sandbox checks.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "readfile",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/readfile/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "readfile",
+   "tier": "B",
+   "rationale": "Reads a file from executor workspace and returns contents (sUNC docs: errors if missing). No Luau filesystem API; bridge VFS read.",
+   "polyfillSketch": "Bridge /fs/read {path} -> string; error('file not found') on missing.",
+   "caveats": "Bridge-dependent; extension/sandbox policy.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "appendfile",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Filesystem/appendfile/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "appendfile",
+   "tier": "B",
+   "rationale": "Appends data to a file (sUNC docs: same blocked-extension restriction as writefile). Requires bridge VFS append.",
+   "polyfillSketch": "Bridge /fs/append {path,data}; extension blocklist + sandbox root checks.",
+   "caveats": "Bridge-dependent; blocked extensions mandatory.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "identifyexecutor",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Miscellaneous/identifyexecutor/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "identifyexecutor",
+   "tier": "A",
+   "rationale": "sUNC/legacy: returns (name, version) strings; legacy test only checks type(name)=='string' and version string-or-nil note. Pure-Luau constant tuple works when our polyfill is the executor façade.",
+   "polyfillSketch": "local function identifyexecutor() return 'roblox-mcp', '0.1.0' end -- or forward to native identifyexecutor when present",
+   "caveats": "Identity will name our polyfill, not the host executor (Solara reports 'Solara'); configurable/versioned string needed to satisfy 'identifyexecutor returns our name' expectations.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "request",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Miscellaneous/request/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "request",
+   "tier": "B",
+   "rationale": "sUNC/legacy: full HTTP client (RequestOptions with Method/Body/Headers/Cookies; returns {Success,Body,StatusCode,StatusMessage,Headers}); yields. Roblox HttpService is server-only and domain/method restricted, so a client-side polyfill cannot issue arbitrary requests. Our MCP bridge can proxy HTTP from the host.",
+   "polyfillSketch": "Bridge /http/request {url,method,headers,body,cookies} -> host fetch/undici; map to Response table; yield by polling job status with task.wait.",
+   "caveats": "Bridge-dependent; host proxy trusts client code (SSRF/secret exposure cautions); sUNC auto headers (PREFIX-User-Identifier/Fingerprint) not applicable to polyfill. Solara scan: present native.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "cloneref",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Instances/cloneref/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/cache.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "cloneref",
+   "tier": "D",
+   "rationale": "sUNC/legacy test: local clone = cloneref(part); assert(part ~= clone); clone.Name='Test'; assert(part.Name=='Test'). Requires a new userdata identity that is a proxy to the same Instance. Luau cannot create a new userdata that behaves as an Instance (typeof newproxy()=='userdata', engine methods reject it; meta __index/__newindex forwarding is partial and typeof(proxy) ~= 'Instance').",
+   "polyfillSketch": "Partial newproxy(true) forwarding table: __index forwards props/methods, __newindex writes target, __eq; passes only trivial property tests; fails typeof, Instance method self checks, engine APIs.",
+   "caveats": "Native userdata identity clone. compareinstances pairs with this (D).",
+   "solaraLive": "present"
+  },
+  {
+   "name": "fireclickdetector",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Instances/fireclickdetector/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "fireclickdetector",
+   "tier": "D",
+   "rationale": "sUNC/legacy docs: triggers ClickDetector.MouseClick (default) or MouseHoverEnter etc.; sUNC explicitly warns 'should not be implemented in Luau' (easy detection vectors). No standard Roblox API fires ClickDetector events; would need getconnections/firesignal (both D) or engine internals.",
+   "polyfillSketch": "None. Closest C approximation (proximity-based VIM click) needs VIM (RobloxScriptSecurity) and fails detector-specific events/detection.",
+   "caveats": "Native-only; Solara present.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "fireproximityprompt",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Instances/fireproximityprompt/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": "fireproximityprompt",
+   "tier": "D",
+   "rationale": "sUNC/legacy docs: instantly triggers a ProximityPrompt bypassing HoldDuration and activation distance; docs warn avoid Luau (detection). Standard API ProximityPrompt:InputHoldBegin/End exists but enforces distance/hold timing and cannot bypass HoldDuration; test expects instance trigger.",
+   "polyfillSketch": "None faithful. Partial C: prompt:InputHoldBegin(); wait HoldDuration; InputHoldEnd() — fails bypass/distance semantics.",
+   "caveats": "Native-only; Solara present.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "gethui",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Instances/gethui/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "gethui",
+   "tier": "D",
+   "rationale": "sUNC/legacy: returns a hidden container (CoreGui-level, undetectable) for safely storing UI. Game scripts cannot access CoreGui (RobloxScriptSecurity) or create hidden containers; PlayerGui is visible to games and fails detection-avoidance semantics.",
+   "polyfillSketch": "None faithful. Partial C: return PlayerGui (or a Folder in it) — works as container for display but is not hidden/CoreGui and is detectable.",
+   "caveats": "Native CoreGui access required. Solara present.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "compareinstances",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Instances/compareinstances/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/cache.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "compareinstances",
+   "tier": "D",
+   "rationale": "sUNC/legacy docs: checks whether two instances refer to the same underlying Instance, primarily for cloneref'd references where == fails; legacy test compareinstances(part, cloneref(part)) true while part ~= clone. Requires native cloneref identity mapping; Luau `rawequal` only handles raw refs.",
+   "polyfillSketch": "function compareinstances(a,b) return a == b or (proxyMap[a] == b) end -- works only for our own newproxy cloneref stubs; fails native cloneref refs and typeof checks.",
+   "caveats": "Native identity semantics paired with cloneref (D).",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getcallbackvalue",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Instances/getcallbackvalue/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC/legacy: reads write-only callback properties (BindableFunction.OnInvoke, RemoteFunction.OnClientInvoke, etc.) by object+property name. Roblox does not allow reading these back; pure Luau cannot intercept property assignment to remember the function.",
+   "polyfillSketch": "None; assigning obj.OnInvoke = fn stores only inside engine.",
+   "caveats": "Native property reflection; Solara present.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "getnilinstances",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Instances/getnilinstances/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getnilinstances",
+   "tier": "D",
+   "rationale": "sUNC docs: returns unparented instances existing in memory (registry). Legacy test asserts first result IsA('Instance') with Parent == nil. Standard DataModel traversal (GetDescendants/workspace) cannot enumerate nil-parented instances; requires native instance registry.",
+   "polyfillSketch": "None. Partial: track instances our polyfill itself creates unparented (WeakList) — cannot see existing/game-created nil instances, fails test unless it happens to catch one we made.",
+   "caveats": "Native instance registry; Solara present.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getinstances",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Instances/getinstances/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "getinstances",
+   "tier": "C",
+   "rationale": "sUNC docs: every Instance from the registry, including instances parented to nil; standard-API approximation enumerates the DataModel tree: game itself, its services, and game:GetDescendants(). That matches the rubric C example (descendants search for getinstances/getscripts/getloadedmodules) for parented instances, but the full sUNC registry contract (nil-parented instances) is D-gated.",
+   "polyfillSketch": "local out={game}; for _,d in game:GetDescendants() do table.insert(out,d) end; return out -- optional registry tracking for instances our polyfill creates unparented.",
+   "caveats": "Partial: equals/typed Instance entries satisfy the legacy population check, but cannot include pre-existing nil-parented instances (sUNC example finds a nil-parented dummy part). Strict registry semantics require native (D). Solara present.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "firetouchinterest",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Instances/firetouchinterest/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": "firetouchinterest",
+   "tier": "D",
+   "rationale": "sUNC docs: simulates physical touch start/end between two BaseParts to fire Touched; warns avoid Luau implementation (detection). Roblox exposes no API to synthesize physics touch events between parts.",
+   "polyfillSketch": "None. Touched:Fire? not available; no standard API.",
+   "caveats": "Native physics/engine touch event required; Solara present.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "base64encode",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Encoding/base64encode/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": "base64encode",
+   "tier": "A",
+   "rationale": "sUNC Encoding: base64 encode string. Pure Luau base64 via string.byte/bit32/buffer is straightforward and exact (standard alphabet with padding; sUNC legacy crypt.base64encode test expects 'test' -> 'dGVzdA==').",
+   "polyfillSketch": "buffer/bit32 6-bit packing with 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/' alphabet and '=' padding; decode reverse with validation.",
+   "caveats": "Handle binary data (embedded NULs) via buffer or string.pack; match padding rules and empty string. Negligible perf cost.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "lz4compress",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Encoding/lz4compress/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "lz4compress",
+   "tier": "A",
+   "rationale": "sUNC Encoding/legacy: LZ4 compress string; legacy test checks round-trip with lz4decompress and type string. Pure-Luau LZ4 block encoder using buffer/bit32 is feasible (no external deps), though non-trivial.",
+   "polyfillSketch": "Pure Luau LZ4 block compressor: hash table of 4-byte sequences, emit literals/matches with length tokens; wrap in buffer.",
+   "caveats": "Non-trivial but bounded (LZ4 block format ~200 lines); encode/decode must agree on frame choice (raw block vs size-prefixed). If format compatibility with executor LZ4 matters, implement documented frame; otherwise round-trip tests pass. B alternative: host bridge zlib/lz4.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "base64decode",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Encoding/base64decode/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": "base64decode",
+   "tier": "A",
+   "rationale": "sUNC Encoding: base64 decode string. Pure-Luau implementation trivial; legacy test expects 'dGVzdA==' -> 'test'.",
+   "polyfillSketch": "Map alphabet to 6-bit values, validate length/characters, unpack to bytes via buffer/string.pack; error on invalid input per doc.",
+   "caveats": "Invalid input behaviour (error vs partial) should match docs/tests; binary safe via buffer.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "lz4decompress",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Encoding/lz4decompress/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "lz4decompress",
+   "tier": "A",
+   "rationale": "sUNC Encoding/legacy: LZ4 decompress; legacy test does lz4decompress(lz4compress(raw)) == raw. Pure Luau feasible with buffer/bit32; must handle malformed input errors.",
+   "polyfillSketch": "Pure Luau LZ4 block decoder: read token nibbles, copy literals, resolve back-references into buffer; validate bounds.",
+   "caveats": "Complexity moderate; malformed-input safety and output size limits (decompression bombs) should be enforced. B alternative: host bridge.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "newcclosure",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/newcclosure/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/closures.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "newcclosure",
+   "tier": "D",
+   "rationale": "sUNC docs: wraps a Luau function into a genuine C closure with no upvalues, yieldable, and C-style errors; legacy/sUNC test asserts iscclosure(newcclosure(f)) == true and test()==testC(). Pure Luau can only return another Luau closure/wrapper (debug.info reports Lua source, upvalues exist, errors are Lua errors) — sUNC explicitly says coroutine/Luau wrappers will not pass.",
+   "polyfillSketch": "Partial A: function(fn) return function(...) return fn(...) end end — callable & yieldable, but iscclosure(wrapper)==false, has upvalue fn, Lua error format.",
+   "caveats": "Native C-closure creation required for strict sUNC. Any Luau wrapper fails iscclosure/error-spoof/upvalue checks.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "clonefunction",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/clonefunction/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/closures.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC: returns a new function with identical behavior and same environment; unaffected by hooking original. Luau cannot clone arbitrary function bytecode/upvalues/constants; a forwarding wrapper depends on the (possibly hooked) original and changes identity/upvalues/source.",
+   "polyfillSketch": "Partial A: function(f) return function(...) return f(...) end end — not independent (calls possibly hooked f), no shared upvalues/proto semantics.",
+   "caveats": "Native proto/closure cloning required. Not in executor-api catalog nor Solara scan (n/a).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "restorefunction",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/restorefunction/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC: restores a hooked function to its original even after multiple hooks (throws if not hooked). Built on native hook tables (hookfunction family).",
+   "polyfillSketch": "None; only could undo our own Lua-level hook registry, not native hooks.",
+   "caveats": "Native hook implementation required.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "isexecutorclosure",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/isexecutorclosure/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/closures.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "isexecutorclosure",
+   "tier": "D",
+   "rationale": "sUNC docs example expects true for functions defined in executor scripts, newcclosure results, executor globals (getgc); false for standard C functions (print). Determining 'executor closure' needs native closure flags/tags; pure Luau source-string heuristics neither cover chunk-defined functions nor native executor closures. Solara missing.",
+   "polyfillSketch": "Partial heuristic: WeakSet registry of our exported functions + debug.info source matching our bridge chunk prefix; misses test-defined functions and native closures.",
+   "caveats": "Native clump/closure identity flag required; sUNC document example executes inside executor context so all its local functions are marked.",
+   "solaraLive": "missing"
+  },
+  {
+   "name": "islclosure",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/islclosure/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/closures.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "sUNC/legacy test: islclosure(function() end)==true and islclosure(print)==false. Luau debug.info accepts a function and returns source identifier; C functions report '[C]' (Luau RFC function-debug-info example output '[C]: pcall'), script functions report script path.",
+   "polyfillSketch": "local function islclosure(f) return type(f)=='function' and debug.info(f,'s') ~= '[C]' end",
+   "caveats": "Relies on debug.info(function,'s') working in Roblox Luau (RFC-supported); our own newcclosure Luau wrapper reports as Lua closure (true) unless native C closure exists (newcclosure D) — the iscclosure(newcclosure(f)) test then fails.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "iscclosure",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/iscclosure/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/closures.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "sUNC docs: iscclosure(print)==true, iscclosure(getgc)==true, iscclosure(newcclosure(fn))==true, iscclosure(luaFn)==false. debug.info(f,'s') == '[C]' distinguishes C from Lua closures per Luau RFC source-identifier format.",
+   "polyfillSketch": "local function iscclosure(f) return type(f)=='function' and debug.info(f,'s') == '[C]' end",
+   "caveats": "Only genuine C closures (Roblox builtins/executor natives) are detected; our Luau newcclosure stub is NOT a C closure (newcclosure D), so tests that require iscclosure(newcclosure(f))==true fail until newcclosure is native.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "loadstring",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/loadstring/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/closures.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "loadstring",
+   "tier": "D",
+   "rationale": "sUNC/legacy tests: loadstring(bytecode) must NOT load bytecode (assert type ~= 'function'), loadstring('return ... + 1')(1)==2, loadstring('f') returns nil + error string (never throws). Roblox client Luau has no usable global loadstring (docs: disabled by default; 'Luau cannot load compiled bytecode'; requires ServerScriptService.LoadStringEnabled server-side, absent in client LocalScripts). A pure-Luau compiler does not exist; the ModuleScript.Source+require trick needs Source write access (PluginOrOpenCloud capability) and cannot load bytecode. Only a native executor compiler (Solara: present) or our loader running via executor execute provides it.",
+   "polyfillSketch": "None in pure Luau. Bridge cannot compile Luau in-client without native loadstring; loader itself already depends on native loadstring (roblox/loader.lua requireFunction('loadstring')).",
+   "caveats": "Not implementable in roblox/polyfills.lua. Available only on executor (minimal executor assumed to provide execute+loadstring, which is why our loader works there). sUNC chunkname error-format test needs [string \"CustomChunk\"]:1 prefix.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getfunctionhash",
+   "scope": "sUNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/getfunctionhash/",
+    "https://docs.sunc.su/api/jumbo.json"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "sUNC: SHA-384 hex over a Luau function's instructions + constants (docs suggest rubis.app reference implementation); throws on C closures. Instruction/constant introspection is native VM access; pure-Luau hashing alone cannot reach the input.",
+   "polyfillSketch": "None for instruction/constant extraction. Pure SHA-384 available separately, but no function->proto data in Luau.",
+   "caveats": "Native-only; constants concatenation order must match reference (constants prepended to code).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "checkcaller",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/checkcaller/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/closures.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "checkcaller",
+   "tier": "D",
+   "rationale": "sUNC: returns whether current function was invoked from the executor's own thread (used inside hooks to distinguish game vs executor calls). Thread origin/executor identity is native; pure Luau can at best compare coroutine.running with known threads, which game code can spoof (and wrappers break).",
+   "polyfillSketch": "None faithful. Heuristic WeakSet of executor threads passes only direct calls.",
+   "caveats": "Native thread identity flag required; tied to hookfunction/hookmetamethod use.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "hookmetamethod",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/hookmetamethod/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/metatable.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "hookmetamethod",
+   "tier": "D",
+   "rationale": "sUNC docs: hooks a metamethod (e.g. __namecall/__index) on an object; notes it can be safely implemented in Luau ONLY if hookfunction is properly implemented in C++. Since our hookfunction is D, hookmetamethod is D; raw metatable hooking of game userdata/tables requires setrawmetatable/getrawmetatable (D).",
+   "polyfillSketch": "Partial Lua-only: can replace metamethods on tables we own via setmetatable (not locked/game objects); fails game DataModel hooks.",
+   "caveats": "Native hookfunction prerequisite per sUNC docs. Solara scan reports missing.",
+   "solaraLive": "missing"
+  },
+  {
+   "name": "hookfunction",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://docs.sunc.io/Closures/hookfunction/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/closures.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "hookfunction",
+   "tier": "D",
+   "rationale": "sUNC: hooks a function so calls invoke the hook and returns the original; supports L/NC/C closure pairs with upvalue-count constraints. Luau cannot redirect closure call targets or clone/patch prototypes.",
+   "polyfillSketch": "None. Lua-level wrapper replacement can reassign a table field but not intercept existing references/call sites or C closures.",
+   "caveats": "Native-only VM/clump patching. Solara scan reports missing.",
+   "solaraLive": "missing"
+  },
+  {
+   "name": "WebSocket.connect",
+   "scope": "sUNC+legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/sUNC-Utilities/docs/blob/main/docs/WebSocket/README.md",
+    "https://docs.sunc.io/WebSocket/",
+    "https://docs.sunc.su/api/jumbo.json",
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/WebSocket.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "B",
+   "rationale": "sUNC WebSocket README + legacy test: connects ws://echo.websocket.events (sUNC explicitly also tests wss), returns object with Send/Close functions and OnMessage/OnClose events; Luau has no sockets (no socket lib, HttpService cannot do WS). Host bridge can terminate/relay WebSocket via Node ws and deliver messages through long-poll.",
+   "polyfillSketch": "Bridge /ws/connect {url} -> {id}; polyfill returns table with Send(data)->POST /ws/send, Close()->POST /ws/close, OnMessage/OnClose signal tables fed by polling /ws/poll (task.spawn poll loop).",
+   "caveats": "Bridge-dependent; async polling latency vs true event push; wss/SNI/TLS handled by host; must preserve binary/text frames and close codes; test connects to public echo server requiring internet.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "cache.invalidate",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/cache.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "UNC cache docs: deletes an Instance from the internal Instance cache; legacy test asserts reference `part ~= container:FindFirstChild('Part')` after invalidate. Roblox Luau cannot invalidate/manipulate the engine's instance cache; requires native cache hooks.",
+   "polyfillSketch": "None; cannot break the engine's instance identity mapping from Luau.",
+   "caveats": "Native-only; legacy UNC library not in sUNC.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "cache.iscached",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/cache.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "UNC cache docs: checks whether object exists in the internal Instance cache; legacy test expects true after Instance.new then false after cache.invalidate. Native cache introspection only.",
+   "polyfillSketch": "None. Tracking only our own references cannot match engine cache semantics.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "cache.replace",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/cache.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "UNC cache docs: replaces an object in the internal Instance cache with another so old references resolve to the new instance; legacy test expects `part ~= fire` after cache.replace(part, fire). Requires native Instance cache mutation.",
+   "polyfillSketch": "None.",
+   "caveats": "Native-only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "rconsoleclear",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/console.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "UNC console family (aliases consoleclear): clears executor console. Legacy UNCCheckEnv registers presence-only tests (test('rconsoleclear', {'consoleclear'}) with no body). Pure-Luau virtual console buffer can clear itself; no OS console needed for contract.",
+   "polyfillSketch": "Virtual console state table + optional print mirror; rconsoleclear empties buffer/output.",
+   "caveats": "No separate OS console window; visible console needs host/bridge logging (optional B upgrade). rconsoleinput cannot read real console input in pure Luau.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "rconsolecreate",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/console.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "UNC console family (alias consolecreate): creates executor console; legacy test is presence-only. Pure-Luau virtual console state satisfies presence & buffer semantics.",
+   "polyfillSketch": "Set consoleActive=true in virtual console table.",
+   "caveats": "Real console window is executor-native; polyfill provides logical console + bridge log mirror.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "rconsoledestroy",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/console.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "UNC console family alias consoledestroy: destroys executor console; legacy test presence-only. Pure-Luau virtual console can mark inactive/clear.",
+   "polyfillSketch": "Set consoleActive=false; clear buffer.",
+   "caveats": "No native console window to destroy; logical state only.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "rconsoleinput",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/console.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "UNC console family alias consoleinput: reads a line from executor console; legacy test presence-only. Pure-Luau stub can yield/return empty string; real line input needs host stdin via bridge (B upgrade).",
+   "polyfillSketch": "function rconsoleinput() return consoleInputQueue or '' end; bridge could feed lines if needed.",
+   "caveats": "No blocking real console input in pure Luau; tests that expect user typing would need binding host console.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "rconsoleprint",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/console.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "UNC console family alias consoleprint: prints to executor console; legacy test presence-only. Pure-Luau can append to virtual console + print() mirror.",
+   "polyfillSketch": "append buffer; print(text) (Roblox output) and optionally bridge log.",
+   "caveats": "Output goes to Roblox output/bridge log not a standalone console unless host-side console implemented (B).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "rconsolesettitle",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/console.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "UNC console family aliases rconsolename/consolesettitle: sets console title; legacy presence-only. Pure-Luau virtual console stores title.",
+   "polyfillSketch": "consoleState.title = text.",
+   "caveats": "Visual title only in host console if bridge-hosted; logical state in pure Luau.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "crypt.base64encode",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/crypt.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "crypt.base64encode",
+   "tier": "A",
+   "rationale": "UNC crypt docs + legacy test: crypt.base64encode('test') == 'dGVzdA=='. Pure-Luau base64 implementation (same as sUNC base64encode).",
+   "polyfillSketch": "Alias to pure-Luau base64 encode (bit32/buffer 6-bit packing, '+' '/' alphabet, '=' padding).",
+   "caveats": "Legacy crypt library deprecated in sUNC; exact padding required.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "crypt.base64decode",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/crypt.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "crypt.base64decode",
+   "tier": "A",
+   "rationale": "UNC crypt docs + legacy test: crypt.base64decode('dGVzdA==') == 'test'. Pure-Luau base64 decode.",
+   "polyfillSketch": "Alias to pure-Luau base64 decode; validate input.",
+   "caveats": "Deprecated in sUNC (sUNC warns if crypt table exists); error behaviour match docs.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "crypt.encrypt",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/crypt.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "crypt.encrypt",
+   "tier": "A",
+   "rationale": "UNC crypt docs + legacy test: AES encryption, data/key(base64 256-bit)/iv?/mode?; defaults CBC; returns base64 ciphertext + base64 IV. Pure-Luau AES-256 (CBC/ECB/CTR/CFB/OFB/GCM per docs) is implementable with buffer/bit32 (complex); bridge host crypto is a simpler/safer B alternative.",
+   "polyfillSketch": "Pure Luau AES-256 block cipher + CBC/CTR/... mode driver, buffer-based; base64 wrap; random IV generation. Or bridge /crypto/aes delegating to Node crypto (recommended for correctness/perf).",
+   "caveats": "High implementation complexity & perf risk in Luau; CSPRNG absent (use bridge crypto.randomBytes for IV/key). Only AES modes named in UNC docs need support; test uses CBC with generated key.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "crypt.decrypt",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/crypt.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "crypt.decrypt",
+   "tier": "A",
+   "rationale": "UNC crypt docs + legacy test: AES decrypt(encrypted, key, iv?, mode?) returning plaintext; test round-trips encrypt/decrypt CBC. Same AES machinery as crypt.encrypt; pure-Luau feasible (complex) or B host crypto.",
+   "polyfillSketch": "Shared pure-Luau AES + mode driver; decrypt base64 inputs; or bridge /crypto/aes decrypt.",
+   "caveats": "Same as crypt.encrypt (complexity, CSPRNG, mode list); invalid padding/inputs handling.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "crypt.generatebytes",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/crypt.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "crypt.generatebytes",
+   "tier": "A",
+   "rationale": "UNC crypt docs + legacy test: crypt.generatebytes(size) returns base64 string decoding to `size` bytes (test: #crypt.base64decode(bytes)==size). Pure Luau can generate random bytes and base64-encode.",
+   "polyfillSketch": "buffer.create(size); fill via Random.new()/math.random bytes (or math.randomseed from clock); base64encode(buf).",
+   "caveats": "Luau RNG is not cryptographically secure; for real crypto use bridge host crypto.randomBytes (B). Format/encoding is the tested part.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "crypt.generatekey",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/crypt.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "crypt.generatekey",
+   "tier": "A",
+   "rationale": "UNC crypt docs + legacy test: crypt.generatekey() returns base64 string decoding to 32 bytes. Pure Luau: 32 random bytes base64-encoded.",
+   "polyfillSketch": "base64encode(randomBytes(32)) using Math.random/Random.new or bridge CSPRNG.",
+   "caveats": "Not CSPRNG in pure Luau; bridge host crypto.randomBytes recommended for real keys. Must decode to exactly 32 bytes.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "crypt.hash",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/crypt.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "crypt.hash",
+   "tier": "A",
+   "rationale": "UNC crypt docs + legacy test: crypt.hash(data, algorithm) for sha1, sha384, sha512, md5, sha256, sha3-224, sha3-256, sha3-512 (returns hash; doc example md5 hex uppercase). Pure-Luau implementations exist for MD5/SHA-1/SHA-2 and SHA-3/Keccak (e.g. Egor-Skriptunoff/pure_lua_SHA); heavy but feasible.",
+   "polyfillSketch": "Port pure-Luau MD5, SHA-1, SHA-2 (256/384/512), SHA-3 (224/256/512) using bit32/buffer 32/64-bit ops; hex output (uppercase per example); dispatch by lowercase algorithm name.",
+   "caveats": "Largest A implementation surface; SHA-384/512 need 64-bit arithmetic emulation; SHA-3 Keccak separate permutation. Perf may be slow for large inputs; B bridge host crypto.hash is a pragmatic fallback. Validate test only checks truthy hash, real users expect correct digests.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "debug.getinfo",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/debug.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "UNC debug docs + legacy test: debug.getinfo(func) must return table with source, short_src, func, what, currentline, name, nups, numparams, is_vararg. Roblox debug.info only yields source/line/name/arity (docs signature); nups/numparams/what/short_src are Lua debug-library internals unavailable in Roblox.",
+   "polyfillSketch": "Partial: map debug.info(f,'slnf') to {source, currentline, name, func}; nups/what/numparams/is_vararg/shape missing.",
+   "caveats": "Native debug library internals; Roblox replaced debug with sandboxed subset.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "dofile",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/filesystem.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "B",
+   "rationale": "UNC filesystem docs: dofile() runs a file? Legacy test presence-only (test('dofile', {})). Semantics: read file + execute chunk; bridge reads file via VFS and runs via native loadstring (minimal executor assumed).",
+   "polyfillSketch": "function dofile(path) local src = bridgeRead(path); local chunk,err = loadstring(src,'@'..path); if not chunk then error(err,0) end; return chunk() end",
+   "caveats": "Requires bridge VFS + native loadstring; extension/sandbox rules. Legacy docs pass no path? UNC dofile may take no args (executor script file) — confirm before implementing.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "isrbxactive",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "C",
+   "rationale": "UNC input docs alias isgameactive: returns whether Roblox window is focused; legacy test asserts type boolean. Standard Roblox API UserInputService exposes WindowFocused/WindowFocusReleased events (docs) and GuiService focus state; track focus in a boolean.",
+   "polyfillSketch": "local focused=false; UIS.WindowFocused:Connect(function() focused=true end); UIS.WindowFocusReleased:Connect(function() focused=false end); function isrbxactive() return focused end",
+   "caveats": "Approximation: initial state before first event unknown (default true/false); only reflects Roblox window focus events, not OS foreground-window identity. Host bridge can check GetForegroundWindow for exactness (B upgrade).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "mouse1click",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "mouse1click",
+   "tier": "C",
+   "rationale": "UNC input: synthesizes left click. Prompt rubric: standard Roblox API VirtualInputManager (SendMouseButtonEvent). Evidence: VirtualInputManager is an internal service ('offers no functionality to developers') and RobloxScriptSecurity; flipbook-labs docs confirm GetService('VirtualInputManager') throws for normal scripts/OpenCloud. Practically needs elevated identity or bridge host SendInput.",
+   "polyfillSketch": "C: VirtualInputManager:GetService + SendMouseButtonEvent(Enum.UserInputType.MouseButton1, ...); practical B: bridge /input/send mouse click via Win32 SendInput/MouseEvent at Roblox window coords.",
+   "caveats": "VIM not accessible from ordinary game/plugin script; bridge SendInput operates at OS level (requires foreground window & cursor target). Legacy UNC test presence-only; sUNC omits input entirely.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "mouse1press",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "mouse1press",
+   "tier": "C",
+   "rationale": "UNC input: press left button (hold). VirtualInputManager SendMouseButtonEvent down; or bridge Win32 SendInput mouse down. VIM is RobloxScriptSecurity (not usable from plain scripts).",
+   "polyfillSketch": "VIM SendMouseButtonEvent(Enum.UserInputType.MouseButton1, true) or bridge host SendInput LEFTDOWN.",
+   "caveats": "VIM gated; bridge needs foreground/coords; no release pairing tracked.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "mouse1release",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "mouse1release",
+   "tier": "C",
+   "rationale": "UNC input: release left button. VirtualInputManager SendMouseButtonEvent up; or bridge host SendInput LEFTUP.",
+   "polyfillSketch": "VIM SendMouseButtonEvent(Enum.UserInputType.MouseButton1, false) or bridge SendInput LEFTUP.",
+   "caveats": "VIM gated; bridge foreground requirement.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "mouse2click",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "mouse2click",
+   "tier": "C",
+   "rationale": "UNC input: right click synthesis via VirtualInputManager or host SendInput (per catalog aliases mouse2press/mouse2release family).",
+   "polyfillSketch": "VIM SendMouseButtonEvent(Enum.UserInputType.MouseButton2, ...) or bridge SendInput RIGHTDOWN/RIGHTUP.",
+   "caveats": "VIM RobloxScriptSecurity; bridge OS-level input.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "mouse2press",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "C",
+   "rationale": "UNC input (legacy test presence-only): right button press; same VIM/host SendInput mechanism as mouse2click family. Not a separate executor-api catalog canonical.",
+   "polyfillSketch": "VIM MouseButton2 down or bridge SendInput RIGHTDOWN.",
+   "caveats": "VIM gated; not in executor-api catalog nor live Solara probe (mouse2click covers family).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "mouse2release",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "C",
+   "rationale": "UNC input (legacy presence-only): right button release; VIM/host SendInput.",
+   "polyfillSketch": "VIM MouseButton2 up or bridge SendInput RIGHTUP.",
+   "caveats": "VIM gated; not separately probed on Solara.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "mousemoveabs",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "mousemoveabs",
+   "tier": "C",
+   "rationale": "UNC input docs: moves mouse to absolute screen coordinates. VirtualInputManager mouse move or host SetCursorPos/SendInput MOUSEEVENTF_ABSOLUTE; VIM is RobloxScriptSecurity.",
+   "polyfillSketch": "VIM SendMouseMove(x,y,true) or bridge host SetCursorPos(x,y).",
+   "caveats": "VIM gated; bridge needs screen coord mapping to Roblox window; multi-monitor/DPI scaling.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "mousemoverel",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "mousemoverel",
+   "tier": "C",
+   "rationale": "UNC input docs: moves mouse relative to current position. VIM mouse move relative or host SendInput MOUSEEVENTF_MOVE.",
+   "polyfillSketch": "VIM SendMouseMove(x,y,false) or bridge SendInput relative dx,dy.",
+   "caveats": "VIM gated; relative deltas affected by pointer lock/window focus.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "mousescroll",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/input.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "mousescroll",
+   "tier": "C",
+   "rationale": "UNC input docs: scroll wheel by delta. VIM mouse wheel or host SendInput MOUSEEVENTF_WHEEL.",
+   "polyfillSketch": "VIM SendMouseWheel(delta) or bridge host SendInput MOUSEEVENTF_WHEEL.",
+   "caveats": "VIM gated; host input needs foreground Roblox window.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "setrbxclipboard",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/instances.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "B",
+   "rationale": "UNC instances docs: sets clipboard to rbxm/rbxmx model data so it can be pasted into Studio; legacy test presence-only. Requires OS clipboard access with the serialized model string; Luau has no clipboard API.",
+   "polyfillSketch": "Bridge /clipboard/set {text} writing host clipboard (PowerShell Set-Clipboard / Win32 OpenClipboard+SetClipboardData); caller passes rbxm/rbxmx data.",
+   "caveats": "Bridge-dependent & unscanned; requires valid serialized model data for Studio paste; clipboard is host-global (privacy caution).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "messagebox",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "B",
+   "rationale": "UNC misc docs: shows native Windows message box with text/caption/flags and yields until closed, returning button code (Win32 MessageBox). Luau has no OS dialog API; host bridge can invoke Win32/PowerShell MessageBox and return the result.",
+   "polyfillSketch": "Bridge /dialog/messagebox {text,caption,flags} -> host Win32 MessageBoxW (or PowerShell) -> returns code; polyfill yields (task.wait poll or blocking endpoint wait).",
+   "caveats": "Bridge-dependent; modal host dialog blocks; per-user session/desktop interaction required; unscanned on Solara (n/a).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "queue_on_teleport",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "queue_on_teleport",
+   "tier": "B",
+   "rationale": "UNC misc docs + legacy test (presence-only, alias queueonteleport): queues a script to run after teleporting to another place. Executor persists queue natively; our MCP can store the script server-side on the bridge and re-deliver after loader attaches/executes in the new server.",
+   "polyfillSketch": "Bridge /queue/on_teleport {code} stores pending script per user; loader after (re)attach polls /queue/pending and executes via native loadstring; /queue/clear empties.",
+   "caveats": "Bridge-dependent: requires loader reattach/re-execution after teleport (no persistence without executor reinjection); queue scoped to bridge session; also TeleportService calls need server/client wiring.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "setclipboard",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": "setclipboard",
+   "tier": "B",
+   "rationale": "UNC misc docs + legacy test (presence-only, aliases toclipboard): writes text to OS clipboard. No Roblox Luau clipboard API; host bridge clipboard endpoint.",
+   "polyfillSketch": "Bridge /clipboard/set {text} -> host Set-Clipboard / Win32 clipboard.",
+   "caveats": "Bridge-dependent; OS clipboard access is host-global/privacy-sensitive; validate string input.",
+   "solaraLive": "present"
+  },
+  {
+   "name": "setfpscap",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "D",
+   "rationale": "UNC misc docs + legacy test measures actual frame rate via RunService.RenderStepped intervals after setfpscap(60) vs setfpscap(0). Standard Roblox API exposes no FPS cap setter; it is an engine setting (internal/FFlag/task scheduler) accessible only to executor natives.",
+   "polyfillSketch": "None. task.wait throttling cannot change engine render cadence; polling RenderStepped only measures it.",
+   "caveats": "Native engine setting only; no bridge/host API controls client render loop; unscanned on Solara probe set (n/a).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "Drawing",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/Drawing.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "Legacy UNCCheckEnv registers test('Drawing', {}) presence-only; sUNC uses Drawing.new/Drawing class docs. Pure-Luau namespace table shell provides presence; functional members are gated (Drawing.new D).",
+   "polyfillSketch": "Drawing = {}; Drawing.new = function(type) error('Drawing renderer unavailable in pure-Luau polyfill') or return stub end",
+   "caveats": "Only the table shell/existence is A; actual rendering/objects require native Drawing API (D). Do not present stub as functional Drawing.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "Drawing.Fonts",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/Drawing.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "Legacy test: Drawing.Fonts.UI==0, System==1, Plex==2, Monospace==3. Pure-Luau constant table satisfies exactly.",
+   "polyfillSketch": "Drawing.Fonts = { UI=0, System=1, Plex=2, Monospace=3 }; attach to Drawing table.",
+   "caveats": "Constants must live under Drawing.Fonts (namespace object required). sUNC Drawing README references Fonts; constants trivial.",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "WebSocket",
+   "scope": "legacy-UNC",
+   "sourceUrls": [
+    "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/WebSocket.md",
+    "https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/main/UNCCheckEnv.lua"
+   ],
+   "executorApiRef": null,
+   "tier": "A",
+   "rationale": "Legacy UNCCheckEnv registers test('WebSocket', {}) presence-only; sUNC documents WebSocket class. Pure-Luau namespace table shell provides presence; functional connect is B (host WS relay).",
+   "polyfillSketch": "WebSocket = { connect = bridgeWebSocketConnect } (shell A; connect member classified under WebSocket.connect B).",
+   "caveats": "Only table shell is A; connect requires bridge WS relay (B).",
+   "solaraLive": "n/a"
+  },
+  {
+   "name": "decompile",
+   "scope": "executor-catalog",
+   "sourceUrls": [
+    "research/executor-api.json"
+   ],
+   "executorApiRef": "decompile",
+   "tier": "D",
+   "rationale": "Catalog API (executor-api.json, Solara present): decompiles a script's bytecode to Luau source. Not in public sUNC Metadata API (79 functions) nor UNCCheckEnv (106 tests) — executor-catalog only. Requires native VM bytecode disassembly/decompiler; Luau cannot read bytecode; Script.Source is runtime-inaccessible unless Plugin/OpenCloud capability.",
+   "polyfillSketch": "None faithful. Partial: Script.Source for readable plugin/Studio contexts only, never runtime LocalScripts; no bytecode->source compiler in Luau.",
+   "caveats": "Native-only; scope note: not a sUNC/UNC contract test item, included because catalog+live scan track it (Solara present).",
+   "solaraLive": "present"
+  },
+  {
+   "name": "getrunnablescripts",
+   "scope": "executor-catalog",
+   "sourceUrls": [
+    "research/executor-api.json"
+   ],
+   "executorApiRef": "getrunnablescripts",
+   "tier": "C",
+   "rationale": "Catalog API (executor-api.json scripts section; Solara scan reports missing). Not documented in sUNC Metadata API or UNCCheckEnv. Likely returns scripts that can be required/executed or current runnable scripts; standard-API approximation is script enumeration (enabled LocalScripts / ModuleScripts / RunContext).",
+   "polyfillSketch": "game:GetDescendants() filtered to ModuleScript/LocalScript with Enabled/RunContext checks; same approach as getrunningscripts.",
+   "caveats": "Catalog-only, undocumented semantics; approximation cannot match executor native runnable/thread state. Solara scan missing.",
+   "solaraLive": "missing"
+  },
+  {
+   "name": "fireresource",
+   "scope": "executor-catalog",
+   "sourceUrls": [
+    "research/executor-api.json"
+   ],
+   "executorApiRef": "fireresource",
+   "tier": "D",
+   "rationale": "Catalog API (executor-api.json instances; Solara scan reports missing). Not in sUNC Metadata API or UNCCheckEnv. Executor native that forces a resource/content string (e.g. rbxasset) to load/fire; no standard Luau API to invoke Roblox content/resource pipeline on demand.",
+   "polyfillSketch": "None; ContentProvider:PreloadAsync can request assets but not fire resource delivery semantics and is not equivalent.",
+   "caveats": "Native-only; catalog-only item (not public UNC/sUNC test item). Solara missing.",
+   "solaraLive": "missing"
+  },
+  {
+   "name": "syn.request",
+   "scope": "executor-catalog",
+   "sourceUrls": [
+    "research/executor-api.json"
+   ],
+   "executorApiRef": "syn.request",
+   "tier": "B",
+   "rationale": "Catalog entry (executor-api.json network, namespace syn; Solara scan reports missing while global request is present). Not a separate sUNC/UNC test item — it is a Synapse namespace alias of request. Same tier as request: host HTTP proxy via bridge.",
+   "polyfillSketch": "syn = syn or {}; syn.request = request (the bridge-backed request polyfill).",
+   "caveats": "Catalog-only; Solara missing syn.request indicates its syn namespace/table was not detected even though request exists. No separate test expectation beyond request alias.",
+   "solaraLive": "missing"
+  }
+ ],
+ "summary": {
+  "A": 26,
+  "B": 19,
+  "C": 15,
+  "D": 61,
+  "total": 121
+ },
+ "contractSummary": {
+  "A": 26,
+  "B": 18,
+  "C": 14,
+  "D": 59,
+  "total": 117
+ },
+ "catalogSummary": {
+  "A": 0,
+  "B": 1,
+  "C": 1,
+  "D": 2,
+  "total": 4
+ },
+ "coverage": {
+  "contractUniverse": 117,
+  "pureLuauOnly": {
+   "count": 26,
+   "pct": 22.2,
+   "note": "Tier A only; no bridge endpoints required."
+  },
+  "pureLuauPlusBridge": {
+   "count": 44,
+   "pct": 37.6,
+   "note": "Tier A+B; requires MCP server bridge endpoints for HTTP proxy, VFS, clipboard, WebSocket relay, messagebox/queue."
+  },
+  "minimalExecutor": {
+   "count": 58,
+   "pct": 49.6,
+   "note": "Tier A+B+C on a minimal executor assuming only execute+loadstring; Tier C input items nominally use VirtualInputManager (RobloxScriptSecurity) and practically fall back to bridge host SendInput. Strictly-standard-API subset excluding the 9 mouse input items: 49/117 (41.9%)."
+  },
+  "gatedImpossible": {
+   "count": 59,
+   "pct": 50.4,
+   "note": "Tier D cannot be provided by Luau polyfill, bridge, or standard Roblox APIs; needs native executor/engine internals."
+  },
+  "solaraToday": {
+   "contractProbedPresent": 56,
+   "contractProbedMissing": 5,
+   "contractNotProbed": 56,
+   "presentPctOfAllContract": 47.9,
+   "presentPctOfProbedContract": 91.8,
+   "catalogProbeSet": {
+    "total": 74,
+    "present": 66,
+    "missing": 8,
+    "presentPct": 89.2
+   },
+   "onTierD": {
+    "total": 59,
+    "present": 17,
+    "missing": 5,
+    "notProbed": 37
+   },
+   "note": "Solara live scan probed exactly the 74 executor-api.json catalog APIs (66 present, 8 missing). Contract items outside the catalog were not probed (n/a), so present% of all 117 is a lower bound; present% of probed contract items is the fair comparison against the probe set."
+  }
+ },
+ "notes": [
+  "Universe: 117 contract items = 81 sUNC (Metadata API 79 + Drawing.new + WebSocket.connect from category READMEs) + 36 legacy-UNC-only items from UNCCheckEnv.lua (106 test names minus the 70 also in sUNC). Four executor-catalog-only items (decompile, getrunnablescripts, fireresource, syn.request) are tracked with scope='executor-catalog' and excluded from contractSummary/coverage.",
+  "Tier A = implementable in roblox/polyfills.lua with Luau stdlib/Roblox stdlib only; B = needs our MCP bridge/host endpoint; C = standard Roblox API based (may be approximate or gated by RobloxScriptSecurity); D = impossible/gated in pure Luau (native VM, engine internals, or executor privilege).",
+  "Heuristic vs strict test-passibility: a tier reflects the capability required for faithful semantics, not merely whether a stub can satisfy a presence-only legacy test() entry. Table-shell items Drawing/WebSocket and Drawing.Fonts are A because their tests are constants/presence; their functional members (Drawing.new D, WebSocket.connect B) carry the gated tiers.",
+  "loadstring is D in pure Luau: Roblox exposes no client-side global loadstring (disabled by default per LuaGlobals docs), Luau cannot load compiled bytecode (the legacy sUNC test itself asserts loadstring(bytecode) is not a function), and the ModuleScript.Source+require trick needs Source write access (PluginOrOpenCloud capability) and only compiles source text asynchronously. Only a native executor compiler provides it (Solara present); our loader already relies on executor loadstring. The minimal-executor coverage projection assumes execute+loadstring exist.",
+  "newcclosure is D (needs a real C closure: iscclosure(wrapper)==true, no upvalues, C-style errors, yieldable); iscclosure/islclosure are A using debug.info(f,'s') == '[C]' (Luau RFC), but a pure-Luau newcclosure stub therefore fails iscclosure(newcclosure(f))==true.",
+  "getnilinstances is classified D: sUNC docs require unparented instances existing in memory and the legacy test asserts Parent == nil; standard DataModel traversal (game:GetDescendants) cannot enumerate nil-parented instances. getinstances is C per the rubric's descendants-search example for parented instances, with the registry/nil-parented requirement called out as native-only (D-gated); a strict sUNC test looking for a nil-parented dummy part would fail on the C approximation.",
+  "getscripts/getrunningscripts/getloadedmodules are C-with-caveat approximations (descendant/enabled/ModuleScript enumeration). getloadedmodules over-includes unrequired modules and getrunningscripts cannot reproduce 'running regardless of script-global mutation'; strict exclusion/mutation assertions are native-only.",
+  "fireclickdetector/fireproximityprompt/firetouchinterest are D: sUNC docs explicitly warn they should not be implemented in Luau (detection vectors) and their semantics (fire ClickDetector events, bypass ProximityPrompt HoldDuration/distance, synthesize physics Touched) need engine internals; ProximityPrompt:InputHoldBegin/End is only a partial gated approximation. firesignal/getconnections/replicatesignal/getcallbackvalue/gethui are D for the same native-signal/reflection/CoreGui reasons.",
+  "Mouse/input items (legacy-only 9) are tier C per the rubric (VirtualInputManager) but VIM is RobloxScriptSecurity ('offers no functionality to developers'; GetService throws for normal scripts/plugins/OpenCloud). Practical path is bridge host SendInput (tier-B mechanism) with foreground-window/cursor caveats. keypress/keyrelease/keyclick and VirtualInputManager are executor-catalog-only and not UNC/sUNC test items; they are intentionally not listed as items (VirtualInputManager is referenced as the nominal API for the mouse items).",
+  "crypt.*, cache.*, rconsole*, debug.getinfo, dofile, isrbxactive, setrbxclipboard, messagebox, queue_on_teleport, setclipboard, setfpscap, Drawing table, Drawing.Fonts, WebSocket table exist only in the legacy UNC standard (sUNC dropped crypt/cache/console/etc. and warns if crypt table exists). crypt.encrypt/decrypt/hash/generatekey/generatebytes are pure-Luau feasible (tier A) but heavy and lack a CSPRNG in Luau — bridge host Node crypto is a safer B alternative; base64/lz4 are moderate pure-Luau work.",
+  "Discrepancy in vendor benchmarks: Wave-style claims of 86/86 sUNC checks exceed the 81 functions documented by docs.sunc.io (Metadata API 79 + Drawing.new + WebSocket.connect). Extra checks likely include undocumented/removed APIs or presence probes (e.g. crypt/input/console or connection handlers); treat 86/86 vendor numbers as unverified against the public contract. The public sUNC contract enumerated here is 81 functions + 3 Signals Connection type (not a standalone test item).",
+  "Solara live scan probed exactly the 74 executor-api.json catalog APIs: 66 present, 8 missing (syn.request, hookmetamethod, hookfunction, isexecutorclosure, getrunnablescripts, getsenv, fireresource, firesignal). Solara is 66/74 = 89.2% of the catalog probe set. Contract items outside the catalog (n/a) were not probed; therefore Solara present% over all 117 is a lower bound. Notably Solara has request/http_request but not syn.request (namespace table gap) and lacks hookfunction-family and getsenv.",
+  "Solara reports getnamecallmethod present even though hookmetamethod is missing; native getnamecallmethod may exist standalone but cannot be exercised meaningfully without a hook. Solara also lacks isexecutorclosure and firesignal/getrunnablescripts, consistent with missing hook/executor-closure introspection.",
+  "Bridge dependency note: src/bridge.ts currently exposes only /health, /capabilities, /log, /result, /poll (no /fs, /http, /clipboard, /ws, /input, /dialog, /queue routes). Tier B coverage is therefore a projection of required MCP bridge work, not existing implementation.",
+  "Sources consulted but not used as item-list sources: executor-api.json generated_from (docs.sunc.io, Wave, Synapse, Fluxus, Delta, etc.) — per-executor variants were not added as items; only real sUNC/UNC test names from the public docs/Metadata API and UNCCheckEnv.lua were enumerated, plus 4 clearly labelled catalog-only entries."
+ ]
+}

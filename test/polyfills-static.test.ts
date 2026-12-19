@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 
 const root: string = resolve(import.meta.dirname, "..");
 const src: string = readFileSync(resolve(root, "roblox", "polyfills.lua"), "utf8");
-const uncProof: any = JSON.parse(readFileSync(resolve(root, "research", "unc-proof.json"), "utf8"));
+const uncProof: any = JSON.parse(readFileSync(resolve(root, "test", "fixtures", "unc-proof.json"), "utf8"));
 
 function stripLuaComments(text: string): string {
   // Remove long comments then line comments. No string literal in the pack

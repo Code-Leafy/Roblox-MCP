@@ -14,7 +14,7 @@ const root: string = resolve(import.meta.dirname, "..");
 const loaderPath: string = resolve(root, "roblox", "loader.lua");
 const src: string = readFileSync(loaderPath, "utf8");
 const polySrc: string = readFileSync(resolve(root, "roblox", "polyfills.lua"), "utf8");
-const unc: any = JSON.parse(readFileSync(resolve(root, "research", "unc-proof.json"), "utf8"));
+const unc: any = JSON.parse(readFileSync(resolve(root, "test", "fixtures", "unc-proof.json"), "utf8"));
 const uncNames: string[] = (unc.items as any[]).map((i: any) => i.name as string);
 
 function mustIdx(marker: string, from: number = 0): number {

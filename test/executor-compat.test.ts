@@ -1,4 +1,4 @@
-// Tests for src/host/executorCompat.ts (generated from research/deep-executors.json).
+// Tests for src/host/executorCompat.ts (generated from the deep-executors dataset, vendored at test/fixtures/deep-executors.json).
 // Run: npm run build && node --experimental-strip-types --test test/executor-compat.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,12 +14,12 @@ import {
 interface ResearchFile { executors: Array<{ name: string; status?: string }> }
 
 function researchNames(): string[] {
-  const raw = readFileSync(new URL("../research/deep-executors.json", import.meta.url), "utf8");
+  const raw = readFileSync(new URL("./fixtures/deep-executors.json", import.meta.url), "utf8");
   const parsed = JSON.parse(raw) as ResearchFile;
   return parsed.executors.map((e) => e.name);
 }
 
-test("count == 47 and names match research/deep-executors.json exactly", () => {
+test("count == 47 and names match fixtures/deep-executors.json exactly", () => {
   const expected = researchNames();
   assert.equal(expected.length, 47);
   assert.equal(EXECUTOR_COMPAT_DATA.length, 47);

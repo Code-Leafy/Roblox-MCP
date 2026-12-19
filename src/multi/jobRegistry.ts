@@ -538,9 +538,10 @@ export class JobRegistry {
       };
       const onSettle = (): void => finish();
       if (timeoutMs !== undefined) {
+        // Ref'd on purpose: an awaited waitFor() must keep the event loop
+        // alive until it settles (unref'd timers let embedders/tests exit
+        // with the promise still pending).
         timer = setTimeout(finish, timeoutMs);
-        const maybeUnref = timer as unknown as { unref?: () => void };
-        if (typeof maybeUnref.unref === "function") maybeUnref.unref();
       }
       let set = this.waiters.get(jobId);
       if (set === undefined) {

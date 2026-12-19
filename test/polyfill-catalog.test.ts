@@ -13,7 +13,7 @@ import {
   coverageSummary,
 } from "../dist/host/polyfillCatalog.js";
 
-const unc = JSON.parse(readFileSync(new URL("../research/unc-proof.json", import.meta.url), "utf8")) as {
+const unc = JSON.parse(readFileSync(new URL("./fixtures/unc-proof.json", import.meta.url), "utf8")) as {
   items: { name: string; tier: string }[];
 };
 

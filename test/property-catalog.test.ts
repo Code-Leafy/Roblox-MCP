@@ -14,7 +14,7 @@ import {
 } from "../dist/analyze/propertyCatalog.js";
 
 const research = JSON.parse(
-  readFileSync(new URL("../research/explorer-props.json", import.meta.url), "utf8"),
+  readFileSync(new URL("./fixtures/explorer-props.json", import.meta.url), "utf8"),
 ) as {
   classes: {
     name: string;

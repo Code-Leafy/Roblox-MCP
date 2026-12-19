@@ -3,14 +3,22 @@
 // live re-verify checks or the bug report.
 // Run: node --experimental-strip-types --test test/live-verify-static.test.ts
 // Erasable TS only (type annotations / `as`) so Node's strip-types runs it.
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root: string = resolve(import.meta.dirname, "..");
-const script: string = readFileSync(resolve(root, "scripts", "live-verify.mjs"), "utf8");
+// scripts/live-verify.mjs + docs/bughunt-report.md are maintainer-only files
+// (git-ignored in public checkouts); skip this guard cleanly when absent.
+const liveVerifyPresent: boolean =
+  existsSync(resolve(root, "scripts", "live-verify.mjs")) && existsSync(resolve(root, "docs", "bughunt-report.md"));
+const script: string = liveVerifyPresent ? readFileSync(resolve(root, "scripts", "live-verify.mjs"), "utf8") : "";
 const reportPath: string = resolve(root, "docs", "bughunt-report.md");
+
+const test = (name: string, fn: () => void): void => {
+  nodeTest(name, liveVerifyPresent ? {} : { skip: "maintainer-only live-verify files not in this checkout" }, fn);
+};
 
 test("live-verify: Round-4 check names r1-r6 are present", () => {
   for (const name of [
