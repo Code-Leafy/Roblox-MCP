@@ -27,7 +27,9 @@ npm test        # optional sanity check — no Roblox client needed
 ```
 
 On Windows you can also double-click `START.bat` (builds, starts the server
-hidden, and copies the loader to your clipboard). `STOP.bat` stops it.
+hidden, copies the loader one-liner to your clipboard, and prints two
+color-coded steps: paste + Execute in your executor, then copy the prompt
+block into your AI chat). `STOP.bat` stops it.
 
 ## 3. (Recommended) Set a bridge token
 
