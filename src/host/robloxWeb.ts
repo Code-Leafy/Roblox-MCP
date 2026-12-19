@@ -2,7 +2,7 @@
 /**
  * Unauthenticated Roblox web client (public data + deeplink builder).
  *
- * Research basis: research/features-web.json / .md (live-verified 2026-12-17,
+ * Basis: live-verified endpoints (2026-12-17,
  * plain GETs, no cookies/tokens). Only researched endpoints are used:
  *   - place -> universe   GET apis.roblox.com/universes/v1/places/{id}/universe
  *   - universe detail     GET games.roblox.com/v1/games?universeIds={id}
@@ -19,7 +19,7 @@
  *                         GET apis.roblox.com/explore-api/v1/get-sort-content?sortId=..&sessionId=..
  *                         (research explore-sort-content, verified:true; no pagination, ~30-100 games)
  *   - asset/product info  GET economy.roblox.com/v2/assets/{assetId}/details
- *                         (NOT in research/features-web.json; verified live 2026-12-17 by
+ * (NOT in ; verified live 2026-12-17 by
  *                          unauthenticated plain GET: HTTP 200 {AssetId,Name,AssetTypeId,
  *                          Creator:{Id,Name,CreatorType,HasVerifiedBadge},PriceInRobux,...}
  *                          for asset 1818 "Crossroads" and 1026492; PriceInRobux:null when
@@ -610,7 +610,7 @@ export class RobloxWebClient {
   }
 
   /** One page of public servers; nextPageCursor passthrough for pagination.
-   *  MB-15: echo limitRequested / effectiveLimit / limitClamped so a silent
+ * echo limitRequested / effectiveLimit / limitClamped so a silent
    *  clamp (API accepts 10..100 only) is visible to callers. */
   async serversPage(placeId: number, opts?: { sortOrder?: "Asc" | "Desc"; limit?: number; cursor?: string | null }): Promise<ServersPage> {
     requirePositiveId(placeId, "placeId");
@@ -773,7 +773,7 @@ export class RobloxWebClient {
   }
 
   /** Alias form: charts(sortId?, {limit?, device?, country?, sessionId?}).
-   *  MB-33: default cap DEFAULT_CHARTS_LIMIT (20), max MAX_CHARTS_LIMIT (100);
+ * default cap DEFAULT_CHARTS_LIMIT (20), max MAX_CHARTS_LIMIT (100);
    *  use chartsPage()/getChartsPage() to read totalCount/truncated/effectiveSort. */
   async charts(sortId?: string, opts?: { limit?: number; device?: string; country?: string; sessionId?: string; includeDetail?: boolean }): Promise<ChartEntry[]> {
     const page = await this.chartsPage(sortId, opts);
@@ -854,7 +854,7 @@ export class RobloxWebClient {
   /**
    * Public asset/product info for any asset or place id.
    * GET https://economy.roblox.com/v2/assets/{assetId}/details (no auth/cookies ever;
-   * see header citation: verified live 2026-12-17, absent from research/features-web.json).
+ * see header citation: verified live 2026-12-17, absent from ).
    * Tolerates PascalCase (live) and camelCase shapes for Creator/price fields.
    */
   async assetInfo(assetId: number): Promise<AssetInfo> {
@@ -1155,8 +1155,8 @@ export function parseDeepLink(uriInput: string): ParsedDeepLink {
 
 /* ------------------------------ Share links ------------------------------ */
 //
-// Research basis: research/fix18-research.json `.shareLinks` (7 formats with
-// verified flags from research/features-web.json). Only formats listed there
+// Research basis: `.shareLinks` (7 formats with
+// verified flags from ). Only formats listed there
 // are built/parsed:
 //   private-server-share-link-new        https://www.roblox.com/share?code={code}&type=Server                 verified:true
 //   deeplink-roblox-navigation-share-links  roblox://navigation/share_links?code={code}&type=Server            verified:false (launch unverified)

@@ -581,10 +581,10 @@ export function shadowToFlowEvent(e: unknown): { t?: number; remote: string; met
 }
 
 // ---------------------------------------------------------------------------
-// Tools <-> loader contract (canonical tagged-prop shape, Cell C).
+// Tools <-> loader contract (canonical tagged-prop shape).
 //
-// Loader deserializeValue (roblox/loader.lua, remote_fire + Drawing props
-// via subtask D) rebuilds Luau values from tagged tables:
+// Loader deserializeValue (roblox/loader.lua, remote_fire + Drawing props)
+// rebuilds Luau values from tagged tables:
 //   {__type:"Vector3",x,y,z} {__type:"Vector2",x,y}
 //   {__type:"Color3",r,g,b} {__type:"UDim2",xScale,xOffset,yScale,yOffset}
 //   {__type:"UDim",scale,offset} {__type:"Rect",minX,minY,maxX,maxY}
@@ -811,7 +811,7 @@ export function diffJson(a: unknown, b: unknown, path = ""): Record<string, unkn
   return out;
 }
 
-// MB-50: diffJson paths are positional (`children[0].children[890].Name`).
+// diffJson paths are positional (`children[0].children[890].Name`).
 // Resolve them against the snapshot tree(s) so every change can also carry a
 // named instance path (sibling `Name` values substituted for array indices).
 function parseSnapshotPathTokens(p: string): Array<{ prop?: string; idx?: number }> {
@@ -881,7 +881,7 @@ function resolveSnapshotInstancePath(snapshotA: unknown, snapshotB: unknown, cha
   return null;
 }
 
-// MB-32: game_dump summary/projection helpers. Every helper is bounded and
+// game_dump summary/projection helpers. Every helper is bounded and
 // reports original sizes so trimming is never silent.
 function dumpBytesOf(v: unknown): number {
   try { return (JSON.stringify(v) ?? "").length; } catch { return 0; }
@@ -1309,8 +1309,8 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     if (result.isError === true) ok = false;
     return { ok, code };
   }
-  // Outward-boundary finalizer: wraps game-derived `value` strings (MB-16)
-  // and adds per-call tier metadata/warnings (MB-03). Internal handlers keep
+ // Outward-boundary finalizer: wraps game-derived `value` strings
+ // and adds per-call tier metadata/warnings . Internal handlers keep
   // raw values; only the MCP caller sees envelopes.
   function finalizeToolResult(name: string, tier: ConfirmationTier, publisher: string, result: ToolResult): ToolResult {
     try {
@@ -1421,7 +1421,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       const handlerCallArgs = callArgs.length > 0 ? [handlerArgs, ...callArgs.slice(1)] : [handlerArgs];
       try {
         const rawResult = await (handler as unknown as (...xs: unknown[]) => ToolResult | Promise<ToolResult>)(...handlerCallArgs);
-        // MB-03: decorate with the per-call tier (what actually ran), not the
+ // decorate with the per-call tier (what actually ran), not the
         // tool's worst-case tier; audit above keeps the canonical toolTier.
         const callTier = tierForCall(name, rawArgs);
         const decorated = finalizeToolResult(name, callTier, auditClientKey, rawResult);
@@ -1782,7 +1782,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       const he = e as HostError & { details?: unknown };
       const details = he.details !== null && typeof he.details === "object" && !Array.isArray(he.details)
         ? he.details as Record<string, unknown> : null;
-      // MB-04: the win32 foreground gate reports `code:"NOT_FOREGROUND"` plus the
+ // the win32 foreground gate reports `code:"NOT_FOREGROUND"` plus the
       // foreground/window echo in `details`. Surface it as a typed refusal with
       // ok:false and the echo, never as a generic error or ok:true.
       if (details && details.code === "NOT_FOREGROUND") {
@@ -1836,7 +1836,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     try {
       const result = await submitTargeted(kind, payload, timeoutMs, opts.client);
       if (!result.ok) return textResult({ ok: false, error: result.error ?? "job failed", value: result.value, logs: result.logs }, true);
-      // MB-16: game-value wrapping happens once at the outward boundary (the
+ // game-value wrapping happens once at the outward boundary (the
       // regTool wrapper) so handlers that post-process dispatch results (flow
       // replay, decompile, snapshot diff) still see raw values.
       const successBody = { ok: true, value: result.value ?? null, ...(result.logs ? { logs: result.logs } : {}) };
@@ -1923,7 +1923,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
 
   // Loader control/paging fields live inside `value` for object-shaped job
   // results. finalizeToolResult deep-envelopes every string leaf in `value`
-  // (MB-16), which turned cursors/snapshot ids into envelope objects that
+ // , which turned cursors/snapshot ids into envelope objects that
   // callers could not feed back into input validation (live integration bug).
   // Mirror the loader-owned control fields to the top level (pre-wrap, so
   // they stay plain strings/numbers/booleans); `value` keeps its payload.
@@ -2309,7 +2309,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   }, async (a: Args) => {
     const g = gate(REQUIRED["instance_tree"] ?? [], bridge.getCapabilities(), { toolName: "instance_tree", clientKey: bridge.clientStatus().clientKey });
     if (!g.ok) return textResult({ ok: false, error: g.message ?? "capability gate blocked dispatch", code: "capability_gate_blocked" }, true);
-    // MB-06: forward canonical loader key depth (from maxDepth) and keep
+ // forward canonical loader key depth (from maxDepth) and keep
     // maxChildren (per-node child cap); the loader accepts both names and
     // echoes the effective bounds, mirrored top-level additively below.
     const payload = stripTimeout(a);
@@ -2341,7 +2341,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     const bad = limitInvalid("instance_search", a.maxResults, "maxResults") ?? limitInvalid("instance_search", a.limit, "limit");
     if (bad) return bad;
     const payload: Args = { ...a };
-    // MB-08: loader reads maxResults first (limit legacy); normalize both so
+ // loader reads maxResults first (limit legacy); normalize both so
     // the page cap is always honoured and totals come back unwrapped.
     const cap = typeof a.maxResults === "number" ? a.maxResults : typeof a.limit === "number" ? a.limit : undefined;
     if (cap !== undefined) { payload.maxResults = Math.floor(cap); payload.limit = Math.floor(cap); }
@@ -2383,7 +2383,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     if (bad) return bad;
     // Loader cursor is a stringified integer offset (returns cursor/nextCursor
     // as strings); normalize number|string inputs to that canonical form and
-    // reject anything else typed, before dispatch (MB-36: cursor passthrough
+ // reject anything else typed, before dispatch (cursor passthrough
     // stays normalized end-to-end so paging never restarts from page 1).
     let payload: Args = a;
     if (a.cursor !== undefined) {
@@ -2451,7 +2451,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   type DecompileOutcome =
     | { ok: true; source: string; meta: Record<string, unknown> }
     | { ok: false; result: ToolResult };
-  // MB-18: an in-client decompile failure can arrive either as a failed job
+ // an in-client decompile failure can arrive either as a failed job
   // (r.ok === false) or as a successful job whose value is {ok:false,
   // errorCategory:"decompile_failed", ...} (the loader's bytecode/constants
   // fallback). Both must surface a typed decompile_failed envelope, never
@@ -2480,7 +2480,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     }
     return false;
   }
-  // MB-18: the loader delivers decompile failures as a job VALUE
+ // the loader delivers decompile failures as a job VALUE
   // {ok:false, errorCategory, error, fallback?, constants?} (the bridge job
   // itself succeeded). Surface them as a typed isError result instead of
   // ok:true with fabricated/error source.
@@ -2987,7 +2987,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         hwnd = chosen.hwnd;
       }
       const shot = await hostCapture(hwnd, { maxWidth: typeof a.maxWidth === "number" ? a.maxWidth : undefined });
-      // MB-48: the MCP image block stays first (unchanged), and a second text
+ // the MCP image block stays first (unchanged), and a second text
       // block carries the JSON value shape ({base64,width,height,viewport,...})
       // so screenshot_diff/automation can consume the capture without scraping
       // the image block. Fields absent on the host result are simply omitted.
@@ -3051,7 +3051,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   }, async (a: Args) => {
     const bad = limitInvalid("console_read", a.limit);
     if (bad) return bad;
-    // MB-11: accept seq numbers and ISO strings (schema previously stripped
+ // accept seq numbers and ISO strings (schema previously stripped
     // strings); reject unparseable values typed BEFORE dispatch.
     if (a.since !== undefined) {
       if (typeof a.since === "number") {
@@ -3066,7 +3066,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       }
     }
     const res = await jobTool("console_read", "console_read", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined);
-    // MB-17: align entry fields with executor_status.recentLogs. Additive:
+ // align entry fields with executor_status.recentLogs. Additive:
     // seq/level/message/at are always present; `at` aliases the loader `time`
     // ISO timestamp and every original loader field (time/jobId/...) is kept.
     try {
@@ -3118,7 +3118,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     const timeoutMs = typeof a.timeoutMs === "number" ? a.timeoutMs : 30_000;
     const client = clientOf(a);
     const payload = stripTimeout(a);
-    // MB-07: forward canonical loader key depth (from maxDepth) and keep
+ // forward canonical loader key depth (from maxDepth) and keep
     // maxChildren so the snapshot is actually bounded and rooted at root/path.
     if (typeof a.maxDepth === "number") { payload.depth = a.maxDepth; delete payload.maxDepth; }
     // Cache key uses REQUEST args only (documented): effective client + root/path/maxDepth/maxChildren.
@@ -3372,7 +3372,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
           const rawPage = await webServersPage(Number(a.placeId), opts);
           const page = spreadValue(rawPage);
           const servers = Array.isArray(page.servers) ? page.servers : [];
-          // MB-15: echo the effective limit bookkeeping instead of silently
+ // echo the effective limit bookkeeping instead of silently
           // clamping limit (5 -> 10) with no field explaining the change.
           const requested = typeof page.limitRequested === "number" || page.limitRequested === null
             ? page.limitRequested as number | null
@@ -3431,7 +3431,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       } catch (e) { return errResult(e instanceof Error ? e.message : String(e)); }
     });
 
-  // MB-33: synthesize a ChartsPage from a bare rows override (test fakes /
+ // synthesize a ChartsPage from a bare rows override (test fakes /
   // legacy clients) matching robloxWeb.chartsPage default cap + clamp echoes.
   function synthChartsPage(rows: unknown[], sort: string | undefined, requested: number | null): Record<string, unknown> {
     const totalCount = rows.length;
@@ -3459,7 +3459,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         const opts = { ...(sort !== undefined ? { sort, sortId: sort } : {}), ...(requested !== null ? { limit: requested } : {}) };
         let page: Record<string, unknown>;
         if (typeof deps.web?.getChartsPage === "function") {
-          // MB-33: prefer the full page from the web client (totalCount, effectiveSort,
+ // prefer the full page from the web client (totalCount, effectiveSort,
           // limit echoes) over a bare rows array.
           const p = await deps.web.getChartsPage(opts);
           page = spreadValue(p);
@@ -3508,7 +3508,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       const isPlace = a.assetId === undefined;
       try {
         const info = await webAssetInfo(id);
-        // MB-21: the economy endpoint is shared by assets and places; never
+ // the economy endpoint is shared by assets and places; never
         // fabricate a placeId when the caller asked by assetId.
         return textResult({ ok: true, assetId: id, ...(isPlace ? { placeId: id } : {}), ...spreadValue(info) });
       } catch (e) { return errResult(e instanceof Error ? e.message : String(e)); }
@@ -3904,7 +3904,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   // ---------------------------------------------------------------------------
   // COVERAGE tools: remote_shadow_start/stop/events/query, scripts_harvest,
   // coverage_report. Loader job shapes verbatim from
-  // research/loader-shadow-coordination.md (shadow_start/stop/events).
+ // (shadow_start/stop/events).
   // ---------------------------------------------------------------------------
 
   // Decode a script_bytecode job value to a latin1 string (same shapes as
@@ -4094,7 +4094,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     );
     const hasBytecodeFn = presentLower.has("getscriptbytecode");
 
-    // MB-29: per-script decompile source stats (filled by the paging callback
+ // per-script decompile source stats (filled by the paging callback
     // below) + the same chunk/budget caps as script_decompile's auto-pager.
     const harvestSourceMeta = new Map<string, { sourceChars: number; totalLength: number; truncated: boolean; pages: number; pageError?: string }>();
     const HARVEST_DECOMPILE_CHUNK_LIMIT = 190_000;
@@ -4133,7 +4133,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         return { scripts };
       },
       decompile: async ({ path }) => {
-        // MB-29: page through loader decompile chunks (offset/nextOffset) so a
+ // page through loader decompile chunks (offset/nextOffset) so a
         // large script is stored in full when the budget allows instead of
         // silently keeping only the first ~8k-char chunk. Remaining prefix-only
         // when a later chunk fails or the 5,000,000-char cap is hit is surfaced
@@ -4274,7 +4274,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
           await corpus.put(pid, scriptPath, source);
         },
       });
-      // MB-29: attach per-script source stats (sourceChars/totalLength/
+ // attach per-script source stats (sourceChars/totalLength/
       // truncated/pages) to each result and disclose prefix-only corpus
       // storage with a caveat naming the affected scripts.
       const results = (Array.isArray(outcome.results) ? outcome.results : []).map((res) => {
@@ -4700,7 +4700,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     try {
       const projected = projectWorldToScreen({ cameraCFrame: camera, fovYDegrees: fovY, viewport: { width, height }, world });
       const extras = { cameraSource, viewportSource, fovY, fovSource, viewport: { width, height } };
-      // MB-17: additive stable value envelope while keeping the historical
+ // additive stable value envelope while keeping the historical
       // flat x/y/behind/... keys for existing callers.
       return textResult({ ok: true, ...projected, ...extras, value: { ...projected, ...extras } });
     } catch (e) { return errResult(e instanceof Error ? e.message : String(e), "invalid_argument"); }
@@ -5078,7 +5078,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       const { jobId } = jobRegistry.start(effectiveKind, a.payload ?? {}, opts);
       const rec = (() => { try { return jobRegistry.status(jobId); } catch { return null; } })() as unknown as Record<string, unknown> | null;
       const createdAt = typeof rec?.createdAt === "number" ? rec.createdAt : null;
-      // MB-52: scheduled jobs expose startedAt:null until launch; immediate jobs
+ // scheduled jobs expose startedAt:null until launch; immediate jobs
       // have startedAt===createdAt. Compound jobs carry compound/stepCount.
       const startedAt = rec?.startedAt === null ? null : typeof rec?.startedAt === "number" ? rec.startedAt : null;
       const compound = rec?.compound === true || hasSteps;
@@ -5177,7 +5177,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         const arr = Array.isArray(hits) ? hits : [];
         return textResult({ ok: true, query: a.query, mode: "constants", hits: arr, count: arr.length });
       }
-      // MB-31: default substring mode uses corpus.searchDetailed when available
+ // default substring mode uses corpus.searchDetailed when available
       // so truncation/limit clamp/no-corpus/empty-query are never silent.
       const searchDetailed = (corpus as unknown as { searchDetailed?: unknown }).searchDetailed;
       if (typeof searchDetailed === "function") {
@@ -5293,7 +5293,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         const allCalls = queryRemote(graph, name) as unknown[];
         const calls = appliedLimit(allCalls);
         if (allCalls.length === 0) {
-          // MB-24: a 0-call remote is never silently indistinguishable from an
+ // a 0-call remote is never silently indistinguishable from an
           // unknown one; missCaveat states the corpus is partial (absence is not
           // proof) and flags names that only appeared as local-variable callees.
           const miss = typeof graph.missCaveat === "function" ? graph.missCaveat(name) : null;
@@ -5395,7 +5395,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     description: "Orientation brief for a place (server-side): buildBrief over the stored GameProfile (counts + history trend), capability coverage summary, and corpus reference-graph top remotes/entry points when available. MB-20: a supplied valid placeId resolves the real place title via the robloxWeb placeInfo path (placeLookup/placeTitleSource echoed); lookup failure degrades to code place_lookup_failed with the stored profile name and a caveat, never a fabricated 'Place <id>' title. Missing pieces degrade to caveats, never fabricated.",
     inputSchema: { placeId: z.union([z.string(), z.number()]).optional() },
   }, async (a: Args) => {
-    // MB-20: a non-numeric or <=0 placeId must fail typed instead of
+ // a non-numeric or <=0 placeId must fail typed instead of
     // fabricating a zeroed brief titled "Place not-a-number".
     const suppliedPlaceId = a.placeId !== undefined;
     if (a.placeId !== undefined) {
@@ -5432,7 +5432,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         || (typeof meta?.placeName === "string" ? meta.placeName.trim() : "")
         || (typeof meta?.name === "string" ? meta.name.trim() : "")
         || undefined;
-      // MB-20: resolve the real place title via the existing robloxWeb
+ // resolve the real place title via the existing robloxWeb
       // place-info path when a valid placeId was supplied. Lookup failure is a
       // typed fallback (place_lookup_failed) using the stored profile name -
       // never a fabricated "Place <id>" title.
@@ -5654,7 +5654,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     description: "Composite game dump bundle: live client parts via loader jobs (game_info, class_histogram, services_inventory, remote_list) plus include-gated bounded harvest (script_list + capped decompiles), stored profile report, and coverage report, returned as one bundle {gameInfo?, histogram, services, remotes, harvest?, profileReport?, coverage, caveats[]}. Live parts that fail degrade to caveats (payload-only fields still return); placeId is taken from the arg or the game_info job.",
     inputSchema: {
       placeId: z.union([z.string(), z.number()]).optional(),
-      // MB-12: passthrough so unknown include keys reach the handler and fail
+ // passthrough so unknown include keys reach the handler and fail
       // typed (invalid_argument naming allowed keys) instead of being stripped.
       include: z.object({
         harvest: z.boolean().optional(), profile: z.boolean().optional(),
@@ -5818,7 +5818,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         if (f in out) picked[f] = out[f];
         else dropped.push(f);
       }
-      // MB-14: unknown keep-list names are never silently dropped.
+ // unknown keep-list names are never silently dropped.
       if (dropped.length > 0) {
         const existing = Array.isArray(out.caveats) ? (out.caveats as unknown[]) : [];
         picked.caveats = [...existing, `unknown field(s) ignored: ${dropped.join(", ")}`];
@@ -5826,7 +5826,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       out = picked;
     }
     if (a.summaryOnly === true) {
-      // MB-32: summaryOnly must actually bound the payload. Collapse every bulk
+ // summaryOnly must actually bound the payload. Collapse every bulk
       // section (remotes, harvest, profile blob, histogram/services/coverage)
       // to counts/scalars and report what was collapsed in caveats.
       out = { ...out };
@@ -6696,10 +6696,10 @@ function pick(a: Args, keys: string[]): string | undefined {
  * loader-reported total and `truncated` is true whenever output was capped
  * (by the loader or by maxChars). Projection args stay tools-side only.
  *
- * MB-28: maxChars truncates on an ITEM BOUNDARY (value stays a valid JSON
+ * maxChars truncates on an ITEM BOUNDARY (value stays a valid JSON
  * array of whole items, or a marker object for summaryOnly) instead of
  * cutting mid-token; truncated is set whenever items were dropped.
- * MB-14: requested `fields` that exist on no item are returned as
+ * requested `fields` that exist on no item are returned as
  * `unknownFields` so callers (unwrapListResult) disclose them. */
 export function applyListProjection(
   input: { items: unknown[]; total?: number; truncated?: boolean },

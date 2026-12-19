@@ -33,7 +33,7 @@ export const STATIC_DESTRUCTIVE_TOOLS: ReadonlySet<string> = new Set([
   "host_close_roblox",
   "host_restart_roblox",
   "host_launch_uri",
-  // MB-01: joining a server / teleporting / hopping leaves the current server
+ // joining a server / teleporting / hopping leaves the current server
   // and is not recoverable in-game; gate before dispatch like host_launch_uri.
   "roblox_join_server",
   "teleport_to_place",
@@ -110,12 +110,12 @@ export function tierForTool(tool: string): ConfirmationTier {
 }
 
 /**
- * MB-03: tier for a *dispatched* call, classified from the arguments that
+ * tier for a *dispatched* call, classified from the arguments that
  * actually ran. Conditional tools (registry_table invoke, flow_recorder
  * replay+execute, signal_extras enabled, game_profile ingest) must not carry
  * destructive/mutating warnings on their read actions, and a dispatched
  * executor_execute must never claim it "requires explicit confirm:true"
- * unless the caller actually confirmed it (MB-02). The wrapper keeps the
+ * unless the caller actually confirmed it . The wrapper keeps the
  * canonical `tierForTool` for audit/refusal and uses this only to decorate
  * successful (post-gate) results.
  */

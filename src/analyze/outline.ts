@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Static Luau script outline. Pure token-stream analysis: no eval, no
 // execution, comments/strings ignored through the lexer, capped output.
-// Rules O1-O8 and rename heuristics R1-R8 follow research/present-formats.json.
+// Rules O1-O8 and rename heuristics R1-R8 follow
 // Renames are suggestions only: applied is always false, originals retained.
 export const DEFAULT_MAX_CHARS = 2_000_000;
 export const OUTLINE_CAPS = {

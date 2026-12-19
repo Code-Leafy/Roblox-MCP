@@ -53,7 +53,7 @@
  * flips it to `running` and launches then. `cancel()` before the timer fires
  * clears it and yields `cancelled` with no submitter call at all. `createdAt`
  * is the enqueue time for every job; `startedAt` is the launch time and stays
- * `null` while a scheduled job is still waiting (MB-52); `scheduledFor` is the
+ * `null` while a scheduled job is still waiting ; `scheduledFor` is the
  * planned fire time. Compound jobs carry `compound: true` and `stepCount`.
  *
  * Cancel + sequences: `cancel()` on a running sequence stops launching further
@@ -116,12 +116,12 @@ export interface JobRecord {
   status: JobStatus;
   /**
    * Epoch ms when the record was created (enqueued). Always set. Distinct
-   * from `startedAt` for scheduled jobs (MB-52).
+ * from `startedAt` for scheduled jobs .
    */
   createdAt: number;
   /**
    * Epoch ms when the job actually launched (its first submit was issued), or
-   * `null` while a scheduled job is still waiting for its delay (MB-52). For
+ * `null` while a scheduled job is still waiting for its delay . For
    * immediate jobs this equals `createdAt`.
    */
   startedAt: number | null;
@@ -347,7 +347,7 @@ export class JobRegistry {
       ...(clientKey !== undefined ? { clientKey } : {}),
       status: delayMs > 0 ? "scheduled" : "running",
       createdAt,
-      // MB-52: startedAt is the LAUNCH time, null until a scheduled job fires.
+ // startedAt is the LAUNCH time, null until a scheduled job fires.
       startedAt: delayMs > 0 ? null : createdAt,
       truncated: false,
     };
@@ -377,7 +377,7 @@ export class JobRegistry {
         this.timers.delete(jobId);
         if (record.status !== "scheduled") return;
         record.status = "running";
-        // MB-52: the job starts now, not at enqueue time.
+ // the job starts now, not at enqueue time.
         record.startedAt = this.nowFn();
         this.emitChange();
         launch();
@@ -581,7 +581,7 @@ export class JobRegistry {
   }
 
   /**
-   * Additive, typed cancel outcome (MB-52): distinguishes unknown job
+ * Additive, typed cancel outcome : distinguishes unknown job
    * (`not_found`), already terminal (`already_terminal`), and a job that was
    * actually cancelled (`cancelled`). `cancel()` itself keeps returning a bare
    * boolean for back-compat; tools can use this to answer unknown ids with the
@@ -688,7 +688,7 @@ export class JobRegistry {
       if (!jobId || !kind || this.records.has(jobId)) continue;
       if (status !== "done" && status !== "failed" && status !== "cancelled" && status !== "running" && status !== "scheduled") continue;
       const interrupted = status === "running" || status === "scheduled";
-      // MB-52: persisted records may predate createdAt/nullable startedAt.
+ // persisted records may predate createdAt/nullable startedAt.
       // Fall back to the old numeric startedAt as the creation time.
       const legacyStarted = typeof r["startedAt"] === "number" && Number.isFinite(r["startedAt"] as number)
         ? (r["startedAt"] as number)
@@ -724,7 +724,7 @@ export class JobRegistry {
       const steps = sanitizeStepResults(r["steps"]);
       if (steps !== undefined) {
         rec.steps = steps;
-        // MB-52: preserve the compound marker (or derive it for older data).
+ // preserve the compound marker (or derive it for older data).
         rec.compound = typeof r["compound"] === "boolean" ? (r["compound"] as boolean) : true;
         rec.stepCount =
           typeof r["stepCount"] === "number" && Number.isFinite(r["stepCount"] as number)

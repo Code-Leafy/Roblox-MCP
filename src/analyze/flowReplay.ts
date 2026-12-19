@@ -10,8 +10,8 @@
 //   nil / boolean / number / string             -> plain Luau literals
 //   plain table (array or object)               -> shallow literal, depth cap 2,
 //                                                  depth overflow and cycles -> nil
-//   { __instance = name, class, path }          -> __INSTANCE(class, name, path) placeholder (MB-40)
-//   { __type = "Instance", path }               -> __INSTANCE(class, name, path) placeholder (MB-40)
+// { __instance = name, class, path } -> __INSTANCE(class, name, path) placeholder
+// { __type = "Instance", path } -> __INSTANCE(class, name, path) placeholder
 //   { __type = "function" | ... }               -> nil + note "arg skipped: <type> not replayable"
 //   { __type = "Vector3" | "Vector2" | "Color3" | "UDim2" | "UDim" | "Rect"
 //               | "CFrame" | "EnumItem" | "Enum" | "BrickColor" }
@@ -35,7 +35,7 @@
 // Pure and defensive: never throws; garbage -> { code: "", steps: 0, skipped: 0, notes }.
 // Erasable TypeScript only (no enums / namespaces / parameter properties).
 
-// MB-40: one shared Instance placeholder renderer with remoteTemplate so the
+// one shared Instance placeholder renderer with remoteTemplate so the
 // replay script and the template fireCode agree on __INSTANCE(class, name, path).
 import { renderInstancePlaceholder } from "./remoteTemplate.js";
 
@@ -186,7 +186,7 @@ function noteTagName(tag: string): string {
 }
 
 /**
- * MB-40: caveat emitted whenever an Instance argument is rendered as a
+ * caveat emitted whenever an Instance argument is rendered as a
  * `__INSTANCE(...)` placeholder instead of a bare `nil` (so replay never
  * silently sends nil in place of the recorded instance).
  */
@@ -285,7 +285,7 @@ function renderValue(value: unknown, depth: number, active: Set<object>, note: N
 
   const obj = value as Record<string, unknown>;
   if (!Array.isArray(obj)) {
-    // serializeValue Instance form: { __instance = name, class, path } (MB-40: placeholder, never nil).
+ // serializeValue Instance form: { __instance = name, class, path } (placeholder, never nil).
     if (Object.prototype.hasOwnProperty.call(obj, "__instance")) {
       note(NOTE_INSTANCE);
       return renderInstancePlaceholder(obj);

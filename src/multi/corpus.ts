@@ -801,7 +801,7 @@ export class ScriptCorpus {
   }
 
   /**
-   * MB-29/MB-31: detailed substring search with honest totals.
+ * Detailed substring search with honest totals.
    *
    * Differences from `search()` (kept unchanged for back-compat):
    *  - empty query is a typed `invalid_arg` error instead of `[]`;

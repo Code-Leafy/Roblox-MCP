@@ -2,8 +2,7 @@
 /**
  * Sandboxed virtual filesystem backing the tier-B executor filesystem
  * polyfills (readfile/writefile/appendfile/listfiles/isfile/isfolder/
- * makefolder/delfolder/delfile; signatures per research/executor-api.json,
- * tier rationale per research/unc-proof.json). Every path is a POSIX-style
+ * makefolder/delfolder/delfile). Every path is a POSIX-style
  * path relative to a single sandbox root — nothing outside the root is ever
  * read, written or deleted through this handler.
  *

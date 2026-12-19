@@ -3,7 +3,7 @@
  * Capability registry + resolver (pure, no I/O).
  *
  * Registry data lives in ../capabilities.json (repo root), generated from
- * research/executor-api.json by an inline node script (see "_generated" key
+ * by an inline node script (see "_generated" key
  * in capabilities.json). Imported here with a JSON import attribute; the
  * emitted dist/capabilities.js resolves ../capabilities.json to the repo
  * root, and `npm run build` (tsc, NodeNext) stays clean.

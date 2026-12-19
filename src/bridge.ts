@@ -71,7 +71,7 @@ export interface BridgeMetrics {
 
 /**
  * One client session entry, matching the pinned statusClients.entry contract
- * (research/max-gaps.json). Shared by clientStatus().clients and listClients().
+ *. Shared by clientStatus.clients and listClients.
  */
 export interface ClientEntry {
   clientKey: string;
@@ -636,7 +636,7 @@ interface Session {
 }
 
 /**
- * MB-27: best-effort game identity extracted from a session payload (a
+ * best-effort game identity extracted from a session payload (a
  * game_info job result, a game_join/server_hop result, or extra fields in a
  * /capabilities report). Requires a positive placeId or a non-empty jobId so
  * arbitrary tool results carrying a `name` field are never misread as a game.
@@ -2197,7 +2197,7 @@ export class Bridge {
           const exVer = extractExecutorVersion(report);
           if (exVer !== null) session.executorVersion = exVer;
           if (typeof bodyRec.pid === "number" && Number.isFinite(bodyRec.pid)) session.pid = bodyRec.pid;
-          // MB-27: loaders that report game identity in the capability body populate clients[].game.
+ // loaders that report game identity in the capability body populate clients[].game.
           const capGame = extractGameIdentity(bodyRec);
           if (capGame !== null) session.game = mergeGameIdentity(session.game, capGame);
         }
@@ -2248,7 +2248,7 @@ export class Bridge {
           } catch { /* keep raw result */ }
         }
         if (Array.isArray(body.logs)) for (const l of body.logs as unknown[]) this.addLog("info", typeof l === "string" ? l : JSON.stringify(l));
-        // MB-27: learn the session's game identity from game_info / join / server_hop results.
+ // learn the session's game identity from game_info / join / server_hop results.
         if (result.ok && result.value !== null && typeof result.value === "object") {
           const resGame = extractGameIdentity(result.value);
           const target = (pending.sessionKey ? this.sessions.get(pending.sessionKey) : null) ?? session;

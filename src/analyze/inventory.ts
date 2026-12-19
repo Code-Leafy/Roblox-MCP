@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Remotes + scripts inventory presentation (pure TS, no I/O, never throws).
-// Pins from research/present-formats.json inventory{}:
+// Pins from inventory{}:
 //  - remote group key `${service}|${folder}|${class}`; class order
 //    RemoteEvent, UnreliableRemoteEvent, RemoteFunction, BindableEvent,
 //    BindableFunction (Unreliable is first-class, counted separately).

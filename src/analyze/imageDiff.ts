@@ -10,7 +10,7 @@
  *  - Interlaced (Adam7) PNGs -> "unsupported_interlace" (not implemented).
  *  - Every IDAT payload is concatenated and inflated once with node:zlib
  *    inflateSync; a zlib failure is "inflate_failed". A scanline stream that
- *    is short of height*(stride+1) is zero-padded (MB-48: the ubiquitous
+ * is short of height*(stride+1) is zero-padded (the ubiquitous
  *    "1x1 transparent PNG" snippets in the wild declare RGBA but carry a
  *    3-byte stream, and permissive readers accept them); the number of bytes
  *    padded is reported as `paddedScanlineBytes` so the tolerance is visible.
@@ -105,7 +105,7 @@ export interface DecodedPng {
   data: Uint8Array;
   /**
    * Bytes of missing scanline data zero-padded to accept a short stream
-   * (MB-48). 0/absent for a well-formed stream.
+ * . 0/absent for a well-formed stream.
    */
   paddedScanlineBytes?: number;
 }
@@ -195,7 +195,7 @@ function unfilter(raw: Uint8Array, width: number, height: number, channels: numb
   const bpp = channels;
   const stride = width * channels;
   const need = height * (stride + 1);
-  // MB-48: a short scanline stream is zero-padded instead of rejected. Missing
+ // a short scanline stream is zero-padded instead of rejected. Missing
   // bytes read as 0 (filter None / black / transparent), which is what
   // permissive PNG readers do with the malformed "1x1 transparent PNG" snippets
   // common on the web (colorType 6 declared, only 3 stream bytes present).
@@ -268,7 +268,7 @@ function expandToRgba(
       out[o + 2] = v;
       out[o + 3] = 255;
     } else if (colorType === 4) {
-      // MB-48: 8-bit gray+alpha -> RGBA.
+ // 8-bit gray+alpha -> RGBA.
       const v = pixels[i * 2]!;
       out[o] = v;
       out[o + 1] = v;

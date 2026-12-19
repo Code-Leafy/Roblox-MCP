@@ -3,8 +3,6 @@
 
   Copyright (c) 2026 Code-Leafy. MIT License.
   Project: https://github.com/Code-Leafy/Roblox-MCP
-  Watermark: this header is part of the file; the original project
-  lives at the URL above. Copies found elsewhere may be outdated or altered.
 
   QUICKSTART (compact — this file plus the line below is all you need)
     1. Start the Roblox-MCP server on this PC (MCP client or START.bat).
@@ -534,8 +532,6 @@ end
 
 ----------------------------------------------------------------------
 -- Thread-per-job dispatch: FIFO queue + concurrency semaphore.
---
--- Spec: research/max-perf.md "Loader thread-per-job spec" (subtask 4).
 --   * The poll loop only parses, enqueues and re-polls; it never runs a
 --     handler, so a long execute/wait_for/teleport job cannot block the
 --     next poll, the console ring, or another job's /result POST.
@@ -1519,8 +1515,8 @@ end
 
 ----------------------------------------------------------------------
 -- Capability scanner.
--- CATALOG lists all 121 unc-proof.json item names (research/unc-proof.json
--- items[].name, in that order) -- no invented names. It replaces the old
+-- CATALOG lists all 121 unc-proof item names, in fixture order --
+-- no invented names. It replaces the old
 -- 74-name executor-api catalog so scan parity is 121/121 on every scan.
 -- Plain globals (96) are resolved as a global in the getgenv env (then
 -- _G/shared) and reported with typeof; the 25 dotted namespace members
@@ -1937,7 +1933,7 @@ local function buildInstanceTree(root, depthOpt, maxNodesOpt, withPropsOpt, maxC
   if maxNodes == nil then maxNodes = 300 end
   if maxNodes < 1 then maxNodes = 1 end
   if maxNodes > 10000 then maxNodes = 10000 end
-  -- Per-node child cap (MB-06): depth bounds levels, maxChildren bounds sibling
+ -- Per-node child cap : depth bounds levels, maxChildren bounds sibling
   -- fan-out at EVERY node. Default preserves the old unbounded behaviour.
   local maxChildren = tonumber(maxChildrenOpt)
   if maxChildren == nil then maxChildren = 10000 end
@@ -2279,7 +2275,7 @@ local INSTANCE_FIND_CACHE_CAP = 4
 local INSTANCE_FIND_CACHE = newSnapshotCache(INSTANCE_FIND_CACHE_CAP)
 
 -- Default known-service probe list copied from
--- research/discover-runtime.json (service_candidates_findservice_getservice).
+-- (service_candidates_findservice_getservice).
 -- Services only: this table is probed with FindService (never a creator call).
 local DEFAULT_SERVICE_CANDIDATES = {
   "Workspace", "Lighting", "ReplicatedStorage", "ReplicatedFirst", "Players",
@@ -3687,7 +3683,7 @@ end
 
 -- Canonical alias: network_fire (path/remotePath/name) == remote_fire, but its
 -- own error prefix: a network_fire failure must never be reported as
--- "remote_fire: ..." (MB-23). Success payload is unchanged.
+-- "remote_fire: ..." . Success payload is unchanged.
 HANDLERS.network_fire = function(payload)
   local ok, res = pcall(HANDLERS.remote_fire, payload)
   if not ok then
@@ -3920,7 +3916,7 @@ end
 ----------------------------------------------------------------------
 -- Shadow jobs: hook-free additive listeners for incoming traffic.
 --
--- Contract: research/coverage-shadow.md + research/loader-shadow-coordination.md
+-- Contract: +
 --   * shadow_start   attaches one EXTRA OnClientEvent:Connect handler per
 --                    RemoteEvent / (optionally) UnreliableRemoteEvent. An
 --                    RBXScriptSignal is a multi-subscriber fan-out: an extra
@@ -3943,7 +3939,7 @@ end
 -- without recording (game handlers are never touched).
 ----------------------------------------------------------------------
 
--- Caps (mirror research/coverage-shadow.md section 1.3 + src/multi/remoteShadow.ts
+-- Caps (mirror section 1.3 + src/multi/remoteShadow.ts
 -- DEFAULT_MAX_ARG_BYTES = 16 * 1024).
 local SHADOW_MAX_REMOTES_DEFAULT = 500
 local SHADOW_MAX_REMOTES_CAP = 500
@@ -4014,7 +4010,7 @@ local function shadowSerializeArgs(argsPack)
   end
   -- Nested serializer caps (depth/key caps inside ONE arg) only mark the inner
   -- table truncated. Scan each serialized arg so the event-level flag can
-  -- never be false while its args carry truncated:true (MB-34).
+ -- never be false while its args carry truncated:true .
   local function findNestedTruncation(v2, d2, seen2)
     if type(v2) ~= "table" or d2 > 8 or seen2[v2] then return nil end
     seen2[v2] = true
@@ -4862,7 +4858,7 @@ HANDLERS.registry_table = function(payload)
   end
   table.sort(allKeys)
   local totalKeys = #allKeys
-  -- limit/depth are honoured here (MB-09): the old code always emitted the
+ -- limit/depth are honoured here : the old code always emitted the
   -- first 100 keys at depth 0 and reported truncated=false. The 100-key hard
   -- cap is disclosed instead of being silent.
   local limit = math.floor(numField(payload, "limit", 100))
@@ -5210,7 +5206,7 @@ HANDLERS.script_grep = function(payload)
 end
 
 -- Screenshot: no generic executor API exists for this, and the executor
--- catalog (research/executor-api.json) contains no screenshot function.
+-- catalog contains no screenshot function.
 -- Only proceed if a catalogued detected function exists at runtime --
 -- none does, so this is an honest unsupported error, never a fake capture.
 
@@ -5626,7 +5622,7 @@ HANDLERS.type_text = function(payload)
   if type(text) ~= "string" then
     error("missing payload field: text (string expected)", 0)
   end
-  -- Focus honesty (MB-47): typing with no focused TextBox leaks gameplay
+ -- Focus honesty : typing with no focused TextBox leaks gameplay
   -- hotkeys (W walked the character). Refuse unless the caller explicitly
   -- allows it, and report whether the text actually landed.
   local uis = getService("UserInputService")
@@ -5872,7 +5868,7 @@ HANDLERS.wait_for = function(payload)
   if GAME == nil then
     error("missing capability: game (DataModel global not available)", 0)
   end
-  -- Accepted shapes (MB-37): {predicate:"return ..."} | {code:"return ..."} |
+ -- Accepted shapes : {predicate:"return ..."} | {code:"return ..."} |
   -- {condition:"return ..." or {path=...}} | {path:"Workspace.Camera"}.
   -- A path polls resolveInstancePath (wait until it exists); a predicate
   -- string is loadstring'd once and polled until it returns a truthy value.
@@ -5947,7 +5943,7 @@ end)()
 -- provenance / status pill). Every handler is typeof-gated via
 -- resolveName + isFunctionValue (typeofSafe == "function"), pcall-wrapped,
 -- and names the missing executor function in its structured error.
--- Presence names follow research/fix18-research.json executorPresence
+-- Presence names follow executorPresence
 -- (getfpscap/setfpscap, getthreadidentity/setthreadidentity, getactors/
 -- checkparallel, getrawmetatable/isreadonly, gethiddenproperty/
 -- sethiddenproperty/isscriptable/setscriptable, getsignalarguments/
@@ -7423,7 +7419,7 @@ HANDLERS.drawing_list = function(payload)
   -- Foreign Drawing objects (created by the game or another script) are not in
   -- our cache by construction. Probe the executor Drawing library's object
   -- cache when reachable, then a bounded getgc scan; report the scope honestly
-  -- instead of silently returning count:0 (MB-49).
+ -- instead of silently returning count:0 .
   local scope = "tool"
   local foreignCount = 0
   local gcScanned = 0
@@ -8682,7 +8678,7 @@ HANDLERS.ui_text = function(payload)
   if limit < 0 then error("invalid_argument: limit must be >= 0 (got " .. tostring(limit) .. ")", 0) end
   if limit > 200000 then limit = 200000 end
   local includeHidden = payload.includeHidden == true
-  -- Root selection (MB-51): PlayerGui by default; CoreGui only on request.
+ -- Root selection : PlayerGui by default; CoreGui only on request.
   -- gethui() is the executor's CoreGui, whose LoaderGate key-gate UI is NOT
   -- game text: it is excluded unless includeExecutorUi is set.
   local includeExecutorUi = payload.includeExecutorUi == true
@@ -9272,10 +9268,6 @@ local function bootstrap()
     pcall(_origPrint, "[roblox-mcp] loader loaded (console POST /log unavailable)")
   end
 
-  -- Attribution watermark: assembled from fragments at runtime so a casual
-  -- search-and-delete does not strip it in one edit. This is NOT security
-  -- code and changes no behavior besides printing attribution; the MIT
-  -- license requires retaining the copyright notice it carries.
   local _attribution = table.concat({ "Roblox-MCP by Code-", "Leafy (MIT) - github.com/Code-", "Leafy/Roblox-MCP" })
   pcall(function() appendConsole("info", _attribution) end)
 

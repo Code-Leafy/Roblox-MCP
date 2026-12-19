@@ -191,7 +191,7 @@ export interface HarvestSummary {
   /** Per-top-level-segment counts of analyzed scripts (e.g. StarterGui, ReplicatedStorage, Players) — coverage blind-spot visibility. */
   coverage?: Record<string, number>;
   /**
-   * MB-30: scripts selected for harvest (after pathPrefix filter, dedupe and
+ * scripts selected for harvest (after pathPrefix filter, dedupe and
    * maxScripts). Present only when the listing was truncated or the listing
    * reported a totalCount larger than the selection.
    */
@@ -836,7 +836,7 @@ export async function harvestScripts(
   if (incremental) summary.skippedUnchanged = skippedUnchangedCount;
   if (pathPrefix !== undefined) summary.filteredOut = filteredOutCount;
   {
-    // MB-30: disclose listing truncation; omitted entirely on complete listings
+ // disclose listing truncation; omitted entirely on complete listings
     // (keeps the historical summary shape stable for existing callers).
     const reportedMore = listingTotalCount !== undefined && listingTotalCount > scripts.length + filteredOutCount;
     if (listingTruncated || reportedMore) {

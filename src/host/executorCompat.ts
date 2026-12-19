@@ -1,8 +1,7 @@
 // GENERATED FILE - DO NOT EDIT BY HAND.
-// Source: research/deep-executors.json (47 executors).
-// Regenerate (PowerShell, from repo root):
-//   $gen | node --input-type=module   # where $gen is the inline generator script recorded in the swarm task for bead roblox-mcp-8bybl8-mxrz7as9e09:
-//   reads research/deep-executors.json, maps {name,status?,uncScore?,suncScore?,uniqueFeatures[],apiGroups[]}, sorts by name (case-insensitive), writes this file.
+// Source: test/fixtures/deep-executors.json (47 executors).
+// Regenerate by mapping {name,status?,uncScore?,suncScore?,uniqueFeatures[],apiGroups[]},
+// sorting by name (case-insensitive), and writing this file.
 // Pure data + pure lookups; no I/O, no network.
 export const EXECUTOR_COMPAT_DATA: readonly ExecutorCompatEntry[] = [
   {

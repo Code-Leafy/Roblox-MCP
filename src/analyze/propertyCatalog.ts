@@ -1,12 +1,11 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // GENERATED FILE — DO NOT EDIT BY HAND.
-// Generated from research/explorer-props.json (45 classes, 488 own properties).
+// Generated from test/fixtures/explorer-props.json (45 classes, 488 own properties).
 // The catalog is fallback/validation data: live probing via ReflectionService
-// (with pcall direct-read fallback) is authoritative at runtime — see
-// research/explorer-props.md, technique "runtime_probing".
+// (with pcall direct-read fallback) is authoritative at runtime.
 //
 // Regenerate command (PowerShell, from the repo root):
-//   node -e "const f=require('fs'),p='src/analyze/propertyCatalog.ts',d=JSON.parse(f.readFileSync('research/explorer-props.json','utf8'));const b=d.classes.map(c=>JSON.stringify(c.name)+':'+JSON.stringify({superclasses:c.superclasses,properties:c.properties.map(x=>{const o={name:x.name,type:x.type,readable:x.readable,writable:x.writable};if(x.category)o.category=x.category;o.deprecated=!!x.deprecated;return o})})).join(',\n');let s=f.readFileSync(p,'utf8');s=s.replace(/\/\/ GENERATED DATA START[\s\S]*?\/\/ GENERATED DATA END/,m=>'// GENERATED DATA START\nconst PROPERTY_CATALOG_DATA: CatalogData = {\n'+b+'\n};\n// GENERATED DATA END');f.writeFileSync(p,s);"
+// node -e "const f=require('fs'),p='src/analyze/propertyCatalog.ts',d=JSON.parse(f.readFileSync('test/fixtures/explorer-props.json','utf8'));const b=d.classes.map(c=>JSON.stringify(c.name)+':'+JSON.stringify({superclasses:c.superclasses,properties:c.properties.map(x=>{const o={name:x.name,type:x.type,readable:x.readable,writable:x.writable};if(x.category)o.category=x.category;o.deprecated=!!x.deprecated;return o})})).join(',\n');let s=f.readFileSync(p,'utf8');s=s.replace(/\/\/ GENERATED DATA START[\s\S]*?\/\/ GENERATED DATA END/,m=>'// GENERATED DATA START\nconst PROPERTY_CATALOG_DATA: CatalogData = {\n'+b+'\n};\n// GENERATED DATA END');f.writeFileSync(p,s);"
 //
 // Regeneration only rewrites the block between the GENERATED DATA markers below.
 

@@ -3,7 +3,7 @@
  * Server-side result cache (TTL + hash keys) for expensive client round-trips
  * such as script decompiles and full snapshots. Pure in-memory, no I/O.
  *
- * Contract (pinned by research/max-gaps.json pinnedContracts.cacheStats):
+ * Contract (pinned by pinnedContracts.cacheStats):
  *   stats() -> { hits, misses, entries }
  *     hits    cumulative lookups served from cache (get() hits only)
  *     misses  cumulative lookups not found or expired (get() misses only)

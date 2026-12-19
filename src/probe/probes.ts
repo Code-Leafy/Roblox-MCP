@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
- * Capability probe suite (research/auto-tools.json probes[], 20 original
+ * Capability probe suite ( probes[], 20 original
  * probes + 7 fix18-scan probes + probe.decompile_quality = 28: 14
  * presence-tier, 14 behavioral).
  * Every snippet is a self-contained Luau
@@ -81,7 +81,7 @@ export interface DecompileQualityScore {
  * Pure-TS mirror of the in-client `probe.decompile_quality` scoring.
  * Markers cover the task's pinned set (function, loop, if/then, table
  * constructor, string literal, vararg `...`, setmetatable) plus the
- * research/decompile-logic.json probeFixtureConstructs families the
+ * probeFixtureConstructs families the
  * fixture exercises (tail call, multret, upvalue capture, environment,
  * imports, special numbers, string escapes). The Luau snippet duplicates
  * these checks approximately (plain finds / Lua patterns); keep the two

@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Completeness accounting + readable explorer report.
 // Pure TS, no I/O, never throws on malformed input.
-// Reconciles (same-snapshot discipline, research/explorer-props.md
-// `completeness_accounting`): histogram census vs tree node count vs
-// truncation flags; reports coverage honestly instead of inflating counts.
+// Reconciles histogram census vs tree node count vs truncation
+// flags (same-snapshot discipline); reports coverage honestly instead
+// of inflating counts.
 //
 // Semantics (pinned):
 // - expected = histogram.total (or sum(byClass) when total absent/invalid).
@@ -64,7 +64,7 @@ export interface CompletenessReport {
   /** % of property results without error (one decimal), when supplied. */
   propertyCoveragePct?: number;
   /**
-   * What totals.coveragePct actually compares (MB-26). "tree-observed/histogram-total"
+ * What totals.coveragePct actually compares . "tree-observed/histogram-total"
    * is a bounded tree vs a whole-game class census - never a completeness proof.
    */
   coverageBasis?: CoverageBasis;
@@ -192,7 +192,7 @@ function readTree(tree: unknown): TreeReading {
 }
 
 /**
- * MB-26: derive the tree's depth/limit shape from the supplied payload so the
+ * derive the tree's depth/limit shape from the supplied payload so the
  * report can say WHY observed < expected (depth cut, node budget, root scope)
  * instead of presenting a 1.2% coverage number with no explanation.
  */
@@ -338,7 +338,7 @@ export function buildCompletenessReport(input: CompletenessInput): CompletenessR
         ? 100
         : Math.min(100, round1((observed / expected) * 100));
 
-  // MB-26: honest coverage labels + tree-limit caveats. coveragePct is a
+ // honest coverage labels + tree-limit caveats. coveragePct is a
   // bounded-tree vs whole-game-histogram ratio, never a completeness proof.
   const treeLimits = treeLimitsOf(inp.tree, treeReading.flat);
   const coverageBasis: CoverageBasis =

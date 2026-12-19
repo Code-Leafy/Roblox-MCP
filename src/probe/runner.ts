@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
- * Per-client capability probe runner (research/auto-tools.json
+ * Per-client capability probe runner (
  * probeRunnerDesign). Sends each probe as an "execute" job through the
  * bridge's submitJob API ({@link Bridge.submitJob}), targeting one client,
  * sequentially in PROBES order.

@@ -8,11 +8,11 @@
 //
 // Candidate directories
 // ---------------------
-// Research (research/mcp-tools.json) documents the executor-side folder
+// Research documents the executor-side folder
 // NAMES only, never OS install paths:
 //   - Frost: Workspace / AutoExecute folders (mcp-tools.json L40, L42, L55, L75)
 //   - Solara: workspace | scripts | autoexec folders (mcp-tools.json L89-L111)
-// and research/deep-executors.json L3448 notes workspace paths cannot leave
+// and L3448 notes workspace paths cannot leave
 // the workspace folder. This module therefore DERIVES conventional per-user
 // locations for those documented folder names:
 //   %LOCALAPPDATA%/<Executor>/<folder>, %APPDATA%/<Executor>/<folder>,
@@ -140,9 +140,9 @@ function isInside(child: string, root: string): boolean {
 }
 
 const KNOWN_EXECUTOR_FOLDERS: Record<string, string[]> = {
-  // Folder names documented in research/mcp-tools.json (Frost L40-L75).
+ // Folder names documented in (Frost L40-L75).
   frost: ["Workspace", "workspace", "AutoExecute", "autoexec", "saveinstance"],
-  // Folder names documented in research/mcp-tools.json (Solara L89-L111).
+ // Folder names documented in (Solara L89-L111).
   solara: ["workspace", "scripts", "autoexec", "saveinstance"],
 };
 

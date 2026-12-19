@@ -4,11 +4,11 @@
  * (and its `syn.request` alias) polyfills.
  *
  * Research basis:
- *   - research/unc-proof.json tier B `request`/`syn.request`: Roblox
+ * - tier B `request`/`syn.request`: Roblox
  *     HttpService is server-only and domain/method restricted, so a
  *     client-side polyfill cannot issue arbitrary requests; the host bridge
  *     proxies HTTP instead.
- *   - research/executor-api.json `request`: sUNC shape
+ * - `request`: sUNC shape
  *     `request({Url,Method,Headers,Body}) ->
  *      {Success,Body,StatusCode,StatusMessage,Headers}`, yielding until
  *     complete. Its note says Success semantics vary across executors

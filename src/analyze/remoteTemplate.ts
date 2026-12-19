@@ -11,7 +11,7 @@
 //                                                   cycles / depth overflow -> nil
 //   { __instance = name, class, path }           -> __INSTANCE(class, name, path) placeholder
 //   { __type = "Instance" | "table" | ... }      -> __INSTANCE(...) for Instance, nil for the rest
-//                                                   (MB-40: an Instance argument never renders as a
+// (an Instance argument never renders as a
 //                                                   bare nil; the recorded class/name/path are kept)
 //   { __type = "Vector3" | "Vector2" | "Color3" | "UDim2" | "UDim" | "Rect"
 //               | "CFrame" | "EnumItem" | "Enum" | "BrickColor" }
@@ -276,7 +276,7 @@ function renderTag(tag: string, obj: Record<string, unknown>): string | null {
 }
 
 /**
- * MB-40: Instance arguments (serializeValue `{ __instance = name, class, path }`
+ * Instance arguments (serializeValue `{ __instance = name, class, path }`
  * or `{ __type = "Instance", ... }`) render as a valid Luau call placeholder
  * `__INSTANCE("Class", "Name", "path")` carrying the recorded identity - never
  * a bare `nil`, so replaying the fireCode cannot silently send nil in place of

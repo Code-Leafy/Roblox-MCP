@@ -2,7 +2,7 @@
 /**
  * Polyfill availability catalog (pure lookup, no I/O).
  *
- * Built from research/unc-proof.json (121 items: A26/B19/C15/D61) and
+ * Built from (121 items: A26/B19/C15/D61) and
  * cross-checked against what actually exists in this repo:
  *  - roblox/polyfills.lua: tryInstall(...) guards that really assign a
  *    global/path (recorded in __ROBLOX_MCP_POLYFILLS__). Tier A/C items

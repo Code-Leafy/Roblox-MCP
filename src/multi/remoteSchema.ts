@@ -73,7 +73,7 @@ import { directionForMethod, normalizeDirection } from "./remoteShadow.js";
 import type { ShadowDirection, StoredEvent } from "./remoteShadow.js";
 
 // ---------------------------------------------------------------------------
-// MB-19: remote path normalization
+// remote path normalization
 // ---------------------------------------------------------------------------
 //
 // Feeds disagree on how a remote path is written:
@@ -415,11 +415,11 @@ export class RemoteSchemaLearner {
    * Learn schemas from every retained event (or only `remotePath`'s events).
    * `remotePath` must be a non-empty string when given (TypeError otherwise).
    *
-   * MB-19: `remotePath` is matched by normalized form as well as verbatim, so
+ * `remotePath` is matched by normalized form as well as verbatim, so
    * `game://Workspace/GameService/X`, `Workspace.GameService.X` and
    * `game.Workspace.GameService.X` all find the same stored events.
    *
-   * MB-41: optional `opts.direction` filters to one transport direction
+ * optional `opts.direction` filters to one transport direction
    * ("out" = FireServer/InvokeServer, "in" = server->client; aliases like
    * "c2s"/"s2c" accepted). An unrecognized direction is a TypeError rather
    * than a silent empty result.
@@ -510,7 +510,7 @@ export class RemoteSchemaLearner {
       // the spy sends path (full) + remote (bare name), flow sends remote.
       const rawPath = evt["remotePath"] ?? evt["path"] ?? evt["remote"] ?? evt["name"];
       if (typeof rawPath !== "string" || rawPath.length === 0) continue;
-      // MB-19: normalize game:// and missing-game. forms to canonical dot paths.
+ // normalize game:// and missing-game. forms to canonical dot paths.
       const path = normalizeRemotePath(rawPath) ?? rawPath;
       // Truncated args carry no usable arity: skip the whole event.
       if (evt["truncated"] === true) continue;

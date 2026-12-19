@@ -55,7 +55,7 @@ export function unwrapUntrusted<T>(value: T | UntrustedEnvelope<T>): T {
 }
 
 /**
- * MB-16: deep-wrap every game-derived string leaf. Plain strings become
+ * deep-wrap every game-derived string leaf. Plain strings become
  * envelopes; arrays and plain objects are rebuilt recursively so string
  * leaves at any depth (table returns, arrays of rows, nested payloads) carry
  * provenance. Existing envelopes, numbers, booleans, null, and undefined pass
@@ -91,7 +91,7 @@ export function unwrapDeep<T>(value: T): T {
  * Return a copy of `body` with its `value` (the game-sourced payload) wrapped
  * as untrusted data. A top-level plain string becomes a single envelope (the
  * historical shape); tables/arrays have every string leaf wrapped at any
- * depth (MB-16). Non-string scalars, null/undefined, and already-enveloped
+ * depth . Non-string scalars, null/undefined, and already-enveloped
  * values are left untouched, so `{ok,value}` stays stable (no string-vs-table
  * shape flip, null image payloads stay null). Only `value` is touched:
  * server-authored fields such as `ok`, `error`, `hint`, `warnings`, `caveat`,

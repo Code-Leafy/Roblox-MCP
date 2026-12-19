@@ -9,7 +9,7 @@
  * '' escaping ONLY), numbers are validated integers. The encoded transport
  * also removes cmd/argv quoting ambiguity for the spawned process.
  *
- * Mechanisms follow research/features-host.json (LIVE-verified on this host):
+ * Mechanisms follow (LIVE-verified on this host):
  *  - enumerate: Get-Process RobloxPlayerBeta* + EnumWindows/GetWindowThreadProcessId
  *  - focus: AttachThreadInput trick (plain SetForegroundWindow fails the
  *    foreground lock here), verified with GetForegroundWindow()
@@ -992,7 +992,7 @@ export function keyToVk(input: string | number): number {
 }
 
 /**
- * MB-04: shared PowerShell prelude for sendClick/sendKey/sendType. Resolves the
+ * shared PowerShell prelude for sendClick/sendKey/sendType. Resolves the
  * foreground window, its pid/process name and rect plus the virtual-screen
  * origin, then decides whether the foreground window is the intended Roblox
  * target: an explicit hwnd (exact match), an explicit pid (same pid), or - when
@@ -1074,7 +1074,7 @@ export interface ClickResult extends ForegroundEcho {
 const BUTTON_INDEX: Record<string, number> = { left: 0, right: 1, middle: 2 };
 
 /** Script body: one absolute mouse move+click via SendInput, then settle delay.
- *  MB-04: refuses (NOT_FOREGROUND, zero SendInput calls) unless the foreground
+ * refuses (NOT_FOREGROUND, zero SendInput calls) unless the foreground
  *  window is the scoped target (hwnd > pid > RobloxPlayerBeta* default). */
 export function buildSendClickScript(args: SendClickArgs): string {
   const x = requireInt(args.x, "x", -100000, 100000);
@@ -1151,7 +1151,7 @@ function parseForegroundEcho(data: Record<string, unknown>): ForegroundEcho {
  * the target window first (SendInput goes to the foreground window's input
  * queue). Waits INPUT_SETTLE_MS before returning. Not a bulk API.
  *
- * MB-04: refuses with NOT_FOREGROUND when the foreground window is not the
+ * refuses with NOT_FOREGROUND when the foreground window is not the
  * scoped target (args.hwnd > args.pid > any RobloxPlayerBeta* window), and
  * the result carries foreground/windowRect/virtualScreen echoes so callers can
  * map screenshot pixels onto virtual-screen coordinates. `deliveryVerified` is
@@ -1202,7 +1202,7 @@ export interface KeyResult extends ForegroundEcho {
 }
 
 /** Script body: one key down+up tap (VK events) via SendInput, then settle delay.
- *  MB-04: same foreground gate as sendClick (refuses with NOT_FOREGROUND). */
+ * same foreground gate as sendClick (refuses with NOT_FOREGROUND). */
 export function buildSendKeyScript(vk: number, scope?: { pid?: number; hwnd?: number }): string {
   const code = requireInt(vk, "vk", 1, 254);
   return [
@@ -1228,8 +1228,8 @@ export function buildSendKeyScript(vk: number, scope?: { pid?: number; hwnd?: nu
 }
 
 /** ONE key tap ({key} name or {vk} code). Focus the target window first.
- *  MB-04: refuses with NOT_FOREGROUND when Roblox (or args.pid/hwnd) is not
- *  the foreground window. MB-46: `deliveryVerified` is always false and
+ * refuses with NOT_FOREGROUND when Roblox (or args.pid/hwnd) is not
+ * the foreground window. `deliveryVerified` is always false and
  *  `deliveryNote` explains that game-side delivery is not observable here. */
 export async function sendKey(args: SendKeyArgs, options: HostOptions = {}): Promise<KeyResult> {
   assertWin32Platform(options, "sendKey");
@@ -1277,7 +1277,7 @@ export interface TypeResult extends ForegroundEcho {
 }
 
 /** Script body: unicode text as one SendInput batch (KEYEVENTF_UNICODE), then settle delay.
- *  MB-04: same foreground gate as sendClick (refuses with NOT_FOREGROUND). */
+ * same foreground gate as sendClick (refuses with NOT_FOREGROUND). */
 export function buildSendTypeScript(text: string, scope?: { pid?: number; hwnd?: number }): string {
   if (typeof text !== "string" || text.length === 0) {
     throw new HostError("INVALID_ARGUMENT", "sendType requires non-empty text");

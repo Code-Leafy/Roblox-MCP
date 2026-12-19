@@ -4,16 +4,14 @@
  *
  * Scope and honesty rules
  * -----------------------
- * The research corpus documents executor autoexec folders only as LOGICAL
- * folders, never as filesystem paths:
- *  - `research/mcp-tools.json` (solara-local): `write_file({folder:"autoexec"})`,
+ * Executor autoexec folders are documented only as LOGICAL folders,
+ * never as filesystem paths:
+ * - Solara (local): `write_file({folder:"autoexec"})`,
  *    `list_files({folder:"workspace|scripts|autoexec"})` - folder names only.
- *  - `research/mcp-tools.json` (frost-local): `Workspace` / `AutoExecute` -
- *    folder names only.
- *  - `research/max-gaps.json` / `max-gaps.md` explicitly record that the MCP
- *    server "never writes into Frost AutoExecute or Solara autoexec folders
- *    (per-executor user approval, out of scope)".
- * No file under `research/` states an on-disk directory for either executor.
+ * - Frost (local): `Workspace` / `AutoExecute` - folder names only.
+ * - The MCP server "never writes into Frost AutoExecute or Solara autoexec
+ *    folders (per-executor user approval, out of scope)".
+ * No shipped file states an on-disk directory for either executor.
  * Therefore this module ships NO guessed paths: `RESEARCHED_AUTOEXEC_TARGETS`
  * is empty, and `detectAutoexecTargets()` returns only what the operator
  * configures through `ROBLOX_MCP_AUTOEXEC_DIRS` (source "env"). When that
@@ -67,7 +65,7 @@ export const AUTOEXEC_DIRS_ENV = "ROBLOX_MCP_AUTOEXEC_DIRS";
 export const AUTOEXEC_DIR_ENV = "ROBLOX_MCP_AUTOEXEC_DIR";
 
 /**
- * Autoexec targets sourced from `research/`. Empty by design: no research file
+ * Autoexec targets sourced from ` Empty by design: no research file
  * documents an on-disk autoexec path for Solara or Frost (see module header).
  * Entries here would need a citation before being added.
  */

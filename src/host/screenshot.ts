@@ -4,7 +4,7 @@
  *
  * Flag 2 is MANDATORY for the DirectX-rendered Roblox window: flags 0 and 1
  * return True while producing a blank single-colour image (false success,
- * reproduced live in research/features-host.json). BitBlt from the window DC
+ * reproduced live in ). BitBlt from the window DC
  * is used ONLY as a fallback when PrintWindow itself returns false.
  * CopyFromScreen (captureDesktop) captures on-screen pixels including
  * occluders - diagnostic/desktop capture only.
@@ -13,7 +13,7 @@
  * runs through -EncodedCommand (see ./windows.ts). The exec seam is injectable
  * for tests (no PowerShell is spawned by the mocked tests).
  *
- * DWM thumbnail capture — SKIP verdict (research/fix18-research.json dwm{}):
+ * DWM thumbnail capture — SKIP verdict:
  * DwmRegisterThumbnail needs a top-level destination window owned by the
  * calling process and offers NO pixel readback (thumbnails are a live
  * composited preview; pixels would still need PrintWindow/BitBlt of the
@@ -64,7 +64,7 @@ export interface ScreenshotResult {
    */
   blankSuspected: boolean;
   /**
-   * MB-44: coordinate-space diagnostics for window captures (win32 only).
+ * coordinate-space diagnostics for window captures (win32 only).
    * The PNG covers the whole window rect (title bar included), while clicks and
    * in-game viewport coordinates refer to the client area. Mapping:
    *   screenX = windowRect.left + px * (sourceWidth / width)

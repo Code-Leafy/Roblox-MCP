@@ -61,7 +61,7 @@ const BUILTIN_NAMES = new Set([
 ]);
 
 /**
- * Luau standard-library receivers (MB-42). Members called on these are Luau
+ * Luau standard-library receivers . Members called on these are Luau
  * stdlib surface, not Roblox API: `os.exit(0)`, `os.date("*t")`, `string.split`,
  * `table.clone`, `task.wait` etc. must never emit a near-miss typo warning
  * (previously `os.date` warned "'date' looks like 'Rate'"). The match is on the
@@ -506,7 +506,7 @@ export function guardApiUsage(code: unknown): ApiWarning[] {
       const recComment = commentMasked.slice(cand.recStart, cand.sepIdx);
       const resolved = resolveReceiver(recMasked, recComment, tracked, shadowed);
 
-      // MB-42: Luau stdlib receivers (`os.exit`, `os.date`, `string.*`, ...)
+ // Luau stdlib receivers (`os.exit`, `os.date`, `string.*`, ...)
       // are not Roblox API surface and never warn.
       if (resolved.cls === undefined) {
         const recSegs = recMasked.trim().split(/[.:\s]+/).filter((s) => s.length > 0);

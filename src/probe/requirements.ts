@@ -4,11 +4,11 @@
  *
  * Source of truth for capability requirements is REQUIRED in src/tools.ts,
  * mirrored verbatim as REQUIRED_FOR_TOOL in src/capabilities.ts (the 8 gated
- * tools). probe names use research/auto-tools.json probe ids
+ * tools). probe names use probe ids
  * (src/probe/probes.ts was absent when this registry was written; align to
  * its gates[] naming when that lands if the ids differ).
  *
- * Startup semantics (research/auto-tools.json startupDesign, verified against
+ * Startup semantics ( startupDesign, verified against
  * src/tools.ts): pessimistic pre-connect listing = 37 always-listed tools +
  * 8 capability-gated tools on win32. The 8 gated tools are the client-job
  * tools carrying capabilities/probes below; the other client-job tools carry
@@ -324,8 +324,8 @@ export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   remote_shadow_events: { tool: "remote_shadow_events", kind: "client-job" },
   scripts_harvest: { tool: "scripts_harvest", kind: "client-job" },
 
-  // --- fix18 wiring tools (entries pinned now so the wiring subtask only
-  // registers handlers; names/capabilities/probes are authoritative here).
+  // --- fix18 wiring tools (names/capabilities/probes are authoritative here;
+  // the tools layer only registers handlers against these entries).
   // Drawing.new is tier D (never polyfill-satisfied); ws_* connect is
   // tier B bridge (catalog currently gated, so availabilityFor will not
   // satisfy it until a relay handler exists — polyfillOk reserves that

@@ -2,7 +2,7 @@
 // Readable DataModel tree renderer: text/markdown, counts, attrs/tags,
 // budgeted pagination with a resumable base64url cursor ({v,r,p,i,d,s}).
 // Pure TS, never throws. Grammar/sorting/budgets follow
-// research/present-formats.json treeFormat{} exactly:
+// treeFormat{} exactly:
 //   budgets default depth 3 / nodes 150 / chars 12000,
 //   hard caps 10 / 2000 / 48000, minimums 0 / 1 / 256.
 // Input nodes tolerate loader instance_tree payloads plus tolerant

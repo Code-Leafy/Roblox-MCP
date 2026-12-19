@@ -5,7 +5,7 @@
 // touches the network/filesystem. Every read is bounds-checked; the public
 // entry point never throws.
 //
-// Format sources (see research/discover-bytecode.{md,json}):
+// Format sources (see ,json}):
 //   - Common/include/Luau/Bytecode.h            (LBC_VERSION_MIN=3 .. MAX=14, CLASSES=100)
 //   - Bytecode/src/BytecodeBuilder.cpp          (writeStringTable / finalize / writeFunction)
 //   - Bytecode/include/Luau/BytecodeBuilder.h   (getOpLength -> AUX opcode set)
@@ -1520,7 +1520,7 @@ const K_FOLD_SYMBOLS: ReadonlyMap<number, string> = new Map<number, string>([
 ]);
 
 /**
- * Luau-safe arithmetic fold allowlist (research/decompile-logic.json
+ * Luau-safe arithmetic fold allowlist (
  * liftingTechniques[4]). Returns null whenever Luau semantics would not be
  * exactly reproduced by a JS number op, so callers omit the preview instead of
  * guessing:

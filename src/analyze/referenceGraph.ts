@@ -57,7 +57,7 @@ export interface RemoteCallSite {
   schemaArgTypes?: string[];
   /**
    * True when the callee is a bare identifier declared `local` in the same
-   * script and its declaration does not look remote-derived (MB-24). Such calls
+ * script and its declaration does not look remote-derived . Such calls
    * stay in `byScript` but are kept out of `byRemote` so they are not ranked as
    * remotes (`loaded:FireServer()` etc.).
    */
@@ -106,7 +106,7 @@ export interface ReferenceGraphSummary {
   truncatedRemotes: string[];
   /**
    * Call sites whose callee is a bare local variable (not remote-derived) and
-   * which were therefore excluded from `distinctRemotes`/byRemote (MB-24).
+ * which were therefore excluded from `distinctRemotes`/byRemote .
    * Still counted in `remoteCalls` and kept in `byScript`.
    */
   localCalleeCalls: number;
@@ -130,7 +130,7 @@ export interface ReferenceGraph {
    */
   topRemotes(limit?: number): Array<{ name: string; calls: number }>;
   /**
-   * Honest caveat for a remote query that found no call sites (MB-24): null
+ * Honest caveat for a remote query that found no call sites : null
    * when the remote is present in `byRemote`, otherwise a sentence noting the
    * corpus is partial (absence is not proof) and whether the name only
    * appeared as a local-variable callee.
@@ -529,7 +529,7 @@ function readSchemaArgTypes(schema: RemoteSchemaLike): string[] | null {
 }
 
 // ---------------------------------------------------------------------------
-// MB-24: local-variable callee detection
+// local-variable callee detection
 // ---------------------------------------------------------------------------
 
 /** RHS markers that mean a `local x = ...` still likely holds a real remote. */
@@ -627,7 +627,7 @@ export function buildReferenceGraph(input?: BuildReferenceGraphInput): Reference
         break; // first matching schema wins
       }
       if (call.remoteName.length === 0) continue;
-      // MB-24: a bare-identifier callee declared `local` in this script whose
+ // a bare-identifier callee declared `local` in this script whose
       // initializer is not remote-derived is a local variable (loaded, Clicked,
       // FilterString, IsNewPlayer), not a remote. Flag it low-confidence and
       // keep it out of byRemote so it is not ranked as a remote.

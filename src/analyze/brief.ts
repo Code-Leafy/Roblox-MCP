@@ -45,7 +45,7 @@ export interface Brief {
 }
 
 /**
- * MB-20: strict placeId validation. Accepts a finite positive integer number
+ * strict placeId validation. Accepts a finite positive integer number
  * or a decimal-digit string (trimmed). Returns null for anything else
  * (non-numeric strings, floats, <= 0, NaN/Infinity, > MAX_SAFE_INTEGER) so the
  * caller can reject with a typed invalid_argument error instead of building a
@@ -134,7 +134,7 @@ function buildBriefInner(raw: unknown): Brief {
   const placeIdProvided =
     placeIdRaw !== undefined && placeIdRaw !== null &&
     !(typeof placeIdRaw === "string" && placeIdRaw.trim() === "");
-  // MB-20: an invalid placeId is never echoed into the title or headline.
+ // an invalid placeId is never echoed into the title or headline.
   const placeIdNum = placeIdProvided ? parsePlaceId(placeIdRaw) : null;
   const placeId = placeIdNum !== null ? String(placeIdNum) : "";
   const gameName = toCleanString(input["gameName"]);

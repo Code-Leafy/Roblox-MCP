@@ -3,7 +3,7 @@
  * Server-side shadow event store.
  *
  * In-memory, bounded store of incoming remote/bindable traffic observed by the
- * hook-free shadow listener (`research/coverage-shadow.json` -> `shadowDesign`;
+ * hook-free shadow listener (` -> `shadowDesign`;
  * loader jobs `shadow_start` / `shadow_stop` / `shadow_events`). The store is
  * pure TypeScript with no I/O and no timers: the loader holds the client-side
  * ring; this is the MCP-server-side retention buffer that drains
@@ -89,7 +89,7 @@ export const DEFAULT_REMOTE_CLASS = "Unknown";
 // ---------------------------------------------------------------------------
 
 /**
- * Direction convention (MB-41), used identically by the shadow store, the
+ * Direction convention , used identically by the shadow store, the
  * schema learner, templates and the spy: direction is the TRANSPORT direction
  * of the call relative to the client.
  *   - "out" = client -> server: FireServer / InvokeServer
@@ -320,7 +320,7 @@ function normalizeEvent(evt: unknown): NormalizedEvent {
   const gameTime = typeof rawGameTime === "number" && Number.isFinite(rawGameTime) ? rawGameTime : undefined;
   const rawClientKey = evt["clientKey"] ?? evt["client"];
   const clientKey = typeof rawClientKey === "string" && rawClientKey.length > 0 ? rawClientKey : undefined;
-  // MB-34: event-level truncation is true when the loader flagged the event OR
+ // event-level truncation is true when the loader flagged the event OR
   // any nested serialized value carries its own truncated:true marker.
   const truncated = evt["truncated"] === true || hasNestedTruncation(args);
   const out: NormalizedEvent = { remotePath: rawPath, remoteClass, direction, args, truncated };
@@ -333,7 +333,7 @@ function normalizeEvent(evt: unknown): NormalizedEvent {
 /**
  * True when any nested plain object/array inside `args` carries its own
  * `truncated: true` marker (e.g. the loader's `{__type:"table",truncated:true}`
- * at max depth). MB-34: such an event must not report event-level
+ * at max depth). such an event must not report event-level
  * `truncated:false`. Breadth-first with a node cap so cyclic/huge args stay
  * cheap; the serializer has already bounded depth before this runs.
  */

@@ -417,8 +417,8 @@ function cleanRoom(source: string, opts?: BeautifyOptions): BeautifyResult {
 
 // ---- opt-in decompiler-artifact cleanup (sourced rules only) ----
 //
-// Sourced from research/decompile-logic.json (artifactPatterns, executorDecompile
-// cleanupRules, recommendations.cleanupRules) and research/decompile-repos.json:
+// Sourced from (artifactPatterns, executorDecompile
+// cleanupRules, recommendations.cleanupRules) and
 // - "Strip known sentinel strings ('[Source Not Accessible]', '[bytecode]',
 //   '-- decompiled by ...' headers) before any further text processing"
 //   (Community wrapper pipelines / BetterDecompiler entry).

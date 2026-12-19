@@ -1,6 +1,6 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Deterministic GameProfile -> Markdown report generator.
-// Pinned by research/present-formats.json `report{}`: 9 sections in order,
+// Fixed layout: 9 sections in order,
 // per-section budgets (sum 22100 chars / 268 lines), global 24000 / 300,
 // TOC with anchors, explicit truncation markers, no timestamps generated
 // in the body (only profile-supplied meta values are echoed).
