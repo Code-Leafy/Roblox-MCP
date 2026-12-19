@@ -24,12 +24,7 @@ it needs.
 
 ## Don't want to set it up yourself? Give this prompt to your AI
 
-Expand the prompt below, copy everything in it, and paste it to your AI
-assistant (Claude, Cursor, VS Code… — any AI that can run commands on your PC).
-It installs everything, wires up the MCP config, and walks you through
-the two things only you can do: restarting the client app and pasting
-the loader into your executor. At the end it verifies the connection
-and tells you when Roblox-MCP is live.
+Copy-paste this to your AI — it does the rest.
 
 <details>
 <summary><b>📋 Click to expand: the full copy-paste prompt for your AI</b></summary>
