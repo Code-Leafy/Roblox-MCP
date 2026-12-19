@@ -1,11 +1,24 @@
 version: 2
 updates:
+  # Minor/patch updates are grouped into single PRs; majors (TypeScript,
+  # @types/node, zod, ...) arrive individually for deliberate review.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      dependencies:
+        patterns: ["*"]
+        exclude-patterns: ["typescript", "@types/node"]
+        update-types: ["minor", "patch"]
+      dev-dependencies:
+        patterns: ["typescript", "@types/node"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
