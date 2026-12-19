@@ -568,7 +568,7 @@ function isCandidateName(n: string): boolean {
     || /^_?0x[0-9a-fA-F]+$/.test(n) || (/^[A-Za-z]\d+[A-Za-z0-9]*$/.test(n) && n.length <= 4);
 }
 function lastSegment(target: string): string {
-  const parts = target.split(/[\/\.:]/).map((s) => s.trim()).filter((s) => s.length > 0);
+  const parts = target.split(/[/.:]/).map((s) => s.trim()).filter((s) => s.length > 0);
   return parts.length > 0 ? (parts[parts.length - 1] as string) : "";
 }
 function toSnake(s: string): string {

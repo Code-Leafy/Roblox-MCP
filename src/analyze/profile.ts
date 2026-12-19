@@ -157,7 +157,7 @@ export interface GameProfile {
   [key: string]: unknown;
 }
 
-export interface IngestMeta extends ProfileMeta {}
+export type IngestMeta = ProfileMeta;
 
 export interface IngestInput {
   sourceAnalysis?: unknown;

@@ -70,7 +70,7 @@ function encodeSegment(seg: string): string {
   const m = SUFFIX_RE.exec(seg);
   const base = m ? m[1]! : seg;
   const suf = m ? m[2]! : "";
-  const enc = encodeURIComponent(base).replace(/[!\'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0"));
+  const enc = encodeURIComponent(base).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0"));
   return enc + suf;
 }
 function decodeSegment(seg: string): string {
@@ -402,7 +402,7 @@ function budgetOf(opts: InventoryRenderOptions, def: number): number {
   return Math.min(HARD_MAX_CHARS, Math.floor(v));
 }
 
-function fitLines(header: string[], body: string[], footer: string, maxChars: number, truncatedIn: boolean): string {
+function fitLines(header: string[], body: string[], footer: string, maxChars: number, _truncatedIn: boolean): string {
   const full = [...header, ...body, footer].join("\n");
   if (full.length <= maxChars) return full;
   // Drop body lines (from the end) until header + marker + footer fits.

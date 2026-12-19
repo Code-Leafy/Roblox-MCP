@@ -284,7 +284,6 @@ const OPENERS = new Set(["function", "then", "do", "repeat"]);
 
 function cleanRoom(source: string, opts?: BeautifyOptions): BeautifyResult {
   const warnings: string[] = [];
-  const errors: string[] = [];
   const unchanged = (errs: string[], warns: string[]): BeautifyResult => ({
     output: source, mode: "cleanroom", changed: false, ok: errs.length === 0, errors: errs, warnings: warns,
   });
@@ -491,7 +490,7 @@ export function cleanupDecompiled(source: string): CleanupResult {
       const headerEndLine = firstCode ? firstCode.line - 1 : Number.MAX_SAFE_INTEGER;
       const lines = cur.split("\n");
       const isHeaderComment = (raw: string): boolean =>
-        /decompiled\s+by\b/i.test(raw) || /^\s*--[=\[]*\s*(evidence|provenance)\b/i.test(raw);
+        /decompiled\s+by\b/i.test(raw) || /^\s*--[=[]*\s*(evidence|provenance)\b/i.test(raw);
       // Map line -> comment tokens wholly starting on that line in the header.
       const removeLines = new Set<number>();
       for (const t of tokens) {

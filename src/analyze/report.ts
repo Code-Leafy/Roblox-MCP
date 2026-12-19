@@ -587,7 +587,6 @@ function renderReportInner(profileIn: GameProfileLike, opts: ReportOptions, erro
   const fitSection = (idx: number, rawBody: string[]): { block: string; truncated: boolean; omitted: boolean } => {
     const def = REPORT_SECTIONS[idx] as SectionDef;
     const heading = headingOf(idx);
-    const remainingSections = REPORT_SECTIONS.length - idx - 1;
     // Reserve a heading + stub line (+separator) per remaining section.
     let reserveChars = 0;
     let reserveLines = 0;

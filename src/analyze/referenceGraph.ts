@@ -548,7 +548,7 @@ function rhsSnippet(after: string): string {
   let text = after.slice(0, Math.min(end, 400));
   for (let k = 0; k < 2; k += 1) {
     const trimmed = text.replace(/\s+$/, "");
-    if (!/[=,(\[{.:+]$/.test(trimmed)) break;
+    if (!/[=,([{.:+]$/.test(trimmed)) break;
     const nextNl = after.indexOf("\n", end + 1);
     const stop = nextNl < 0 ? after.length : nextNl;
     text += after.slice(end, Math.min(stop, end + 400));
