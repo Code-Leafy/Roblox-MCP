@@ -29,6 +29,7 @@ import { JobRegistry } from "./multi/jobRegistry.js";
 import { ScriptCorpus } from "./multi/corpus.js";
 import { VirtualFS } from "./host/vfs.js";
 import { DurabilityStore } from "./multi/durability.js";
+import { WATERMARK } from "./watermark.js";
 
 async function main(): Promise<void> {
   const bridge = createBridge();
@@ -97,7 +98,7 @@ async function main(): Promise<void> {
   // holder nonce + token hash so a duplicate spawn can prove identity
   // (pid + nonce/token-file match) before any takeover kill.
   writeServerLock(bridge.port, anchoredStateDir(), { nonce: bridge.lockNonce, token: bridge.getBridgeToken() });
-  console.error(`[roblox-mcp] bridge listening on http://127.0.0.1:${bridge.port} | Roblox-MCP by Code-Leafy (MIT) - github.com/Code-Leafy/Roblox-MCP`);
+  console.error(`[roblox-mcp] bridge listening on http://127.0.0.1:${bridge.port} | ${WATERMARK}`);
 
   const server = new McpServer({ name: "roblox-mcp", version: "1.0.0" });
   const web = createRobloxWebClient();

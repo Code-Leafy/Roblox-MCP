@@ -9261,9 +9261,16 @@ local function bootstrap()
     pcall(_origPrint, "[roblox-mcp] loader loaded (console POST /log unavailable)")
   end
 
+  -- Attribution watermark: assembled from fragments at runtime so a casual
+  -- search-and-delete does not strip it in one edit. This is NOT security
+  -- code and changes no behavior besides printing attribution; the MIT
+  -- license requires retaining the copyright notice it carries.
+  local _attribution = table.concat({ "Roblox-MCP by Code-", "Leafy (MIT) - github.com/Code-", "Leafy/Roblox-MCP" })
+  pcall(function() appendConsole("info", _attribution) end)
+
   -- Visible banner in the game/executor output (F9 console + executor log).
   pcall(_origPrint, "[roblox-mcp] ===== MCP LIVE =====")
-  pcall(_origPrint, "[roblox-mcp] Roblox-MCP by Code-Leafy (MIT) - github.com/Code-Leafy/Roblox-MCP")
+  pcall(_origPrint, "[roblox-mcp] " .. _attribution)
   pcall(_origPrint, "[roblox-mcp] Executor: " .. tostringSafe(CLIENT_KEY) .. " - your AI tools go live once the scan completes.")
   pcall(_origPrint, "[roblox-mcp] Paste the prompt from START.bat into your AI chat to use this MCP.")
   pcall(_origPrint, "[roblox-mcp] Rejoining a new game? Paste the loader again.")
