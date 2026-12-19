@@ -1,0 +1,72 @@
+{
+  "description": "Canned HTTP replay fixtures for the fake Roblox client: long-poll job bodies and /result payloads per job kind, matching the bridge wire contract (protocol 14).",
+  "protocol": "14",
+  "client_key": "MockClient#replay",
+  "kinds": {
+    "execute": {
+      "job": {
+        "kind": "execute",
+        "payload": {
+          "code": "return 'echo:mock-client'"
+        }
+      },
+      "result": {
+        "ok": true,
+        "value": "echo:mock-client",
+        "logs": []
+      }
+    },
+    "instance_tree": {
+      "job": {
+        "kind": "instance_tree",
+        "payload": {
+          "root": "game",
+          "depth": 1
+        }
+      },
+      "result": {
+        "ok": true,
+        "value": {
+          "name": "game",
+          "className": "DataModel",
+          "root": "game",
+          "effectiveRoot": "game",
+          "children": [
+            {
+              "name": "Workspace",
+              "className": "Workspace",
+              "children": []
+            }
+          ]
+        },
+        "logs": []
+      }
+    },
+    "remote_fire": {
+      "job": {
+        "kind": "remote_fire",
+        "payload": {
+          "path": "ReplicatedStorage.Remotes.Ping",
+          "args": [
+            "hello"
+          ]
+        }
+      },
+      "result": {
+        "ok": true,
+        "value": {
+          "fired": true,
+          "invoke": false,
+          "method": "FireServer",
+          "path": "ReplicatedStorage.Remotes.Ping",
+          "remotePath": "ReplicatedStorage.Remotes.Ping",
+          "name": "Ping",
+          "class": "RemoteEvent",
+          "argsCount": 1,
+          "sizeEstimate": 7
+        },
+        "logs": []
+      }
+    }
+  }
+}
