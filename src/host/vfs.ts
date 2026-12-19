@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Sandboxed virtual filesystem backing the tier-B executor filesystem
  * polyfills (readfile/writefile/appendfile/listfiles/isfile/isfolder/

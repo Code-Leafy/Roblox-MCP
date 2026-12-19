@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Diff two script-profile snapshots passed in as DATA.
 //
 // Pure: no I/O, no timers, no bridge/client access. Snapshots are script

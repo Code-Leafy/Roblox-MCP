@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Luau beautifier wrapper. By default: pure layout only — never renames,
 // reorders, deletes or rewrites tokens; strings and comments are byte-preserved.
 // StyLua (MPL-2.0, invoke-only subprocess) is used ONLY when allowed AND the

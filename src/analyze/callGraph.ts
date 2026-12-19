@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Function definition / call-site graph over harvested Luau sources.
 //
 // Pure: no I/O, no timers, no Roblox API access. Input is plain

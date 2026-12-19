@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Reference graph over harvested Luau script sources: remote call sites,
 // require edges, and an optional join against learned remote schemas.
 //

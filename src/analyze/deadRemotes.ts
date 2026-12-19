@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Dead-remote finder: profile remotes that no harvested script references and
 // that shadow traffic never showed.
 //

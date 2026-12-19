@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Pure camera projection math: world point -> screen pixel, and the inverse
  * screen pixel -> world ray. No host/game access, no mutation of inputs.

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Read-only discovery + retrieval of executor saveinstance exports.
 //
 // Discovery (`locateSaveinstanceExport`) is strictly READ-ONLY: it stats and

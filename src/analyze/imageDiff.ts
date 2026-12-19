@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Minimal PNG decode + pixel diff for screenshot comparison.
  *

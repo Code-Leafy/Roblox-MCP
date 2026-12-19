@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Per-client token-bucket rate limiting for high-impact input/remote tools.
  *

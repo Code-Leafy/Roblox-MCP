@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Dependency-free, opt-in perf metrics. Erasable TS only (no enums /
 // namespaces / parameter properties) so Node --experimental-strip-types
 // and tsc both accept it. Nothing here is wired into the bridge; callers

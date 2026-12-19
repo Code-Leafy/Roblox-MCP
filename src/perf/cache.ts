@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Server-side result cache (TTL + hash keys) for expensive client round-trips
  * such as script decompiles and full snapshots. Pure in-memory, no I/O.

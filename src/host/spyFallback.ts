@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Pure analyzer for the loader's `remote_spy_poll` fallback job.
  *

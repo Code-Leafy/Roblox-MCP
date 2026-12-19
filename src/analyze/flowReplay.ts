@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Flow replay: turn a recorded remote-call flow into a runnable Luau script.
 //
 // Input contract matches the loader flow recorder (roblox/loader.lua, FLOW_BM):

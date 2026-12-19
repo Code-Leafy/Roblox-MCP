@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Compact token-economy shaping transforms. Pure TS, never throws.
 //
 // Key legend (compact-v1):

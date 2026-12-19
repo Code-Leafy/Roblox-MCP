@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Coverage audit matrix: services/areas (12) x content types (10) = 120 cells.
  *

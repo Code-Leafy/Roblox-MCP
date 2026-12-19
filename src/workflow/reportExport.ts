@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Markdown report export + Mermaid graph rendering from IN-MEMORY payloads.
 //
 // Pure: no I/O, no live bridge/client calls. Everything is passed in as data.

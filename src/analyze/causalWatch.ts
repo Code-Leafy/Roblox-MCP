@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Causal watch: after a remote call fires, which recorded events follow it
 // within a short window, and how far after?
 //

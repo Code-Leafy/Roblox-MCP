@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Tool requirements registry for every MCP tool (pure data + logic, no I/O).
  *

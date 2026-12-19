@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Polyfill availability catalog (pure lookup, no I/O).
  *

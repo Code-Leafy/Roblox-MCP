@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { anchoredStateDir, createBridge, isAddressInUse, probeExistingInstance, removeServerLock, shouldExitAsDuplicate, takeoverFromLockHolder, writeServerLock, type CapabilityReport } from "./bridge.js";
@@ -96,7 +97,7 @@ async function main(): Promise<void> {
   // holder nonce + token hash so a duplicate spawn can prove identity
   // (pid + nonce/token-file match) before any takeover kill.
   writeServerLock(bridge.port, anchoredStateDir(), { nonce: bridge.lockNonce, token: bridge.getBridgeToken() });
-  console.error(`[roblox-mcp] bridge listening on http://127.0.0.1:${bridge.port}`);
+  console.error(`[roblox-mcp] bridge listening on http://127.0.0.1:${bridge.port} | Roblox-MCP by Code-Leafy (MIT) - github.com/Code-Leafy/Roblox-MCP`);
 
   const server = new McpServer({ name: "roblox-mcp", version: "1.0.0" });
   const web = createRobloxWebClient();

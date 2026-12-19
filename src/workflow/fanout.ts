@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Fan-out PLANNER only — never dispatches, never touches a client.
 //
 // Pure function over DATA:

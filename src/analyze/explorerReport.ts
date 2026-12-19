@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Completeness accounting + readable explorer report.
 // Pure TS, no I/O, never throws on malformed input.
 // Reconciles (same-snapshot discipline, research/explorer-props.md

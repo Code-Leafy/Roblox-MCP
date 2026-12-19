@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Per-place game profile store: merged/deduped inventories accumulated from
 // the source analyzer, bytecode parser, and runtime discovery payloads.
 // One versioned JSON file per placeId, atomic tmp+rename writes, in-process

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Cookbook: short, tool-accurate recipes for driving the Roblox MCP.
  *

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Capability probe suite (research/auto-tools.json probes[], 20 original
  * probes + 7 fix18-scan probes + probe.decompile_quality = 28: 14

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Flow summary: a pure, defensive digest of a recorded remote-call flow.
 // Input contract is shared with the loader recorder:
 //   { t?: number, remote?: string, method?: string, args?: unknown[] }

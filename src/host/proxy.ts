@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Standalone HTTP proxy handler core for tier-B `request` / `http_request`
  * (and its `syn.request` alias) polyfills.

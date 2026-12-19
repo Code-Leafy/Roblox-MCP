@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Single-instance SHIM mode.
 //
 // Historically a duplicate `dist/server.js` spawn (one per MCP host session)

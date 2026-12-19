@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Opaque pagination cursors + page slicing with honest totalCount/truncated.
 //
 // Pure: no I/O. Cursor format is base64url(JSON) of { "v": 1, "offset": n }.

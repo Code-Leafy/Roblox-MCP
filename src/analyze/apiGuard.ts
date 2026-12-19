@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Catalog-aware API typo guard over Luau source.
 //
 // Pure and standalone (wiring into any preflight helper is a later step):

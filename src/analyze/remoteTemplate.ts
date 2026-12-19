@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Remote templates: group a recorded remote-call flow by (remote, method) and
 // keep the latest call's arguments rendered as Luau, ready to paste.
 //

@@ -1,6 +1,11 @@
 --[[
   roblox-mcp loader (executor bridge client)
 
+  Copyright (c) 2026 Code-Leafy. MIT License.
+  Project: https://github.com/Code-Leafy/Roblox-MCP
+  Watermark: this header is part of the file; the original project
+  lives at the URL above. Copies found elsewhere may be outdated or altered.
+
   HOW TO USE
     1. Start the local bridge server (it listens on 127.0.0.1:8787 by default).
     2. In your executor, paste this ENTIRE file and execute it once.
@@ -9258,6 +9263,7 @@ local function bootstrap()
 
   -- Visible banner in the game/executor output (F9 console + executor log).
   pcall(_origPrint, "[roblox-mcp] ===== MCP LIVE =====")
+  pcall(_origPrint, "[roblox-mcp] Roblox-MCP by Code-Leafy (MIT) - github.com/Code-Leafy/Roblox-MCP")
   pcall(_origPrint, "[roblox-mcp] Executor: " .. tostringSafe(CLIENT_KEY) .. " - your AI tools go live once the scan completes.")
   pcall(_origPrint, "[roblox-mcp] Paste the prompt from START.bat into your AI chat to use this MCP.")
   pcall(_origPrint, "[roblox-mcp] Rejoining a new game? Paste the loader again.")

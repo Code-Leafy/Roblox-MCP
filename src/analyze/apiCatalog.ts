@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Curated Roblox client API catalog: the classes, methods, events, and
 // properties LLMs most often need when writing Luau for Roblox experiences.
 //

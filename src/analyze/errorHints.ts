@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Error hints: map common Luau / Roblox runtime error messages to a short,
 // actionable hint for an LLM repairing code. Pure and defensive.
 

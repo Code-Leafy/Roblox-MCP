@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Orientation brief builder: a pure, defensive digest of whatever profile /
 // ref-graph / coverage / history facts the caller has on hand. Garbage in
 // produces a safe empty brief; buildBrief never throws.

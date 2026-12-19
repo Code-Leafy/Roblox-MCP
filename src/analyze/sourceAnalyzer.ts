@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Static source analyzer for decompiled Luau. Pure TS, no execution:
 // no eval/Function/vm, and Decode candidates are literal transforms only
 // (decimal escapes, string.char byte lists, base64/hex blobs) plus a

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Persistent watcher engine over the bridge `submitJob` API.
  *

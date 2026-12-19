@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Bulk script harvest pipeline over INJECTED bridge functions.
 //
 // No direct imports of bridge / analyzer / profile implementations: every

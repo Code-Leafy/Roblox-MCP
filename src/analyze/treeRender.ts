@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Readable DataModel tree renderer: text/markdown, counts, attrs/tags,
 // budgeted pagination with a resumable base64url cursor ({v,r,p,i,d,s}).
 // Pure TS, never throws. Grammar/sorting/budgets follow

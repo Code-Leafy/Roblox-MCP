@@ -1,6 +1,9 @@
 --[[
   roblox-mcp pure-Luau polyfill pack (standalone)
 
+  Copyright (c) 2026 Code-Leafy. MIT License.
+  Project: https://github.com/Code-Leafy/Roblox-MCP
+
   PURPOSE
     Standalone, scan-gated polyfills for the tier A (pure-Luau) and tier C
     (standard Roblox API) items from research/unc-proof.json. A later loader

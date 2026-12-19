@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Host window capture: PrintWindow(PW_RENDERFULLCONTENT = 2) -> PNG base64.
  *

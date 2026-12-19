@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Unauthenticated Roblox web client (public data + deeplink builder).
  *

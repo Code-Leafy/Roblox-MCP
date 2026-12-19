@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Persistent, searchable corpus of harvested script sources.
 //
 // Layout inside a VirtualFS sandbox root (the "corpus root"):

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // GENERATED FILE — DO NOT EDIT BY HAND.
 // Generated from research/explorer-props.json (45 classes, 488 own properties).
 // The catalog is fallback/validation data: live probing via ReflectionService

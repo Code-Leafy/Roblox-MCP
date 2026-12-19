@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Pure-TypeScript, tolerant Luau bytecode structural parser (v1 scope).
 //
 // Static analysis only: nothing here executes bytecode, evaluates strings, or

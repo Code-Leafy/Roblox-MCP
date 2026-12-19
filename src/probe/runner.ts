@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Per-client capability probe runner (research/auto-tools.json
  * probeRunnerDesign). Sends each probe as an "execute" job through the

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Server-side script library: host-stored Lua/Luau snippets the MCP server can
  * save, list, read, remove, and execute on one Roblox client or broadcast to

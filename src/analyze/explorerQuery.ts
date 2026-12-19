@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Explorer query engine over instance-tree + property payloads.
 // Pure TS, no I/O. Input tolerates loader `instance_tree` nodes
 // ({name, class, path, children?, childCount?}) plus enriched variants

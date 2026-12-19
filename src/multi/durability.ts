@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Debounced, atomic state snapshots + restore for the multi modules.
  *

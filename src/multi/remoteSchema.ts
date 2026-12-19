@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Remote argument-schema learning over the server-side shadow event store
  * (`src/multi/remoteShadow.ts`).
