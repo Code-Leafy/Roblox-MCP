@@ -53,6 +53,8 @@ jobs:
 
           Let your AI drive Roblox: decompile, search, spy on and fire remotes, execute Luau safely — 139 capability-gated MCP tools over a loopback bridge. Zero guessed calls.
 
+          Repository stats at release time: __DOWNLOADS__ release downloads (all versions) · __STARS__ stars · __FORKS__ forks. Live counters are on the repo page and README badges.
+
           ## New here? How to use Roblox-MCP in 5 minutes
 
           1. **Install Node.js** (LTS) from https://nodejs.org — then check `node -v` in a terminal.
@@ -100,5 +102,12 @@ jobs:
           Re-download the zip (or `git pull`), run `npm install`, restart your MCP client, and re-paste `roblox/loader.lua` once per session. Details in [CHANGELOG.md](https://github.com/Code-Leafy/Roblox-MCP/blob/__TAG__/CHANGELOG.md).
           '@
           $notes = $notes -replace '__TAG__', $tag
+          $repo = gh api "repos/${{ github.repository }}" | ConvertFrom-Json
+          $rels = gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json
+          $dl = ($rels | ForEach-Object { $_.assets.download_count } | Measure-Object -Sum).Sum
+          if ($null -eq $dl) { $dl = 0 }
+          $notes = $notes -replace '__DOWNLOADS__', [string]$dl
+          $notes = $notes -replace '__STARS__', [string]$repo.stargazers_count
+          $notes = $notes -replace '__FORKS__', [string]$repo.forks_count
           $notes | Out-File -FilePath release-notes.md -Encoding utf8
           gh release create $tag --title "Roblox-MCP $tag" --notes-file release-notes.md "${{ steps.package.outputs.zip }}"

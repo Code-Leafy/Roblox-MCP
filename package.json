@@ -41,6 +41,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
     "start": "node dist/server.js",
     "dev": "tsc --watch",
     "test": "npm run build && node --experimental-strip-types --test \"test/**/*.test.ts\""
@@ -50,7 +51,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
-    "typescript": "^5.5.0"
+    "eslint": "^10.17.0",
+    "typescript": "^5.5.0",
+    "typescript-eslint": "^8.76.0"
   }
 }
