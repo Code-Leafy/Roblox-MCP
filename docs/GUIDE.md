@@ -7,8 +7,9 @@ loader inside your Roblox executor talks to the server over loopback only.
 ## 1. Prerequisites
 
 - **Node.js 20 or newer** (22 LTS recommended — `.nvmrc` pins it).
-- **An MCP client** — OpenCode, Claude Desktop/Code, Cursor, or any client
-  that supports local stdio MCP servers.
+- **An MCP client** — Claude Desktop/Code, Cursor, VS Code, or any client
+  that supports local stdio MCP servers. Brand new to all of this? Start
+  with the [beginner Tutorial](TUTORIAL.md) instead — it assumes nothing.
 - **A Roblox executor** that exposes an HTTP function from Luau
   (`request`, `http_request`, or `syn.request`). Without one the loader
   cannot reach the bridge.
@@ -43,28 +44,25 @@ Leave both unset only on a single-user machine you fully trust.
 
 ## 4. Connect the MCP client
 
-Copy `opencode.json.example` — or merge its `mcp` entry into your client
+Copy `mcp.example.json` — or merge its `mcpServers` entry into your client
 config — and replace the placeholder path with this repo's absolute path:
 
 ```json
 {
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
+  "mcpServers": {
     "roblox": {
-      "type": "local",
-      "command": ["node", "C:\\path\\to\\Roblox-MCP\\dist\\server.js"],
-      "enabled": true,
-      "environment": { "ROBLOX_MCP_PORT": "8787" }
+      "command": "node",
+      "args": ["C:\\path\\to\\Roblox-MCP\\dist\\server.js"],
+      "env": { "ROBLOX_MCP_PORT": "8787" }
     }
   }
 }
 ```
 
-Claude Desktop / generic clients use the equivalent form
-(`command: "node"`, `args: ["<path>\\dist\\server.js"]`,
-`env: { "ROBLOX_MCP_PORT": "8787" }`). Restart the client so it spawns the
-server. Starting the server also starts the bridge on
-`http://127.0.0.1:8787`.
+Some clients nest the same fields under an `mcp` key instead of
+`mcpServers`; `command` / `args` / `env` are identical either way. Restart
+the client so it spawns the server. Starting the server also starts the
+bridge on `http://127.0.0.1:8787`.
 
 ## 5. Load the loader into your executor
 

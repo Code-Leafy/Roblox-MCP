@@ -34,7 +34,7 @@ If it wasn't in the scan, it isn't called. That is the whole design.
 ## Architecture
 
 ```
-LLM / MCP client (e.g. OpenCode)
+LLM / MCP client
         │  stdio (JSON-RPC, MCP)
         ▼
 dist/server.js ── src/server.ts ── McpServer (139 tools + 7 resources + 3 prompts, src/tools.ts)
@@ -66,19 +66,17 @@ npm install
 npm run build
 ```
 
-Wire it into your MCP client. For OpenCode, copy `opencode.json.example` to
-`opencode.json` (or merge its `mcp` entry into your existing config) and fix
-the placeholder path to this project's absolute path:
+Wire it into your MCP client. Copy `mcp.example.json` — or merge its
+`mcpServers` entry into your existing config — and fix the placeholder path
+to this project's absolute path:
 
 ```json
 {
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
+  "mcpServers": {
     "roblox": {
-      "type": "local",
-      "command": ["node", "C:\\path\\to\\Roblox-MCP\\dist\\server.js"],
-      "enabled": true,
-      "environment": { "ROBLOX_MCP_PORT": "8787" }
+      "command": "node",
+      "args": ["C:\\path\\to\\Roblox-MCP\\dist\\server.js"],
+      "env": { "ROBLOX_MCP_PORT": "8787" }
     }
   }
 }
@@ -572,12 +570,11 @@ as designed). Treat the bridge like a local code-execution service:
   Use an executor that exposes one of those, and check the client is connected
   via `executor_status` / `GET /health`. Also confirm `BRIDGE_URL` in the
   loader matches the server's port.
-- **`loader.lua` is not parse/Roblox-tested on this machine** — there is no
-  Lua binary (and no Roblox client) on the development machine, so
-  `roblox/loader.lua` has **not** been syntax-checked or executed against a
-  real client as of this build. If it errors on load, that's expected-risk:
-  please report the exact executor error. The Node side (bridge, tools,
-  resolver) *is* covered by the smoke tests below.
+- **`loader.lua` behavior depends on your executor** — the loader's job
+  handlers are covered by the static test suite (`test/loader-*-static.test.ts`),
+  but live behavior varies per executor. If it errors on load, please report
+  the exact executor error. The Node side (bridge, tools, resolver) *is*
+  covered by the smoke tests below.
 
 ### Known live bugs (found against a real executor, now fixed)
 
@@ -683,12 +680,12 @@ npm run build        # tsc → dist/
 npm test             # build + full node:test suite (test/)
 ```
 
-`npm test` runs `npm run build && node --experimental-strip-types --test test/`
+`npm test` runs `npm run build && node --experimental-strip-types --test "test/**/*.test.ts"`
 (Node 22+ type-stripping executes the erasable-syntax-only test files directly
-against the built `dist/`). CI (`.github/workflows/test.yml`) runs the same on
-`windows-latest` — matching the win32-only host support — with no live Roblox
-client needed (host exec is mocked; the symlink test self-skips where symlinks
-are restricted).
+against the built `dist/`). CI (`.github/workflows/ci.yml`, Node 22/24 matrix)
+runs the same on `windows-latest` — matching the win32-only host support —
+with no live Roblox client needed (host exec is mocked; the symlink test
+self-skips where symlinks are restricted).
 
 `test/smoke.test.ts` covers: fake-Luau bridge round-trip (`submitJob` →
 poll → `/result` resolves the value), the `{ok:false,error}` path,

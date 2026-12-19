@@ -11,9 +11,9 @@ body:
     attributes:
       label: MCP client
       options:
-        - OpenCode
         - Claude Desktop / Claude Code
         - Cursor
+        - VS Code
         - Other (name it below)
     validations:
       required: true

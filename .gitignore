@@ -9,9 +9,10 @@ dist/
 .roblox-mcp/
 game-notes.json
 
-# Local MCP client config (contains this machine's absolute paths).
-# Use opencode.json.example as the template instead.
-opencode.json
+# Local MCP client configs (contain this machine's absolute paths).
+# Use mcp.example.json as the template instead.
+*.local.json
+.mcp.json
 
 # Internal research notes and live-test reports (not part of the release).
 /research/
@@ -28,7 +29,6 @@ opencode.json
 
 # Swarm coordination metadata (hive cells, learnings).
 .hive/
-.opencode/
 
 # Logs and editor/OS noise
 *.log

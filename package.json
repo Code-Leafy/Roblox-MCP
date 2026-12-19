@@ -33,7 +33,7 @@
   "files": [
     "dist",
     "roblox",
-    "opencode.json.example",
+    "mcp.example.json",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"

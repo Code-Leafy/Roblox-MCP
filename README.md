@@ -4,7 +4,7 @@
 
 ### Reverse-engineer any Roblox game with your AI — in minutes, not guesswork.
 
-Paste one loader into your executor. From then on your MCP client (OpenCode, Claude, Cursor…)
+Paste one loader into your executor. From then on your MCP client (Claude, Cursor, VS Code…)
 can **scan the game, decompile and search its scripts, spy on and learn its remotes, execute
 Luau, and automate input** — through 139 purpose-built tools that refuse to guess: every
 capability-gated tool blocks until a runtime scan proves your executor really exposes the API
@@ -18,7 +18,7 @@ it needs.
 
 **139 tools · 7 resources · 3 prompts · loopback-only · no guessed calls · 1280 tests**
 
-[**Quickstart**](#quickstart) · [**What you can do**](#what-you-can-do) · [**All 139 tools**](#all-139-tools) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
+[**Quickstart**](#quickstart) · [**What you can do**](#what-you-can-do) · [**All 139 tools**](#all-139-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
 
 </div>
 
@@ -72,7 +72,7 @@ no fabricated source**.
 ## How it works
 
 ```
-MCP client (OpenCode / Claude / …)
+MCP client (Claude / Cursor / …)
         │  stdio (JSON-RPC, MCP)
         ▼
 src/server.ts ── McpServer (139 tools · 7 resources · 3 prompts)
@@ -101,9 +101,8 @@ npm install
 npm run build
 ```
 
-1. **Connect your client** — copy [`opencode.json.example`](opencode.json.example) (or the
-   equivalent `command/args/env` form for Claude/Cursor), point it at this repo's
-   `dist/server.js`, restart the client.
+1. **Connect your client** — copy [`mcp.example.json`](mcp.example.json), fix the path to
+   this repo's `dist/server.js`, restart the client.
 2. **Load the loader** — open `http://127.0.0.1:8787/loader.lua`, paste it into your
    executor, Execute. Once per game session; re-pasting later takes over cleanly.
 3. **Scan first, always** — `executor_status` → `executor_capabilities` → (optional)

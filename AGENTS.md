@@ -32,7 +32,7 @@ node scripts/bench-bridge.mjs   # bridge throughput bench (optional)
    they stay unlisted and return `unsupported_platform` — no fallback host
    implementation.
 5. **Never commit secrets or machine state.** `.roblox-mcp/` (token, corpus,
-   profiles, durability snapshot), `opencode.json` (absolute paths), and
+   profiles, durability snapshot), your local MCP client config (absolute paths), and
    `dist/` are git-ignored. No absolute user paths in source, tests, or docs.
 6. **Probes are side-effect-bounded** (see `src/probe/probes.ts`): presence
    tier is `typeof` reads only — never install a hook, fire a remote, send
