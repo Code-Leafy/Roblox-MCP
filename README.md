@@ -10,8 +10,8 @@ Luau, and automate input** — through 139 purpose-built tools that refuse to gu
 capability-gated tool blocks until a runtime scan proves your executor really exposes the API
 it needs.
 
-[![CI](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml/badge.svg)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml/badge.svg)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml)
+[![CI](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml)
 [![Release](https://img.shields.io/github/v/release/Code-Leafy/Roblox-MCP?label=release)](https://github.com/Code-Leafy/Roblox-MCP/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-green?logo=node.js)](https://nodejs.org)
