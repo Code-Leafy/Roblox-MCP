@@ -1,0 +1,38 @@
+{
+  "executor": "MockExecutor",
+  "scannedAt": "2026-01-01T00:00:00.000Z",
+  "present": {
+    "getgenv": "function",
+    "identifyexecutor": "function",
+    "loadstring": "function",
+    "game": "userdata",
+    "GetService": "function",
+    "workspace": "Instance",
+    "HttpService": "table",
+    "request": "function",
+    "firetouchinterest": "function",
+    "hookmetamethod": "function",
+    "getscriptbytecode": "function",
+    "decompile": "function",
+    "Drawing": "table",
+    "WebSocket": "table"
+  },
+  "missing": [
+    "getgc",
+    "getconnections",
+    "screenshot",
+    "sendevent"
+  ],
+  "raw": {
+    "namespaces": [
+      "Drawing",
+      "WebSocket"
+    ],
+    "scanCount": 14,
+    "legacyCount": 0,
+    "totalProbed": 18,
+    "executorVersion": "mock-1.0.0",
+    "protocolVersion": "14",
+    "protocolStale": false
+  }
+}
