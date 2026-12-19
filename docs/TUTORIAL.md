@@ -191,7 +191,7 @@ the program at this path."* Roblox-MCP ships an example you can copy:
    ```
 
 2. Replace `C:\\path\\to\\Roblox-MCP` with the **real path of your unzipped
-   folder** (for example `C:\\Users\\YourName\\Desktop\\roblox-mcp-v1.0.0`).
+   folder** (for example `C:\\Users\\YourName\\Desktop\\roblox-mcp-vX.Y.Z`).
    Keep the double backslashes — the example already has them right.
 3. Paste this block into your AI program's MCP settings:
    - **Claude Desktop:** Settings → Developer → *Edit Config*, paste it in,

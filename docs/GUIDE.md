@@ -120,7 +120,7 @@ first harvest for you.
   durability state on shutdown.
 - Update: `git pull`, `npm install`, `npm run build`, restart the MCP
   client, then re-paste the loader (one-shot self-update may prompt, but
-  re-pasting is always safe). Releases are tagged (`v1.0.0`, `v1.0.1`, …) —
+  re-pasting is always safe). Releases are tagged (`vX.Y.Z`) —
   see [Releases](https://github.com/Code-Leafy/Roblox-MCP/releases); the
   bundled zip contains `dist/`, `roblox/`, and the example config.
 
