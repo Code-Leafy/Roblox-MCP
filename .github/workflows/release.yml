@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: build, test, and publish release
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify tag matches package version
+        shell: pwsh
+        run: |
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          if ($pkg -ne $tag) { throw "package.json version $pkg does not match tag $tag" }
+          Write-Host "version ok: $pkg"
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Package release zip
+        shell: pwsh
+        run: |
+          $name = "roblox-mcp-${{ github.ref_name }}"
+          $stage = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item -Recurse dist, roblox $stage
+          Copy-Item README.md, LICENSE, CHANGELOG.md, opencode.json.example, package.json $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "$name.zip"
+          Write-Host "packaged $name.zip"
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "${{ github.ref_name }}" --title "Roblox-MCP ${{ github.ref_name }}" --generate-notes "$(([IO.Path]::GetFileNameWithoutExtension((Get-ChildItem *.zip).FullName))).zip"

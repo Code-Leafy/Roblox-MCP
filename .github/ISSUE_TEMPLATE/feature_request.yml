@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest a tool or improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do that Roblox-MCP cannot do today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The tool/behavior you want, suggested args, and which executor APIs it would need (remember — APIs are only used when a runtime scan proves they exist).

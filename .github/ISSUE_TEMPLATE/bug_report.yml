@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a problem with Roblox-MCP
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please redact bridge tokens and personal paths before pasting logs.
+  - type: dropdown
+    id: client
+    attributes:
+      label: MCP client
+      options:
+        - OpenCode
+        - Claude Desktop / Claude Code
+        - Cursor
+        - Other (name it below)
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Roblox-MCP release/commit, Node version, OS, executor name (from executor_capabilities)
+      placeholder: "Roblox-MCP v1.0.0, Node 22.x, Windows 11, executor: …"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Exact tool/error, expected vs actual, and the smallest reproduction.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant executor_status / executor_tools_status output or bridge debug logs (ROBLOX_MCP_DEBUG=1). Redact tokens and personal paths.
+      render: text
