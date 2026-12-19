@@ -15,11 +15,11 @@
   <rect width="1600" height="533" fill="url(#vig)"/>
 
   <!-- corner registration ticks -->
-  <g stroke="#3a4048" stroke-width="2" fill="none">
-    <path d="M28 52V28H52"/>
-    <path d="M1548 52V28H1572"/>
-    <path d="M28 481V505H52"/>
-    <path d="M1548 481V505H1572"/>
+  <g stroke="#3a4048" stroke-width="2.5" fill="none">
+    <path d="M28 58V28H58"/>
+    <path d="M1572 58V28H1542"/>
+    <path d="M28 475V505H58"/>
+    <path d="M1572 475V505H1542"/>
   </g>
 
   <!-- connector lines: terminal -> world -->
