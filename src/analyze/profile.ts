@@ -260,9 +260,9 @@ const profileSchema = z.object({
 });
 
 const ingestSchema = z.object({
-  sourceAnalysis: z.record(z.unknown()).optional(),
-  bytecode: z.record(z.unknown()).optional(),
-  discovery: z.record(z.unknown()).optional(),
+  sourceAnalysis: z.record(z.string(), z.unknown()).optional(),
+  bytecode: z.record(z.string(), z.unknown()).optional(),
+  discovery: z.record(z.string(), z.unknown()).optional(),
   meta: metaSchema.optional(),
 });
 
