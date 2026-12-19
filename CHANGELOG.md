@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [1.0.1] - 2026-12-19
+
 ### Added
 
 - Beginner tutorial (`docs/TUTORIAL.md`) for zero-experience users —
@@ -17,6 +19,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Example MCP client config renamed to the generic `mcp.example.json`
   (`mcpServers` form for Claude/Cursor/VS Code-style clients); client
   setup docs updated accordingly.
+- `START.bat` launcher output reorganized into two labeled, color-coded
+  steps — paste the clipboard loader one-liner into your executor and
+  Execute, then copy the prompt block into your AI chat (not the
+  executor) — plus a closing note that the window can be closed while
+  the server keeps running in the background.
 
 ## [1.0.0] - 2026-12-19
 
@@ -58,4 +65,5 @@ First stable release of Roblox-MCP.
   Node + a supporting executor do.
 - `npm test` builds first, then runs the suite with Node type-stripping.
 
+[1.0.1]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.0

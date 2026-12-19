@@ -112,7 +112,7 @@ async function main(): Promise<void> {
   writeServerLock(bridge.port, anchoredStateDir(), { nonce: bridge.lockNonce, token: bridge.getBridgeToken() });
   console.error(`[roblox-mcp] bridge listening on http://127.0.0.1:${bridge.port} | ${WATERMARK}`);
 
-  const server = new McpServer({ name: "roblox-mcp", version: "1.0.0" });
+  const server = new McpServer({ name: "roblox-mcp", version: "1.0.1" });
   const web = createRobloxWebClient();
   const cache = new ResultCache();
   const STATE_DIR = anchoredStateDir();
