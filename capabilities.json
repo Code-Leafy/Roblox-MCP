@@ -1,0 +1,1154 @@
+{
+  "_generated": "node -e (inline script piped via PowerShell here-string): reads research/executor-api.json, maps canonical_name->canonical, detection_probe->probe, source_urls->sources, writes capabilities.json",
+  "generated_from": "research/executor-api.json",
+  "entries": [
+    {
+      "canonical": "getgenv",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getgenv(): table",
+      "probe": "local ok,e=pcall(function() return type(getgenv)=='function' and getgenv() end); return ok and type(e)=='table'",
+      "fallback": "_G or shared (different lifetime/semantics; document degradation)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Environment/getgenv/",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "getrenv",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getrenv(): table",
+      "probe": "local ok,e=pcall(function() return type(getrenv)=='function' and getrenv() end); return ok and type(e)=='table' and e.game~=nil",
+      "fallback": "none reliable; getfenv-based tricks are executor-specific",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://fluxusrbx.gitbook.io/fluxus/environment-functions",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "gethui",
+      "aliases": [
+        "get_hidden_gui"
+      ],
+      "namespaces": [],
+      "signature": "gethui(): Instance",
+      "probe": "local ok,h=pcall(function() return type(gethui)=='function' and gethui() end); return ok and typeof(h)=='Instance'",
+      "fallback": "cloneref(game:GetService('CoreGui')) as last resort (more fingerprintable)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation",
+        "https://docs.sunc.io/"
+      ]
+    },
+    {
+      "canonical": "identifyexecutor",
+      "aliases": [
+        "getexecutorname"
+      ],
+      "namespaces": [],
+      "signature": "identifyexecutor(): (string, string)",
+      "probe": "local ok,n,v=pcall(function() return identifyexecutor() end); return ok and type(n)=='string', n, v",
+      "fallback": "getexecutorname(); then globals KRNL_LOADED/syn/Fluxus/delta booleans; then 'unknown'",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+        "https://getwave.gg/documentation",
+        "https://docs.deltaexploits.gg/installation/android"
+      ]
+    },
+    {
+      "canonical": "getexecutorname",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getexecutorname(): string",
+      "probe": "local ok,n=pcall(function() return type(getexecutorname)=='function' and getexecutorname() end); return ok and type(n)=='string'",
+      "fallback": "identifyexecutor() first value",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "cloneref",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "cloneref<T>(object: T & Instance): T",
+      "probe": "local ok,c=pcall(function() local i=Instance.new('Folder'); return cloneref(i)~=i and cloneref(i).Name==i.Name end); return ok and c==true",
+      "fallback": "none safe; passing original exposes == checks",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Instances/cloneref/"
+      ]
+    },
+    {
+      "canonical": "compareinstances",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "compareinstances(a: Instance, b: Instance): boolean",
+      "probe": "local ok,r=pcall(function() return compareinstances(game, game) end); return ok and r==true",
+      "fallback": "a==b (fails for cloneref pairs)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "request",
+      "aliases": [
+        "http_request",
+        "http.request"
+      ],
+      "namespaces": [
+        "http.request"
+      ],
+      "signature": "request(options: {Url: string, Method?: string, Body?: string, Headers?: {[string]: string}, Cookies?: {[string]: string}}): {Success: boolean, Body: string, StatusCode: number, StatusMessage: string, Headers: {[string]: string}}",
+      "probe": "return type(request)=='function'",
+      "fallback": "http_request -> http.request -> syn.request -> game:HttpGet (GET only, domain-restricted)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Miscellaneous/request/",
+        "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md"
+      ]
+    },
+    {
+      "canonical": "http_request",
+      "aliases": [
+        "request",
+        "http.request",
+        "httprequest"
+      ],
+      "namespaces": [],
+      "signature": "http_request(options): Response (same as request)",
+      "probe": "return type(http_request)=='function' or type(http)=='table' and type(http.request)=='function'",
+      "fallback": "request global; syn.request",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+        "https://app.archbee.com/public/2Jp4SDaAD4P1COFfx1p_t/EGN6vC6HY0gPz3S13B3Zc"
+      ]
+    },
+    {
+      "canonical": "syn.request",
+      "aliases": [
+        "syn.http_request",
+        "request",
+        "http_request"
+      ],
+      "namespaces": [
+        "syn"
+      ],
+      "signature": "syn.request(options: table): table",
+      "probe": "return type(syn)=='table' and type(syn.request)=='function'",
+      "fallback": "request global; http_request",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://synapsexdocs.github.io/libraries/syn"
+      ]
+    },
+    {
+      "canonical": "base64encode",
+      "aliases": [
+        "base64_encode",
+        "base64.encode",
+        "crypt.base64encode",
+        "crypt.base64_encode",
+        "crypt.base64.encode"
+      ],
+      "namespaces": [
+        "crypt",
+        "base64"
+      ],
+      "signature": "base64encode(data: string): string",
+      "probe": "local ok,r=pcall(function() return base64encode('Wave') end); return ok and r=='V2F2ZQ=='",
+      "fallback": "crypt.base64encode -> base64.encode -> inline pure-Luau base64",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Encoding/base64encode/",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "base64decode",
+      "aliases": [
+        "base64_decode",
+        "base64.decode",
+        "crypt.base64decode",
+        "crypt.base64_decode",
+        "crypt.base64.decode"
+      ],
+      "namespaces": [
+        "crypt",
+        "base64"
+      ],
+      "signature": "base64decode(data: string): string",
+      "probe": "local ok,r=pcall(function() return base64decode('V2F2ZQ==') end); return ok and r=='Wave'",
+      "fallback": "crypt.base64decode -> base64.decode -> inline pure-Luau base64",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Encoding/",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "crypt.base64encode",
+      "aliases": [
+        "crypt.base64_encode",
+        "crypt.base64.encode",
+        "base64encode",
+        "base64.encode",
+        "base64_encode"
+      ],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "crypt.base64encode(data: string): string",
+      "probe": "local ok,r=pcall(function() return crypt.base64encode('Wave') end); return ok and r=='V2F2ZQ=='",
+      "fallback": "base64encode global (preferred on sUNC executors)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation",
+        "https://docs.sunc.io/Encoding/"
+      ]
+    },
+    {
+      "canonical": "crypt.base64decode",
+      "aliases": [
+        "crypt.base64_decode",
+        "crypt.base64.decode",
+        "base64decode",
+        "base64.decode",
+        "base64_decode"
+      ],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "crypt.base64decode(data: string): string",
+      "probe": "local ok,r=pcall(function() return crypt.base64decode('V2F2ZQ==') end); return ok and r=='Wave'",
+      "fallback": "base64decode global (preferred on sUNC executors)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation",
+        "https://docs.sunc.su/Cryptography/base64decode/"
+      ]
+    },
+    {
+      "canonical": "crypt.encrypt",
+      "aliases": [
+        "crypt.custom.encrypt"
+      ],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "crypt.encrypt(data: string, key: string, iv: string?, mode: string?): (string, string)",
+      "probe": "local ok=pcall(function() local k=crypt.generatekey(); local ct,iv=crypt.encrypt('probe',k); return crypt.decrypt(ct,k,iv)=='probe' end); return ok",
+      "fallback": "inline/BYOB crypto (sUNC recommendation); no standard fallback",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation",
+        "https://docs.sunc.io/Encoding/"
+      ]
+    },
+    {
+      "canonical": "crypt.decrypt",
+      "aliases": [
+        "crypt.custom.decrypt"
+      ],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "crypt.decrypt(data: string, key: string, iv: string, mode: string?): string",
+      "probe": "local ok=pcall(function() local k=crypt.generatekey(); local ct,iv=crypt.encrypt('probe',k); return crypt.decrypt(ct,k,iv)=='probe' end); return ok",
+      "fallback": "inline/BYOB crypto",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "crypt.hash",
+      "aliases": [],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "crypt.hash(data: string, algorithm: string?): string",
+      "probe": "local ok,r=pcall(function() return crypt.hash('Wave','sha256') end); return ok and type(r)=='string' and #r>=32",
+      "fallback": "getscripthash/getfunctionhash for scripts/functions; inline hash otherwise",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "crypt.hmac",
+      "aliases": [],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "crypt.hmac(key: string, data: string, algorithm: string): string",
+      "probe": "local ok,r=pcall(function() return crypt.hmac('key','data','sha256') end); return ok and type(r)=='string'",
+      "fallback": "inline HMAC construction over crypt.hash where available",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "crypt.generatekey",
+      "aliases": [],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "crypt.generatekey(): string",
+      "probe": "local ok,k=pcall(function() return crypt.generatekey() end); return ok and type(k)=='string' and #k>0",
+      "fallback": "crypt.generatebytes(32) (encoding mismatch risk - see notes)",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "crypt.generatebytes",
+      "aliases": [],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "crypt.generatebytes(size: number): string",
+      "probe": "local ok,r=pcall(function() return crypt.generatebytes(16) end); return ok and type(r)=='string'",
+      "fallback": "crypt.random(size)",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "crypt.random",
+      "aliases": [],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "crypt.random(length: number): string",
+      "probe": "local ok,r=pcall(function() return crypt.random(16) end); return ok and type(r)=='string'",
+      "fallback": "crypt.generatebytes(length) (encoding differs)",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "lz4compress",
+      "aliases": [
+        "crypt.lz4compress"
+      ],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "lz4compress(data: string): string",
+      "probe": "local ok,r=pcall(function() return lz4compress('hello hello hello') end); return ok and type(r)=='string'",
+      "fallback": "crypt.lz4compress",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+        "https://docs.sunc.io/Encoding/",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "lz4decompress",
+      "aliases": [
+        "crypt.lz4decompress"
+      ],
+      "namespaces": [
+        "crypt"
+      ],
+      "signature": "lz4decompress(data: string, size: number?): string",
+      "probe": "local ok,r=pcall(function() local s='hello hello hello'; return lz4decompress(lz4compress(s), #s)==s end); return ok and r==true",
+      "fallback": "crypt.lz4decompress (size required there)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "readfile",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "readfile(path: string): string",
+      "probe": "return type(readfile)=='function'",
+      "fallback": "none standard; getgenv session state only",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/readfile/"
+      ]
+    },
+    {
+      "canonical": "writefile",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "writefile(path: string, data: string): ()",
+      "probe": "return type(writefile)=='function'",
+      "fallback": "none standard",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/writefile/"
+      ]
+    },
+    {
+      "canonical": "appendfile",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "appendfile(path: string, contents: string): ()",
+      "probe": "return type(appendfile)=='function'",
+      "fallback": "readfile+writefile concatenation (race-prone)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/appendfile/"
+      ]
+    },
+    {
+      "canonical": "listfiles",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "listfiles(path: string): {string}",
+      "probe": "local ok,r=pcall(function() return listfiles('') end); return ok and type(r)=='table'",
+      "fallback": "none standard",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/listfiles/"
+      ]
+    },
+    {
+      "canonical": "isfile",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "isfile(path: string): boolean",
+      "probe": "local ok,r=pcall(function() return isfile('__probe_missing__.txt') end); return ok and r==false",
+      "fallback": "pcall(readfile,path) success test (side-effect free-ish, slower)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/isfile/",
+        "https://docs.sunc.io/Filesystem/"
+      ]
+    },
+    {
+      "canonical": "isfolder",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "isfolder(path: string): boolean",
+      "probe": "local ok,r=pcall(function() return isfolder('__probe_missing_dir__') end); return ok and r==false",
+      "fallback": "isfile==false and pcall(listfiles,path) success",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/isfolder"
+      ]
+    },
+    {
+      "canonical": "makefolder",
+      "aliases": [
+        "createfolder"
+      ],
+      "namespaces": [],
+      "signature": "makefolder(path: string): ()",
+      "probe": "return type(makefolder)=='function'",
+      "fallback": "none; writefile into assumed folder may fail",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/makefolder"
+      ]
+    },
+    {
+      "canonical": "delfile",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "delfile(path: string): ()",
+      "probe": "return type(delfile)=='function'",
+      "fallback": "writefile(path,'') leaves empty file (not equivalent)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "canonical": "delfolder",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "delfolder(path: string): ()",
+      "probe": "return type(delfolder)=='function'",
+      "fallback": "delfile each entry from listfiles, then folder may remain",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "canonical": "loadfile",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "loadfile<A...>(path: string): (((A...) -> any)|nil, string?) in some stubs; sUNC: throws on syntax error like Luau loadfile",
+      "probe": "local ok,f=pcall(function() return type(loadfile)=='function' and loadfile('__probe_missing__.lua') end); return type(loadfile)=='function'",
+      "fallback": "loadstring(readfile(path)) with inverted error contract - wrap carefully",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/loadfile/",
+        "https://docs.sunc.io/Closures/loadstring/"
+      ]
+    },
+    {
+      "canonical": "getcustomasset",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getcustomasset(path: string): string",
+      "probe": "return type(getcustomasset)=='function'",
+      "fallback": "upload asset / HttpGet asset URL (different trust domain)",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Filesystem/",
+        "https://github.com/Kiwzu/lua_doc"
+      ]
+    },
+    {
+      "canonical": "hookmetamethod",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "hookmetamethod(object: any, metamethod: string, hook: function): function",
+      "probe": "return type(hookmetamethod)=='function'",
+      "fallback": "hookfunction on cached method (weaker, misses __index/__namecall interception)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://github.com/OrangeDoggo/synapse-x-docs/blob/main/src/development/metamethod_hook_examples.md",
+        "https://synapsexdocs.github.io/custom-lua-functions/hooking-functions"
+      ]
+    },
+    {
+      "canonical": "hookfunction",
+      "aliases": [
+        "hookfunc"
+      ],
+      "namespaces": [],
+      "signature": "hookfunction(to_hook: function, hook: function): function",
+      "probe": "return type(hookfunction)=='function' or type(hookfunc)=='function'",
+      "fallback": "hookmetamethod where applicable; oth.hook on Delta/Wave-era executors (separate API)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://synapsexdocs.github.io/custom-lua-functions/hooking-functions",
+        "https://github.com/OrangeDoggo/synapse-x-docs/blob/main/src/development/function_hooks.md"
+      ]
+    },
+    {
+      "canonical": "newcclosure",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "newcclosure(f: function): function",
+      "probe": "local ok,f=pcall(function() return newcclosure(function() return 1 end) end); return ok and type(f)=='function' and f()==1",
+      "fallback": "pass raw Lua function (hookfunction auto-wraps on some executors; detection risk)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://synapsexdocs.github.io/custom-lua-functions/hooking-functions"
+      ]
+    },
+    {
+      "canonical": "checkcaller",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "checkcaller(): boolean",
+      "probe": "local ok,r=pcall(checkcaller); return ok and type(r)=='boolean'",
+      "fallback": "isexecutorclosure on a frame function / thread identity heuristics (unreliable)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://github.com/OrangeDoggo/synapse-x-docs/blob/main/src/development/metamethod_hook_examples.md",
+        "https://docs.sunc.io/"
+      ]
+    },
+    {
+      "canonical": "getnamecallmethod",
+      "aliases": [
+        "setnamecallmethod (setter, separate)"
+      ],
+      "namespaces": [],
+      "signature": "getnamecallmethod(): string",
+      "probe": "return type(getnamecallmethod)=='function'",
+      "fallback": "none; parse method from __index hook arguments",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://github.com/OrangeDoggo/synapse-x-docs/blob/main/src/development/metamethod_hook_examples.md",
+        "https://duckys-playground.gitbook.io/wave/functions/miscellaneous"
+      ]
+    },
+    {
+      "canonical": "loadstring",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "loadstring<A...>(source: string, chunkname: string?): (((A...) -> any)|nil, string?)",
+      "probe": "local ok,f,e=pcall(function() return loadstring('return 1') end); return ok and type(f)=='function' and f()==1",
+      "fallback": "writefile+loadfile (opposite error contract)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Closures/loadstring/"
+      ]
+    },
+    {
+      "canonical": "isexecutorclosure",
+      "aliases": [
+        "is_executor_closure",
+        "is_synapse_function",
+        "is_krnl_closure",
+        "is_fluxus_closure",
+        "isexecutorfunction"
+      ],
+      "namespaces": [],
+      "signature": "isexecutorclosure(fn: function): boolean",
+      "probe": "local ok,r=pcall(function() return isexecutorclosure(function() end) end); return ok and r==true",
+      "fallback": "probe alias zoo in order: isexecutorclosure, is_synapse_function, is_krnl_closure, is_fluxus_closure, checkclosure",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://github.com/unified-naming-convention/NamingStandard",
+        "https://docs.sunc.io/"
+      ]
+    },
+    {
+      "canonical": "getinstances",
+      "aliases": [
+        "getinstancecache (related, unproven alias)"
+      ],
+      "namespaces": [],
+      "signature": "getinstances(): {Instance}",
+      "probe": "local ok,r=pcall(function() return getinstances() end); return ok and type(r)=='table'",
+      "fallback": "game:GetDescendants() traversal (misses nil-parented/destroyed-tracked instances)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation",
+        "https://docs.sunc.io/"
+      ]
+    },
+    {
+      "canonical": "getnilinstances",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getnilinstances(): {Instance}",
+      "probe": "local ok,r=pcall(function() return getnilinstances() end); return ok and type(r)=='table'",
+      "fallback": "filter getinstances() by Parent==nil",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation",
+        "https://docs.sunc.io/"
+      ]
+    },
+    {
+      "canonical": "getscripts",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getscripts(): {BaseScript | ModuleScript}",
+      "probe": "local ok,r=pcall(function() return getscripts() end); return ok and type(r)=='table'",
+      "fallback": "traverse DataModel for Script/LocalScript/ModuleScript classes",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Scripts/getscripts",
+        "https://app.archbee.com/public/2Jp4SDaAD4P1COFfx1p_t/EGN6vC6HY0gPz3S13B3Zc"
+      ]
+    },
+    {
+      "canonical": "getloadedmodules",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getloadedmodules(): {ModuleScript}",
+      "probe": "local ok,r=pcall(function() return getloadedmodules() end); return ok and type(r)=='table'",
+      "fallback": "filter getscripts() to ModuleScript (includes un-required - wrong semantics)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Scripts/getloadedmodules"
+      ]
+    },
+    {
+      "canonical": "getrunningscripts",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getrunningscripts(): {BaseScript | ModuleScript}",
+      "probe": "local ok,r=pcall(function() return getrunningscripts() end); return ok and type(r)=='table'",
+      "fallback": "getscripts() filtered by active threads (heuristic)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Scripts/getrunningscripts"
+      ]
+    },
+    {
+      "canonical": "getrunnablescripts",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(getrunnablescripts)=='function'",
+      "fallback": "getrunningscripts (verified equivalent intent)",
+      "confidence": "low",
+      "verified": false,
+      "sources": []
+    },
+    {
+      "canonical": "decompile",
+      "aliases": [
+        "decompilescript (related)"
+      ],
+      "namespaces": [],
+      "signature": "decompile(script: Instance): string  (Wave) | decompile(source: LuaSourceContainer|string, options?): string (Volt)",
+      "probe": "return type(decompile)=='function'",
+      "fallback": "getscriptbytecode + external decompiler offline; saveinstance-adjacent tooling",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation",
+        "https://duckys-playground.gitbook.io/wave/functions/miscellaneous",
+        "https://volt.rs/docs/scripts/decompile"
+      ]
+    },
+    {
+      "canonical": "getscriptbytecode",
+      "aliases": [
+        "dumpstring"
+      ],
+      "namespaces": [],
+      "signature": "getscriptbytecode(script: BaseScript | ModuleScript): string | nil",
+      "probe": "local ok,r=pcall(function() return getscriptbytecode(Instance.new('LocalScript')) end); return type(getscriptbytecode)=='function'",
+      "fallback": "dumpstring (same function on Volt/World/Real docs)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Scripts/getscriptbytecode",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "canonical": "getscripthash",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getscripthash(script: BaseScript | ModuleScript): string | nil",
+      "probe": "local ok,r=pcall(function() return getscripthash(Instance.new('LocalScript')) end); return type(getscripthash)=='function'",
+      "fallback": "crypt.hash(getscriptbytecode(s),'sha384') - WRONG if bytecode decompressed first (see notes)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.su/Scripts/getscripthash",
+        "https://docs.sunc.io/Scripts/getscriptbytecode"
+      ]
+    },
+    {
+      "canonical": "getscriptclosure",
+      "aliases": [
+        "getscriptfunction (reported alias on some docs)"
+      ],
+      "namespaces": [],
+      "signature": "getscriptclosure(script: BaseScript | ModuleScript): ((...any) -> any) | nil",
+      "probe": "return type(getscriptclosure)=='function'",
+      "fallback": "loadstring(decompile(script)) (lossy)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Scripts/",
+        "https://github.com/sUNC-Utilities/Global-Functions-Documentation/raw/main/Libraries/Scripts.md"
+      ]
+    },
+    {
+      "canonical": "getsenv",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "getsenv(script: Instance): {[any]: any}?",
+      "probe": "return type(getsenv)=='function'",
+      "fallback": "debug.getupvalues on closures from that script (for locals)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation",
+        "https://docs.sunc.io/Scripts/"
+      ]
+    },
+    {
+      "canonical": "VirtualInputManager",
+      "aliases": [
+        "VirtualInput (modern CreateVirtualInput return)"
+      ],
+      "namespaces": [],
+      "signature": "service: game:GetService('VirtualInputManager') - internal; legacy methods SendKeyEvent(isDown, Enum.KeyCode, isRepeated, game?), SendMouseButtonEvent(...), SendMouseMoveEvent(...) only from privileged code. Modern: UserInputService:CreateVirtualInput() -> VirtualInput:SendKey(isPressed, keyCode, isRepeated?), SendMouseButton(position, button, isDown, repeatCount?), SendMousePosition(position)",
+      "probe": "local ok,v=pcall(function() return game:GetService('VirtualInputManager') end); return ok and v~=nil",
+      "fallback": "executor input wrappers (keypress/mouse1click/...); UserInputService:CreateVirtualInput() on modern clients",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://create.roblox.com/docs/reference/engine/classes/VirtualInputManager",
+        "https://create.roblox.com/docs/reference/engine/classes/VirtualInput"
+      ]
+    },
+    {
+      "canonical": "keypress",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "keypress(key: number | Enum.KeyCode | string): ()  (argument form VARIES by executor)",
+      "probe": "return type(keypress)=='function'",
+      "fallback": "keyclick/keytap for taps; VirtualInput SendKey on modern clients",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api",
+        "https://delta-executor.org/changelog/"
+      ]
+    },
+    {
+      "canonical": "keyrelease",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "keyrelease(key: number | Enum.KeyCode | string): ()",
+      "probe": "return type(keyrelease)=='function'",
+      "fallback": "none for held-state release besides keyrelease itself",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api",
+        "https://delta-executor.org/changelog/"
+      ]
+    },
+    {
+      "canonical": "keyclick",
+      "aliases": [
+        "keytap (related variant)"
+      ],
+      "namespaces": [],
+      "signature": "keyclick(key: number | Enum.KeyCode | string): ()",
+      "probe": "return type(keyclick)=='function' or type(keytap)=='function'",
+      "fallback": "keypress+keyrelease back-to-back",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "canonical": "mouse1click",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "mouse1click(x: number?, y: number?): ()",
+      "probe": "return type(mouse1click)=='function'",
+      "fallback": "mouse1press+mouse1release; firesignal on GuiButton Activated",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api",
+        "https://delta-executor.org/changelog/"
+      ]
+    },
+    {
+      "canonical": "mouse1press",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "mouse1press(x: number?, y: number?): ()",
+      "probe": "return type(mouse1press)=='function'",
+      "fallback": "mouse1click",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api",
+        "https://delta-executor.org/changelog/"
+      ]
+    },
+    {
+      "canonical": "mouse1release",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "mouse1release(x: number?, y: number?): ()",
+      "probe": "return type(mouse1release)=='function'",
+      "fallback": "none besides itself",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api",
+        "https://delta-executor.org/changelog/"
+      ]
+    },
+    {
+      "canonical": "mouse2click",
+      "aliases": [
+        "mouse2press/mouse2release (family)"
+      ],
+      "namespaces": [],
+      "signature": "mouse2click(x: number?, y: number?): ()  (family: mouse2press, mouse2release)",
+      "probe": "return type(mouse2click)=='function'",
+      "fallback": "mouse1 family does NOT substitute for right-click semantics",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api",
+        "https://delta-executor.org/changelog/"
+      ]
+    },
+    {
+      "canonical": "mousemoveabs",
+      "aliases": [
+        "mousemoveabsolute (reported variant)"
+      ],
+      "namespaces": [],
+      "signature": "mousemoveabs(x: number, y: number): ()",
+      "probe": "return type(mousemoveabs)=='function'",
+      "fallback": "mousemoverel computed delta; VirtualInput SendMousePosition (modern)",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api",
+        "https://delta-executor.org/changelog/"
+      ]
+    },
+    {
+      "canonical": "mousemoverel",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "mousemoverel(x: number, y: number): ()",
+      "probe": "return type(mousemoverel)=='function'",
+      "fallback": "mousemoveabs(mouse.X+x, mouse.Y+y)",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api",
+        "https://delta-executor.org/changelog/"
+      ]
+    },
+    {
+      "canonical": "mousescroll",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "mousescroll(amount: number): ()",
+      "probe": "return type(mousescroll)=='function'",
+      "fallback": "firesignal MouseWheelForward/Backward on GuiObject where applicable",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://rbx.lol/executor-api",
+        "https://delta-executor.org/changelog/"
+      ]
+    },
+    {
+      "canonical": "setclipboard",
+      "aliases": [
+        "toclipboard",
+        "set_clipboard",
+        "syn.write_clipboard"
+      ],
+      "namespaces": [
+        "syn"
+      ],
+      "signature": "setclipboard(text: string): ()",
+      "probe": "return type(setclipboard)=='function' or type(toclipboard)=='function' or (type(syn)=='table' and type(syn.write_clipboard)=='function')",
+      "fallback": "print to console for manual copy; setrbxclipboard is DIFFERENT (Roblox object clipboard)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+        "https://synapsexdocs.github.io/libraries/syn"
+      ]
+    },
+    {
+      "canonical": "queue_on_teleport",
+      "aliases": [
+        "queueonteleport",
+        "queueteleport",
+        "syn.queue_on_teleport"
+      ],
+      "namespaces": [
+        "syn"
+      ],
+      "signature": "queue_on_teleport(code: string): ()",
+      "probe": "return type(queue_on_teleport)=='function' or type(queueonteleport)=='function'",
+      "fallback": "autoexec file (writefile to autoexec folder on executors supporting it) - executor-specific",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://github.com/unified-naming-convention/NamingStandard/blob/main/api/misc.md",
+        "https://synapsexdocs.github.io/libraries/syn",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "clearqueueonteleport",
+      "aliases": [
+        "clear_teleport_queue",
+        "clearqueue_on_teleport"
+      ],
+      "namespaces": [],
+      "signature": "clearqueueonteleport(): ()",
+      "probe": "return type(clearqueueonteleport)=='function'",
+      "fallback": "getteleportqueue (Wave) to inspect; no standard clear on older executors",
+      "confidence": "medium",
+      "verified": true,
+      "sources": [
+        "https://useworld.xyz/api/executor/miscellaneous",
+        "https://getwave.gg/documentation"
+      ]
+    },
+    {
+      "canonical": "fireclickdetector",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "fireclickdetector(detector: ClickDetector, distance: number?, event: string?): ()",
+      "probe": "return type(fireclickdetector)=='function'",
+      "fallback": "firesignal on MouseClick/RightMouseClick connections (weaker)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Instances/fireclickdetector/",
+        "https://fluxusrbx.gitbook.io/fluxus/environment-functions",
+        "https://volt.rs/docs/instances/fireclickdetector"
+      ]
+    },
+    {
+      "canonical": "fireproximityprompt",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "fireproximityprompt(prompt: ProximityPrompt): ()",
+      "probe": "return type(fireproximityprompt)=='function'",
+      "fallback": "firesignal on prompt Triggered (may miss hold lifecycle)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://fluxusrbx.gitbook.io/fluxus/environment-functions",
+        "https://volt.rs/docs/instances/fireproximityprompt",
+        "https://docs.sunc.io/"
+      ]
+    },
+    {
+      "canonical": "firetouchinterest",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "firetouchinterest(part: BasePart, target: BasePart, toggle: boolean | number): ()",
+      "probe": "return type(firetouchinterest)=='function'",
+      "fallback": "physical CFrame overlap (changes state, detectable)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://fluxusrbx.gitbook.io/fluxus/environment-functions",
+        "https://volt.rs/docs/instances/firetouchinterest",
+        "https://docs.sunc.io/"
+      ]
+    },
+    {
+      "canonical": "fireresource",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(fireresource)=='function'",
+      "fallback": "firesignal / fireclickdetector / fireproximityprompt by intent (see notes)",
+      "confidence": "low",
+      "verified": false,
+      "sources": []
+    },
+    {
+      "canonical": "firesignal",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "firesignal(signal: RBXScriptSignal, ...: any): ()",
+      "probe": "return type(firesignal)=='function'",
+      "fallback": "getconnections(signal) then connection:Fire(...) where that object model exists",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://fluxusrbx.gitbook.io/fluxus/environment-functions",
+        "https://docs.sunc.io/",
+        "https://rbx.lol/executor-api"
+      ]
+    },
+    {
+      "canonical": "Drawing.new",
+      "aliases": [],
+      "namespaces": [
+        "Drawing"
+      ],
+      "signature": "Drawing.new(type: string): Drawing  types: Line|Text|Image|Circle|Square|Quad|Triangle",
+      "probe": "local ok,d=pcall(function() return Drawing.new('Line') end); if ok and d then pcall(function() d:Destroy() end) end; return ok and d~=nil",
+      "fallback": "ScreenGui in gethui() (different rendering/detection profile); DrawingImmediate on executors that have it (per-executor)",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Drawing/",
+        "https://getwave.gg/documentation",
+        "https://fluxusrbx.gitbook.io/fluxus/llms.txt"
+      ]
+    },
+    {
+      "canonical": "cleardrawcache",
+      "aliases": [
+        "Drawing.clear (variant on some executors)"
+      ],
+      "namespaces": [],
+      "signature": "cleardrawcache(): ()",
+      "probe": "return type(cleardrawcache)=='function'",
+      "fallback": "Destroy() each tracked Drawing object yourself",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://getwave.gg/documentation",
+        "https://docs.sunc.io/Drawing/"
+      ]
+    },
+    {
+      "canonical": "isrenderobj",
+      "aliases": [
+        "getrenderproperty/setrenderproperty (sibling utilities)"
+      ],
+      "namespaces": [],
+      "signature": "isrenderobj(object: any): boolean",
+      "probe": "local ok,r=pcall(function() return isrenderobj({}) end); return ok and r==false",
+      "fallback": "typeof/__OBJECT_EXISTS field check on objects you created",
+      "confidence": "high",
+      "verified": true,
+      "sources": [
+        "https://docs.sunc.io/Drawing/",
+        "https://getwave.gg/documentation"
+      ]
+    }
+  ]
+}
