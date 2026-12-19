@@ -18,7 +18,7 @@ it needs.
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-green?logo=node.js)](https://nodejs.org)
 
-**139 tools · 7 resources · 3 prompts · loopback-only · no guessed calls · 1280 tests**
+**139 tools · 7 resources · 3 prompts · loopback-only · no guessed calls · 1200+ tests**
 
 [**AI setup prompt**](#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai) · [**Quickstart**](#quickstart) · [**What you can do**](#what-you-can-do) · [**All 139 tools**](#all-139-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
 
@@ -425,7 +425,7 @@ Persistent per-game knowledge: profiles with history/diff, notes, coverage audit
 npm ci
 npm run build      # tsc → dist/
 npm run typecheck  # tsc --noEmit
-npm test           # build + full node:test suite (1280 tests, no live Roblox needed)
+npm test           # build + full node:test suite (1200+ tests, no live Roblox needed)
 node scripts/bench-bridge.mjs   # optional bridge throughput bench
 ```
 
