@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "roblox": {
+      "command": "node",
+      "args": ["C:\\path\\to\\Roblox-MCP\\dist\\server.js"],
+      "env": {
+        "ROBLOX_MCP_PORT": "8787"
+      }
+    }
+  }
+}

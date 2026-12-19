@@ -22,8 +22,9 @@ breaking wire/tool changes bump major, new tools minor, fixes patch.
 
 6. `.github/workflows/release.yml` runs the test suite on `windows-latest`,
    builds (`tsc` → `dist/`), zips `dist/` + `roblox/` + config example +
-   README/LICENSE into `roblox-mcp-vX.Y.Z.zip`, and publishes a GitHub
-   Release for the tag with auto-generated notes plus the zip attached.
+   `TUTORIAL.md` + README/LICENSE into `roblox-mcp-vX.Y.Z.zip`, and
+   publishes a GitHub Release for the tag whose notes lead with a beginner
+   how-to-use section (mirroring `docs/TUTORIAL.md`), plus the zip attached.
 
 ## v1.0.0 — first stable release (2026-12-19)
 

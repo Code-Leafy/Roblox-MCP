@@ -37,12 +37,46 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP $name
           New-Item -ItemType Directory -Path $stage | Out-Null
           Copy-Item -Recurse dist, roblox $stage
-          Copy-Item README.md, LICENSE, CHANGELOG.md, opencode.json.example, package.json $stage
+          Copy-Item README.md, LICENSE, CHANGELOG.md, mcp.example.json, package.json $stage
+          Copy-Item docs/TUTORIAL.md $stage
           Compress-Archive -Path "$stage/*" -DestinationPath "$name.zip"
           Write-Host "packaged $name.zip"
           "zip=$name.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-      - name: Publish GitHub release
+      - name: Publish GitHub release (with beginner how-to notes)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "${{ github.ref_name }}" --title "Roblox-MCP ${{ github.ref_name }}" --generate-notes "${{ steps.package.outputs.zip }}"
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $notes = @'
+          ## Roblox-MCP __TAG__
+
+          Let your AI drive Roblox: decompile, search, spy on and fire remotes, execute Luau safely — 139 capability-gated MCP tools over a loopback bridge. Zero guessed calls.
+
+          ## New here? How to use Roblox-MCP in 5 minutes
+
+          1. **Install Node.js** (LTS) from https://nodejs.org — then check `node -v` in a terminal.
+          2. **Download the zip below and unzip it.** Open a terminal inside the folder and run `npm install` once.
+          3. **Connect your AI client** (Claude Desktop/Code, Cursor, VS Code…): copy `mcp.example.json` from the zip into your MCP settings, fix the path to the unzipped folder, restart the client.
+          4. **Paste the loader into your executor** (once per game session): open http://127.0.0.1:8787/loader.lua, copy everything, paste into your executor, press Execute.
+          5. **Say the magic words** to your AI: "Call executor_status, then executor_capabilities, and tell me what my executor can do."
+          6. **Explore!** Try: "Give me a brief overview of this game" or "List the RemoteEvents in this game."
+
+          Full beginner walkthrough (screenshots-in-words, troubleshooting, safety): `docs/TUTORIAL.md` in the repo — also included as `TUTORIAL.md` inside the zip.
+          Better with experience already? See `docs/GUIDE.md`.
+
+          ## What's in the download
+
+          - `dist/` — the built MCP server (Node.js 20+)
+          - `roblox/` — the Luau loader to paste into your executor
+          - `TUTORIAL.md` — beginner tutorial
+          - `mcp.example.json` — ready-to-paste MCP client config
+          - `README.md`, `CHANGELOG.md`, `LICENSE` (MIT)
+
+          ## Upgrading
+
+          Re-download the zip (or `git pull`), run `npm install`, restart your MCP client, and re-paste `roblox/loader.lua` once per session. Details in [CHANGELOG.md](https://github.com/Code-Leafy/Roblox-MCP/blob/__TAG__/CHANGELOG.md).
+          '@
+          $notes = $notes -replace '__TAG__', $tag
+          $notes | Out-File -FilePath release-notes.md -Encoding utf8
+          gh release create $tag --title "Roblox-MCP $tag" --notes-file release-notes.md "${{ steps.package.outputs.zip }}"

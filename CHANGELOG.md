@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- Beginner tutorial (`docs/TUTORIAL.md`) for zero-experience users —
+  also bundled as `TUTORIAL.md` in every release zip, with a condensed
+  how-to-use section in the GitHub release notes.
+
+### Changed
+
+- Example MCP client config renamed to the generic `mcp.example.json`
+  (`mcpServers` form for Claude/Cursor/VS Code-style clients); client
+  setup docs updated accordingly.
+
 ## [1.0.0] - 2026-12-19
 
 First stable release of Roblox-MCP.
