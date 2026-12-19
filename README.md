@@ -110,6 +110,78 @@ npm run build
 
 Step-by-step with token setup and troubleshooting: **[User Guide](docs/GUIDE.md)**.
 
+## Don't want to set it up yourself? Give this prompt to your AI
+
+Copy everything in the box below and paste it to your AI assistant
+(Claude, Cursor, VS Code… — any AI that can run commands on your PC).
+It installs everything, wires up the MCP config, and walks you through
+the two things only you can do: restarting the client app and pasting
+the loader into your executor. At the end it verifies the connection
+and tells you when Roblox-MCP is live.
+
+```
+You are setting up Roblox-MCP for me on this Windows PC. Do the work yourself
+step by step instead of only explaining — ask me only if a choice is ambiguous
+or a dialog needs my click.
+
+1) PREREQUISITES — Run `node -v`. If Node is missing or older than v20,
+download the LTS installer from https://nodejs.org/en/download and install
+it with the defaults (tell me if a UAC/admin dialog needs my click), then
+re-check `node -v`.
+
+2) GET ROBLOX-MCP — Download the newest `roblox-mcp-vX.Y.Z.zip` from
+https://github.com/Code-Leafy/Roblox-MCP/releases and unzip it to a clear
+folder (e.g. `%USERPROFILE%\Roblox-MCP`); or `git clone` the repo there if
+git is available. In that folder run `npm install` (plus `npm run build`
+only if you cloned). Verify `dist\server.js` exists.
+
+3) CONNECT MY AI CLIENT — Work out which MCP client I use (Claude Desktop/
+Code, Cursor, VS Code…). Find its MCP config, back it up (timestamped copy
+next to it), and merge ONLY this entry (keep my other servers; use the real
+absolute path from step 2):
+{
+  "mcpServers": {
+    "roblox": {
+      "command": "node",
+      "args": ["<ROBLOX-MCP FOLDER>\\dist\\server.js"],
+      "env": { "ROBLOX_MCP_PORT": "8787" }
+    }
+  }
+}
+Some clients use an `mcp` key instead of `mcpServers` — same fields.
+
+4) RESTART MY CLIENT SO MCP LOADS — MCP servers only start when the client
+app launches. Tell me to fully CLOSE and RE-OPEN my AI client app now
+(and reopen this chat if needed), then wait for me to confirm I'm back.
+If it supports reloading MCP servers/sessions without a restart, use that
+instead. After restart, check that the `roblox` tools (e.g.
+`executor_status`) are available. If they're missing, re-check the config
+path and JSON validity, then have me restart the client once more.
+
+5) LOAD THE LOADER IN-GAME — Tell me to join a game, open my executor, and
+paste+Execute everything from http://127.0.0.1:8787/loader.lua (once per
+game session). Wait until I confirm I executed it.
+
+6) VERIFY IT'S LIVE — In order: call `executor_status` (a client must be
+connected), then `executor_capabilities` (a present/missing scan matrix),
+then optionally `executor_selftest`. If anything fails, fix it using the
+troubleshooting table in `docs/TUTORIAL.md` inside the Roblox-MCP folder
+(usual culprits: wrong config path, client not restarted, loader not
+pasted/executed, executor without request/http_request/syn.request, port
+mismatch between server and loader).
+
+7) FINISH — Once the scan succeeds, tell me plainly: "✅ Roblox-MCP is live
+and ready to use." Then summarize where you installed it, which client you
+connected, and what my executor can do (decompile? remotes? screenshots?)
+from the scan — and give me 3 example prompts to try. Remind me: paste the
+loader once per game session, and if I ever change the MCP config I must
+close/re-open the client app for it to take effect. Don't run destructive
+in-game actions without asking me first.
+```
+
+Prefer hands-on? The [beginner Tutorial](docs/TUTORIAL.md) walks the same
+steps manually in about ten minutes.
+
 ## Configuration
 
 | Variable | Default | Meaning |
