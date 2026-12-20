@@ -76,6 +76,19 @@ test("generated DB chunk carries provenance and fits the 80 KiB gate", () => {
   assert.ok(bytes > 1024, "generated DB chunk is non-trivial");
 });
 
+test("ModuleScript Source present in DB + merge-layer script guarantee", () => {
+  // ModuleScript branches from LuaSourceContainer in rbx-dom DB (not from
+  // Script/BaseScript); the old BaseScript-rooted subset omitted it entirely.
+  has(dbBlock, '["ModuleScript"]={0,"LuaSourceContainer",{{"LinkedSource","01"},{"Source","01"}}}', "ModuleScript row with Source 01");
+  has(serializerBlock, "Script-class Source guarantee", "merge-layer guarantee comment");
+  has(serializerBlock, 'result.props[#result.props + 1] = { "Source", "01" }', "Source appended when chain lacks it");
+  has(serializerBlock, "if isScriptClass(className) then", "guarantee gated on script classes");
+  // Newly included Tier0/1 branches from the completeness audit.
+  for (const cls of ["UIStroke", "UICorner", "SpotLight", "SurfaceLight", "WeldConstraint", "RigidConstraint", "Animation", "Animator"]) {
+    has(dbBlock, `["${cls}"]`, `DB contains audited class ${cls}`);
+  }
+});
+
 test("DB tier spot checks + frozen alias patches", () => {
   // Tier 0 entry points present as classes.
   for (const cls of ["BasePart", "Part", "Folder", "Humanoid", "ScreenGui", "TextLabel", "Lighting", "Sound", "Team", "Workspace"]) {
@@ -259,7 +272,24 @@ test("script policy: decompile race + cache, placeholders, bytecode opt-in off b
   has(serializerBlock, 'resolveName("decompile")', "decompile scan-gated");
   has(serializerBlock, "perScriptTimeoutMs", "per-script timeout");
   has(serializerBlock, "siCaptureScript", "capture helper");
-  has(serializerBlock, "ctx.scriptCache", "decompile cache");
+  assert.ok(!serializerBlock.includes("ctx.scriptCache[inst] ="), "no per-instance decompile cache retention (OOM fix)");
+  // B1 fidelity: bounded hash-keyed dedupe (decompile once per unique source).
+  has(serializerBlock, 'resolveName("getscripthash")', "getscripthash scan-gated dedupe key");
+  has(serializerBlock, "dedupeKey", "hash dedupe key");
+  has(serializerBlock, "ctx.scriptDedupe[dedupeKey] = srcOut", "dedupe stores by hash key, not per instance");
+  has(serializerBlock, "local capBytes = 8388608", "dedupe cache byte cap (never retains all sources)");
+  has(serializerBlock, "ctx.scriptDedupeHead", "dedupe eviction head pointer (no clear-all thrash)");
+  has(serializerBlock, "dedupHits", "dedup hit counter");
+  has(serializerBlock, "budgetTimeoutMs", "per-script budget-allocated timeout");
+  has(serializerBlock, "remainingScripts", "remaining-script budget allocation");
+  has(serializerBlock, "math.max(200, allocMs)", "viable 200ms budget floor (not 25ms starvation)");
+  has(serializerBlock, "if remainingMs <= 0 then", "hard budget cutoff -> counted placeholder degradation");
+  assert.ok(!serializerBlock.includes("if allocMs < 20 then"), "no fair-share early skip (would skip all modules before dedupe)");
+  // Streamed string columns + bounded sink slices (giant Source column fix).
+  has(serializerBlock, "siEmitChunkHeader(ctx, \"PROP\", totalLen)", "streamed PROP header with precomputed length");
+  has(serializerBlock, 'encodeType == "01" or encodeType == "1d"', "string columns streamed");
+  has(serializerBlock, "res ~= false", "executor write false-return treated as failure");
+  has(serializerBlock, "local function siWriteSlice", "single checked write path");
   // Live fix: FS yieldSlice must truly yield (waitSeconds(0) is a no-op
   // busy-spin that starved the decompile race child threads).
   has(serializerBlock, "pcall(function() TASK.wait() end)", "yieldSlice performs a real TASK.wait()");
@@ -274,6 +304,20 @@ test("script policy: decompile race + cache, placeholders, bytecode opt-in off b
   has(serializerBlock, "scripts.bytecodeStored", "bytecodeStored count");
   has(serializerBlock, "scriptsOpt.saveBytecodeIfNoDecompile == true", "bytecode strictly opt-in");
   has(serializerBlock, "ctx.bytecodeMode = ctx.saveBytecode", "bytecode mode requires explicit opt-in");
+});
+
+test("decompiler header swap: strip attribution comments, prepend Roblox-MCP header", () => {
+  has(serializerBlock, "-- Decompiled by Roblox-MCP (github.com/Code-Leafy/Roblox-MCP, MIT)", "our header line 1");
+  has(serializerBlock, "-- Captured from your own client session; original game scripts belong to their creators.", "our header line 2");
+  has(serializerBlock, "siSwapDecompilerHeader", "swap helper present");
+  has(serializerBlock, "local srcOut = siSwapDecompilerHeader(packed[2])", "applied only on decompile success");
+  has(serializerBlock, 'return srcOut, "decompiled"', "header-swapped source returned (and dedupe-stored)");
+  // Strip patterns: decompiled / executor names / timing; max 3 comment lines.
+  for (const pat of ['"decompiled"', '"frost"', '"synapse"', '"krnl"', '"fluxus"', '"delta"', '"solara"', '"wave"', '"codex"', '"instrumentality"']) {
+    has(serializerBlock, pat, `strip pattern ${pat}`);
+  }
+  has(serializerBlock, 'for _ = 1, 3 do', "at most 3 leading lines inspected");
+  has(serializerBlock, 'if string.sub(trimmed, 1, 2) ~= "--" then break end', "non-comment first lines never stripped");
 });
 
 test("no remote decompiler egress anywhere in the serializer section", () => {
@@ -315,4 +359,268 @@ test("XML mode emits roblox/Item shape with RBX referents", () => {
   has(serializerBlock, 'referent="RBX', "xml Item referent scheme");
   has(serializerBlock, "<SharedStrings>", "xml shared strings block");
   has(serializerBlock, '"xml"', "xml format branch");
+});
+
+// ---------------------------------------------------------------------------
+// B1 fidelity wave (A1 Content 0x22, A2 AttributesSerialize, A3 Terrain)
+// ---------------------------------------------------------------------------
+// Reference encoders below mirror the Lua encoders operation-for-operation
+// and are asserted against the PUBLISHED hex vectors in the A-docs, so a
+// wrong vector (or a wrong mental model of the layout) fails here. The Lua
+// side itself is pinned by substring asserts (no Luau runtime in CI).
+
+function u32le(n: number): Buffer {
+  const b: Buffer = Buffer.alloc(4);
+  b.writeUInt32LE(n >>> 0, 0);
+  return b;
+}
+function strBytes(s: string): Buffer {
+  return Buffer.concat([u32le(Buffer.byteLength(s, "utf8")), Buffer.from(s, "utf8")]);
+}
+function contentColumnHex(values: string[]): string {
+  // A1 §2.1: SourceTypes zigzag (0->0, 1->2) as BE u32 lane-interleaved by
+  // byte lane, then UriCount + per-Uri strings, ObjectCount=0, External=0.
+  const be: number[][] = values.map((v: string): number[] => {
+    const t: number = v === "" ? 0 : 2;
+    return [(t >>> 24) & 255, (t >>> 16) & 255, (t >>> 8) & 255, t & 255];
+  });
+  const parts: Buffer[] = [];
+  const lanes: number[] = [];
+  for (let b = 0; b < 4; b++) for (let i = 0; i < be.length; i++) lanes.push(be[i][b]);
+  parts.push(Buffer.from(lanes));
+  const uris: string[] = values.filter((v: string): boolean => v !== "");
+  parts.push(u32le(uris.length));
+  for (const u of uris) parts.push(strBytes(u));
+  parts.push(u32le(0), u32le(0));
+  return Buffer.concat(parts).toString("hex");
+}
+
+test("A1 Content 0x22 vectors V1-V10 reproduce the published hex", () => {
+  const spawn = "rbxasset://textures/SpawnLocation.png";
+  const gui = "rbxasset://textures/ui/GuiImagePlaceholder.png";
+  const vectors: Array<[string, string[]]> = [
+    ["00000000000000000000000000000000", [""]],
+    ["00000002010000002500000072627861737365743a2f2f74657874757265732f537061776e4c6f636174696f6e2e706e670000000000000000", [spawn]],
+    ["000000020100000010000000726278617373657469643a2f2f3132330000000000000000", ["rbxassetid://123"]],
+    ["00000002010000001900000068747470733a2f2f6578616d706c652e636f6d2f612e706e670000000000000000", ["https://example.com/a.png"]],
+    ["0000000000000002010000002500000072627861737365743a2f2f74657874757265732f537061776e4c6f636174696f6e2e706e670000000000000000", ["", spawn]],
+    ["000000000000000000020200020000002e00000072627861737365743a2f2f74657874757265732f75692f477569496d616765506c616365686f6c6465722e706e672500000072627861737365743a2f2f74657874757265732f537061776e4c6f636174696f6e2e706e670000000000000000", [gui, spawn, ""]],
+    ["0000000000000202020000000c00000072627861737365743a2f2f610e000000726278617373657469643a2f2f390000000000000000", ["rbxasset://a", "rbxassetid://9"]],
+    // V8: middle value Object-degraded to None (source 0, no middle URI).
+    ["000000000000000000020002020000000c00000072627861737365743a2f2f610e000000726278617373657469643a2f2f390000000000000000", ["rbxasset://a", "", "rbxassetid://9"]],
+    ["000000020100000011000000726278617373657469643a2f2f313333370000000000000000", ["rbxassetid://1337"]],
+    ["000000000000000000000000000000000000000000000000", ["", "", ""]],
+    // Sky single-face spot checks (A1 §5): moon + sun defaults.
+    ["00000002010000001700000072627861737365743a2f2f736b792f6d6f6f6e2e6a70670000000000000000", ["rbxasset://sky/moon.jpg"]],
+    ["00000002010000001600000072627861737365743a2f2f736b792f73756e2e6a70670000000000000000", ["rbxasset://sky/sun.jpg"]],
+  ];
+  for (const [hex, values] of vectors) {
+    assert.equal(contentColumnHex(values), hex, `Content vector for ${JSON.stringify(values)}`);
+  }
+  // Framed PROP example (A1 §5): Decal TextureContent, V5 values, classId 0.
+  const framed: string =
+    "50524f50" + "00000000" + "54000000" + "00000000" + "00000000" +
+    "0e000000" + Buffer.from("TextureContent", "utf8").toString("hex") + "22" +
+    contentColumnHex(["", spawn]);
+  assert.equal(
+    framed,
+    "50524f50000000005400000000000000000000000e00000054657874757265436f6e74656e74220000000000000002010000002500000072627861737365743a2f2f74657874757265732f537061776e4c6f636174696f6e2e706e670000000000000000",
+    "framed PROP chunk example",
+  );
+});
+
+test("A1 Content loader wiring: normalizer, column branch, no whole-prop skip", () => {
+  has(serializerBlock, "local function siContentNormalize(v, ctx)", "single Content normalizer");
+  has(serializerBlock, 'typeofSafe(v) == "Content"', "typeof==Content gate before field reads");
+  has(serializerBlock, "return v.SourceType", "pcall SourceType read");
+  has(serializerBlock, "return v.Uri", "pcall Uri read");
+  has(serializerBlock, 'stName == "Object" or stName == "External"', "Object/external degrade branch");
+  has(serializerBlock, "tier2Deferred.content = (ctx.skipped.tier2Deferred.content or 0) + 1", "per-value Object counter");
+  has(serializerBlock, '"rbxassetid://" .. tostring(math.floor(v))', "Int64 legacy -> rbxassetid URI");
+  has(serializerBlock, 'elseif typeId == "22" then', "siEncodeColumn 22 branch");
+  has(serializerBlock, "siInterleave(trans, 4)", "lane-interleaved SourceTypes");
+  has(serializerBlock, "siU32LE(#uris)", "UriCount field");
+  // Removed behaviour (A1 §4): whole-prop Tier-2 skips must be gone.
+  assert.ok(!serializerBlock.includes("tier2Deferred.content = (ctx.skipped.tier2Deferred.content or 0) + #info.refs"), "binary whole-prop skip deleted");
+  assert.ok(!serializerBlock.includes('"<ContentId" .. nameAttr .. "><url>"'), "XML legacy ContentId element deleted for 0x22");
+  has(serializerBlock, '"<Content" .. nameAttr .. "><uri>"', "XML Content uri form");
+  has(serializerBlock, '"<Content" .. nameAttr .. "><null></null></Content>"', "XML Content null form");
+  has(serializerBlock, "siContentNormalize(v, ctx)", "normalize-before-compare in readColumnValue");
+  has(serializerBlock, 'typeId == "01" or typeId == "1c" or typeId == "1d" or typeId == "1f" or typeId == "22"', "siZeroForType explicit 22 branch");
+});
+
+test("A1 DB: 23+ Content classes added, Sky x8, PackageLink alias, Decal guard", () => {
+  const added = [
+    "AnimationPlayer", "AudioPlayer", "BackpackItem", "BaseWrap", "CharacterMesh",
+    "ClickDetector", "DragDetector", "FileMesh", "SpecialMesh", "ImageHandleAdornment",
+    "InputBinding", "MaterialVariant", "Mouse", "PackageLink", "Pants",
+    "ParticleEmitter2D", "ScreenshotHud", "Shirt", "ShirtGraphic", "SurfaceAppearance",
+    "TerrainDetail", "TextDocument", "VideoPlayer", "WrapLayer", "WrapTextureTransfer",
+  ];
+  for (const cls of added) has(dbBlock, `["${cls}"]`, `DB contains added Content class ${cls}`);
+  // Superclass-chain ancestors needed for merged props to reach Instance.
+  for (const cls of ["CharacterAppearance", "Clothing", "DataModelMesh", "HandleAdornment", "PVAdornment", "GuiBase3d"]) {
+    has(dbBlock, `["${cls}"]`, `DB contains chain ancestor ${cls}`);
+  }
+  for (const face of ["MoonTextureContent", "SkyboxBackContent", "SkyboxDownContent", "SkyboxFrontContent", "SkyboxLeftContent", "SkyboxRightContent", "SkyboxUpContent", "SunTextureContent"]) {
+    has(dbBlock, `{"${face}","22"}`, `Sky face ${face}`);
+  }
+  for (const prop of ["ColorMapContent", "EmissiveMaskContent", "MetalnessMapContent", "NormalMapContent", "RoughnessMapContent", "TexturePackContent"]) {
+    has(dbBlock, `{"${prop}","22"}`, `SurfaceAppearance map ${prop}`);
+  }
+  has(dbBlock, '["FileMesh"]={0,"DataModelMesh",{{"MeshContent","22"},{"TextureContent","22"}}}', "FileMesh row");
+  has(dbBlock, '["SpecialMesh"]={0,"FileMesh",{{"MeshType","12"}}}', "SpecialMesh merges FileMesh Content");
+  has(dbBlock, '{"PackageContentSerialize","22","PackageContent",1}', "PackageLink SerializesAs alias row");
+  // Decal double-emit verdict: patches/decal.yml has no TexturePack entry,
+  // so the 0x01 string row is suppressed; only TexturePackContent remains.
+  assert.ok(!dbBlock.includes('{"TexturePack","01"}'), "Decal.TexturePack 0x01 suppressed (no double-emit)");
+  has(dbBlock, '{"TexturePackContent","22"}', "Decal TexturePackContent retained");
+  has(dbBlock, "patches/decal.yml", "Decal verdict evidence recorded in DB comment");
+  has(serializerBlock, "Decal.TexturePack double-emit guard", "merge-layer TexturePack guard");
+  has(serializerBlock, "hasPackContent", "merge guard detects TexturePackContent");
+  // Legacy migration sources never emit twice (A1 §1.3): spot-check rows.
+  const decalLine: string = dbBlock.split("\n").find((l: string): boolean => l.startsWith('["Decal"]')) ?? "";
+  assert.ok(!decalLine.includes('{"Texture","01"}'), "Decal.Texture migration source absent");
+  const soundLine: string = dbBlock.split("\n").find((l: string): boolean => l.startsWith('["Sound"]')) ?? "";
+  assert.ok(!soundLine.includes('{"SoundId"'), "Sound.SoundId migration source absent");
+  // 89 wire Content rows total (A1 §1.1 inventory), DB still under gate.
+  assert.equal((dbBlock.match(/"22"/g) ?? []).length, 89, "89 serialized Content rows");
+});
+
+function f32le(v: number): Buffer {
+  const b: Buffer = Buffer.alloc(4);
+  b.writeFloatLE(v, 0);
+  return b;
+}
+function f64le(v: number): Buffer {
+  const b: Buffer = Buffer.alloc(8);
+  b.writeDoubleLE(v, 0);
+  return b;
+}
+function attrEntry(name: string, id: number, payload: Buffer): Buffer {
+  return Buffer.concat([strBytes(name), Buffer.from([id]), payload]);
+}
+function attrBlob(entries: Buffer[]): Buffer {
+  return Buffer.concat([u32le(entries.length), ...entries]);
+}
+
+test("A2 AttributesSerialize vectors reproduce the published blob hex", () => {
+  // Empty: zero bytes blob (propval = u32le(0)).
+  assert.equal(attrBlob([]).subarray(4).toString("hex"), "", "no entries -> empty blob form");
+  assert.equal(strBytes("").toString("hex"), "00000000", "empty propval");
+  const cases: Array<[string, Buffer]> = [
+    ["0100000004000000466c61670301", attrBlob([attrEntry("Flag", 0x03, Buffer.from([1]))])],
+    ["01000000080000004772656574696e67020500000048656c6c6f", attrBlob([attrEntry("Greeting", 0x02, strBytes("Hello"))])],
+    ["01000000060000004e756d62657206000000000000f83f", attrBlob([attrEntry("Number", 0x06, f64le(1.5))])],
+    ["010000000400000054696e740f00000000cdcccc3e0000803f", attrBlob([attrEntry("Tint", 0x0F, Buffer.concat([f32le(0), f32le(102 / 255), f32le(1)]))])],
+    ["010000000400000053697a65090000f642c8010000", attrBlob([attrEntry("Size", 0x09, Buffer.concat([f32le(123), u32le(456)]))])],
+    ["0100000003000000506f730a0000803f020000000000404004000000", attrBlob([attrEntry("Pos", 0x0A, Buffer.concat([f32le(1), u32le(2), f32le(3), u32le(4)]))])],
+    ["0100000006000000426f756e64731c000020410000a0410000f04100002042", attrBlob([attrEntry("Bounds", 0x1C, Buffer.concat([f32le(10), f32le(20), f32le(30), f32le(40)]))])],
+    ["01000000060000004f666673657411000020410000a0410000f041", attrBlob([attrEntry("Offset", 0x11, Buffer.concat([f32le(10), f32le(20), f32le(30)]))])],
+    ["010000000500000044656c746110000020410000a041", attrBlob([attrEntry("Delta", 0x10, Buffer.concat([f32le(10), f32le(20)]))])],
+    ["010000000500000053686164650eec030000", attrBlob([attrEntry("Shade", 0x0E, u32le(1004))])],
+    ["010000000500000052616e67651b000020410000a041", attrBlob([attrEntry("Range", 0x1B, Buffer.concat([f32le(10), f32le(20)]))])],
+    ["01000000030000004d617415080000004d6174657269616c02000000", attrBlob([attrEntry("Mat", 0x15, Buffer.concat([strBytes("Material"), u32le(2)]))])],
+    // CFrame B1 v1 emitted form: position f32s, rotation id 0x00, identity 3x3.
+    ["01000000090000005472616e73666f726d140000803f0000004000004040000000803f0000000000000000000000000000803f0000000000000000000000000000803f",
+      attrBlob([attrEntry("Transform", 0x14, Buffer.concat([
+        f32le(1), f32le(2), f32le(3), Buffer.from([0]),
+        f32le(1), f32le(0), f32le(0), f32le(0), f32le(1), f32le(0), f32le(0), f32le(0), f32le(1),
+      ]))])],
+    // NumberSequence inner order: Envelope, Time, Value per keypoint.
+    ["01000000030000005365711703000000000000000000000000000000000000000000003f0000803f0000003f0000803f0000803f",
+      attrBlob([attrEntry("Seq", 0x17, Buffer.concat([
+        u32le(3),
+        f32le(0), f32le(0), f32le(0),
+        f32le(0), f32le(0.5), f32le(1),
+        f32le(0.5), f32le(1), f32le(1),
+      ]))])],
+    // ColorSequence: Envelope written 0, then Time, then Color3.
+    ["010000000400000043536571190100000000000000000000000000803f0000000000000000",
+      attrBlob([attrEntry("CSeq", 0x19, Buffer.concat([
+        u32le(1), f32le(0), f32le(0), f32le(1), f32le(0), f32le(0),
+      ]))])],
+    // Multi sorted: Alpha (Float64) before Zebra (Bool) regardless of insert order.
+    ["0200000005000000416c70686106000000000000f83f050000005a656272610301",
+      attrBlob([
+        attrEntry("Alpha", 0x06, f64le(1.5)),
+        attrEntry("Zebra", 0x03, Buffer.from([1])),
+      ])],
+  ];
+  for (const [hex, blob] of cases) {
+    assert.equal(blob.toString("hex"), hex, `Attributes vector ${hex.slice(0, 24)}...`);
+  }
+});
+
+test("A2 AttributesSerialize loader wiring: gate, injection, counters, no enumeration count", () => {
+  has(serializerBlock, "local function siEncodeAttributes(inst, ctx)", "attributes encoder");
+  has(serializerBlock, 'type(safeIndex(inst, "GetAttributes")) == "function"', "GetAttributes typeof gate");
+  has(serializerBlock, "ctx.attrApi", "gate cached once per export");
+  has(serializerBlock, "siBuffer ~= nil", "buffer gate for f32/f64 LE");
+  has(serializerBlock, 'if next(dict) == nil then return "" end', "zero-attribute fast path");
+  has(serializerBlock, "table.sort(keys)", "sorted-name deterministic encoding");
+  has(serializerBlock, "local function snum(x)", "strict numeric reads (never zero-fill)");
+  for (const id of ["0x02", "0x03", "0x06", "0x09", "0x0A", "0x0E", "0x0F", "0x10", "0x11", "0x14", "0x15", "0x17", "0x19", "0x1B", "0x1C", "0x21"]) {
+    has(serializerBlock, `string.char(${id})`, `inner type ${id}`);
+  }
+  has(serializerBlock, "bumpUnsupported(tv)", "unsupported values counted by typeof, never cast");
+  has(serializerBlock, "detail.capped.count", "512-attribute cap counter");
+  has(serializerBlock, "detail.capped.stringBytes", "1 MiB string cap counter");
+  has(serializerBlock, "detail.capped.keypoints", "4096-keypoint cap counter");
+  has(serializerBlock, "> 512", "attribute count cap");
+  has(serializerBlock, "> 1048576", "string-ish value cap");
+  has(serializerBlock, "> 4096", "keypoint cap");
+  has(serializerBlock, "attrsEncoded", "attrsEncoded counter");
+  // Merge-layer injection + readColumnValue integration (A2 §5.1/5.2).
+  has(serializerBlock, 'result.props[#result.props + 1] = { "AttributesSerialize", "01" }', "merge-layer AttributesSerialize injection");
+  has(serializerBlock, 'if serial == "AttributesSerialize" then', "readColumnValue special case");
+  has(serializerBlock, "pcall(siEncodeAttributes, inst, ctx)", "encoder pcall-wrapped at call site");
+  has(serializerBlock, 'return blob, true, "1d"', "XML eff-type BinaryString");
+  has(serializerBlock, 'return blob, true, "01"', "binary eff-type String");
+  // Enumeration-time counting deleted (A2 §5.4): no per-child GetAttributes.
+  assert.ok(!serializerBlock.includes("kid:GetAttributes()"), "enumeration GetAttributes counting removed");
+  assert.ok(!serializerBlock.includes("if hasAny then ctx.skipped.attributes"), "old enumeration semantics removed");
+});
+
+test("A3 Terrain: classic grids passthrough pinned, expanded/materialColors honestly counted", () => {
+  const terrainLine: string = dbBlock.split("\n").find((l: string): boolean => l.startsWith('["Terrain"]')) ?? "";
+  has(terrainLine, '{"SmoothGrid","01",1}', "SmoothGrid classic passthrough");
+  has(terrainLine, '{"PhysicsGrid","01",1}', "PhysicsGrid classic passthrough");
+  has(terrainLine, '{"Materials","1c",1}', "Materials passthrough");
+  assert.ok(!terrainLine.includes("VoxelGridAssetContentMap"), "expanded 0x23 never emitted");
+  assert.ok(!terrainLine.includes("MaterialColors"), "MaterialColors never emitted");
+  assert.ok(!serializerBlock.includes('typeId == "23"'), "no faked 0x23 encoder");
+  has(serializerBlock, "tier2Deferred.materialColors", "MaterialColors skipped counter (unverified type id)");
+  has(serializerBlock, "tier2Deferred.terrainExpanded", "expanded terrain skipped counter (opaque 0x23)");
+  has(serializerBlock, 'pcall(ctx.hiddenFn, kid, "VoxelGridAssetContentMap")', "expanded presence hidden probe");
+  has(serializerBlock, "terrainExpanded or 0) > 0", "expanded loss marks export incomplete");
+  has(serializerBlock, "materialColors or 0) > 0", "MaterialColors loss marks export incomplete");
+});
+
+// Stall fix (B3 live stall at ModuleScript column): raced dedupe key,
+// viable budget floor with placeholder degradation, orphan cap, and
+// oldest-half cache eviction so clone-heavy collections finish.
+test("stall fix: raced dedupe key, orphan cap, budget floor, heartbeat column", () => {
+  has(serializerBlock, "local function raceSpawn(fn, timeoutMs)", "shared bounded race helper");
+  has(serializerBlock, "local function pruneOrphans()", "orphan pruning");
+  has(serializerBlock, "pruneOrphans() >= 4", "orphan cap gates new decompiles");
+  has(serializerBlock, "ctx.scriptOrphans[#ctx.scriptOrphans + 1] = state", "timed-out threads registered as orphans");
+  has(serializerBlock, "math.max(200, allocMs)", "200ms viable per-script floor");
+  has(serializerBlock, "if remainingMs <= 0 then", "exhausted hard budget -> counted placeholder, no spawn");
+  has(serializerBlock, "ctx.currentColumn = cn .. \".\" .. serial", "progress heartbeat names current column");
+  has(serializerBlock, "msg.column = ctx.currentColumn", "progress message carries column");
+  has(serializerBlock, "msg.scriptsDone", "progress message carries decompiled/dedup count");
+  assert.ok(!serializerBlock.includes("math.max(25, allocMs)"), "old 25ms starvation floor removed");
+});
+
+test("B1 dedupe/budget: hash key, bounded cache, streamed emission preserved", () => {
+  has(serializerBlock, 'resolveName("getscripthash")', "getscripthash scan-gated");
+  has(serializerBlock, '"h:" .. tostring(h)', "getscripthash key form");
+  has(serializerBlock, '"b:" .. h2', "bytecode-hash fallback key form");
+  has(serializerBlock, 'pcall(ctx.cryptHashFn, bc0, "md5")', "bytecode md5 fallback");
+  has(serializerBlock, "ctx.scriptDedupeOrder", "dedupe insertion order for oldest-first eviction");
+  has(serializerBlock, "ctx.scriptOrphans", "timed-out decompile/key orphan registry");
+  has(serializerBlock, "local budgetTimeoutMs", "budget-allocated per-script timeout");
+  has(serializerBlock, "siEmitChunkHeader(ctx, \"PROP\", totalLen)", "streamed string-column emission preserved");
+  has(serializerBlock, "siSinkEmit(ctx, siStrBytes(tostringSafe(values[vi])))", "per-value streamed spool (no retaining all sources)");
 });

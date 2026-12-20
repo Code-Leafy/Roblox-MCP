@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { registerTools } from "../dist/tools.js";
 import { VirtualFS } from "../dist/host/vfs.js";
-import { createBridge } from "../dist/bridge.js";
+import { createBridge, BRIDGE_PROTOCOL_VERSION } from "../dist/bridge.js";
 import { ScriptLibrary } from "../dist/multi/scriptLibrary.js";
 import { ResultCache } from "../dist/perf/cache.js";
 import { GameProfileStore } from "../dist/analyze/profile.js";
@@ -382,6 +382,35 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }, opts: Setu
           },
         };
       }
+      if (root === "sim:counters") {
+        // B1 loader shape: always-on Content 0x22 + AttributesSerialize +
+        // honest Terrain counters, complete:false because Tier-2 loss occurred.
+        const artifactPath = path.join(candDir, `${exportId}.rbxl`);
+        writeFileSync(artifactPath, fixture);
+        return {
+          ok: true,
+          value: {
+            ok: true, exportId, engine: "builtin", transport: "fs", format: "binary",
+            compression: "none", sstrHash: "zero", complete: false,
+            artifactPath, artifactName: `${exportId}.rbxl`, sizeBytes: fixture.length, sha256: null,
+            instancesEnumerated: 4, instancesWritten: 4, classes: 3,
+            props: { written: 17, discoveredExtra: 0 },
+            attrsEncoded: 5,
+            scripts: {
+              total: 3, decompiled: 2, placeholders: { decompile_failed: 1 },
+              bytecodeStored: 0, serverAbsent: 1, dedupHits: 2,
+            },
+            skipped: {
+              tier2Deferred: { content: 3, terrainVoxel: 1, terrainExpanded: 2, materialColors: 4, unionMesh: 0 },
+              attributes: 0,
+              attributesDetail: { readFailed: 0, unsupported: {}, invalidName: 0, capped: { count: 0, stringBytes: 0, keypoints: 0 } },
+              propReadFailed: 0, typeMismatch: 0, hiddenReadFailed: 0, unknownClass: 1, vanished: 0,
+            },
+            elapsedMs: 42,
+            attempts: [{ engine: "builtin", outcome: "ok" }],
+          },
+        };
+      }
       const artifactPath = path.join(candDir, `${exportId}.rbxl`);
       writeFileSync(artifactPath, fixture);
       return {
@@ -530,6 +559,88 @@ test("export: clamps caps, derives bridge timeout, success persists R4 record", 
   assert.ok(!String(body.artifactPath).endsWith(".partial"), "export artifactPath is never a synthesized .partial");
 });
 
+test("export: B1 fidelity counters survive host handler verbatim; complete:false stays success; no option added", async (t) => {
+  const s = await setup(t);
+  const res = await s.handlers.get("saveinstance_export")!({ root: "sim:counters", confirm: true });
+  assert.notEqual(res.isError, true, "complete:false export is still a success result");
+  const body = textOf(res);
+  assert.equal(body.ok, true);
+  assert.equal(body.complete, false, "loader complete:false survives verbatim (never coerced to true)");
+  assert.deepEqual(body.skipped, {
+    tier2Deferred: { content: 3, terrainVoxel: 1, terrainExpanded: 2, materialColors: 4, unionMesh: 0 },
+    attributes: 0,
+    attributesDetail: { readFailed: 0, unsupported: {}, invalidName: 0, capped: { count: 0, stringBytes: 0, keypoints: 0 } },
+    propReadFailed: 0, typeMismatch: 0, hiddenReadFailed: 0, unknownClass: 1, vanished: 0,
+  }, "skipped passes through verbatim (no strip/rename/clamp)");
+  const tier2 = (body.skipped as Record<string, unknown>).tier2Deferred as Record<string, number>;
+  assert.deepEqual(
+    Object.keys(tier2),
+    ["content", "terrainVoxel", "terrainExpanded", "materialColors", "unionMesh"],
+    "tier2Deferred counter keys intact (Content 0x22 / Terrain honest counters)",
+  );
+  assert.equal(tier2.content, 3, "content = per-value Object degradations (A1 §4)");
+  assert.equal(tier2.terrainVoxel, 1, "terrainVoxel counter");
+  assert.equal(tier2.terrainExpanded, 2, "terrainExpanded counter");
+  assert.equal(tier2.materialColors, 4, "materialColors counter");
+  assert.equal(tier2.unionMesh, 0, "unionMesh counter");
+  assert.equal(body.attrsEncoded, 5, "attrsEncoded = AttributesSerialize-encoded instances");
+  assert.deepEqual(body.props, { written: 17, discoveredExtra: 0 }, "props summary intact");
+  assert.deepEqual(body.scripts, {
+    total: 3, decompiled: 2, placeholders: { decompile_failed: 1 },
+    bytecodeStored: 0, serverAbsent: 1, dedupHits: 2,
+  }, "scripts block intact incl. dedupHits");
+  assert.equal((body.scripts as Record<string, unknown>).dedupHits, 2, "dedupHits passthrough");
+  // Dispatched payload: frozen §9.2 keys only — B2 added no serializer option.
+  const call = lastSiCall(s.calls);
+  assert.deepEqual(
+    Object.keys(call.payload).sort(),
+    ["artifactRelHint", "chunkBytes", "engine", "exportId", "format", "maxBytes", "maxInstances", "root", "scripts", "timeBudgetMs"],
+    "loader payload carries no new option key",
+  );
+  assert.deepEqual(
+    Object.keys(call.payload.scripts as Record<string, unknown>).sort(),
+    ["mode", "perScriptTimeoutMs", "saveBytecodeIfNoDecompile"],
+    "scripts payload keys unchanged",
+  );
+  // R4 record keeps complete:false for correlation (counters stay on the tool result).
+  assert.equal(typeof body.recordPath, "string");
+  const record = JSON.parse(await s.exportsVfs.readfile(body.recordPath as string)) as Record<string, unknown>;
+  assert.equal(record.complete, false, "persisted R4 record keeps loader complete:false");
+  assert.equal(record.engine, "builtin");
+  assert.equal(record.artifactPath, body.artifactPath);
+});
+
+test("export: older loader without fidelity counters produces no synthesized counters", async (t) => {
+  const s = await setup(t);
+  const body = textOf(await s.handlers.get("saveinstance_export")!({ confirm: true }));
+  assert.equal(body.ok, true);
+  assert.equal(body.complete, true);
+  assert.equal(body.skipped, undefined, "no invented skipped block");
+  assert.equal(body.attrsEncoded, undefined, "no invented attrsEncoded");
+  assert.equal(body.props, undefined, "no invented props summary");
+  assert.equal(body.scripts, undefined, "no invented scripts block");
+});
+
+test("pins: 139 tool requirements / 76 listed startup / 63 gated, protocol 14, saveinstance_export ungated", () => {
+  assert.equal(BRIDGE_PROTOCOL_VERSION, "14", "bridge protocol unchanged by B1/B2");
+  const reqs = Object.values(TOOL_REQUIREMENTS);
+  assert.equal(reqs.length, 139, "139 TOOL_REQUIREMENTS entries");
+  assert.equal(new Set(reqs.map((r) => r.tool)).size, 139, "139 unique tool names");
+  const listed = reqs
+    .filter((r) => evaluateTool(r as never, { platform: "win32", clientPresent: false }).enabled)
+    .map((r) => r.tool);
+  assert.equal(listed.length, 76, "76 listed at startup (win32, no client)");
+  assert.equal(reqs.length - listed.length, 63, "63 gated tools hidden pre-connect");
+  assert.ok(listed.includes("saveinstance_export"), "saveinstance_export listed pre-connect");
+  assert.ok(listed.includes("saveinstance_retrieve"), "saveinstance_retrieve listed pre-connect");
+  const si = TOOL_REQUIREMENTS.saveinstance_export;
+  assert.equal(si.kind, "client-job");
+  assert.equal(si.alwaysListed, true);
+  assert.equal(si.platform, undefined, "not platform-gated");
+  assert.equal(si.capabilities, undefined, "public-API reads (GetAttributes/Content typeof) need no capability gate");
+  assert.equal(si.probes, undefined, "no probe gate");
+});
+
 test("export: unknown args (incl. legacy options) rejected typed, nothing dispatched", async (t) => {
   const s = await setup(t);
   for (const args of [
@@ -537,6 +648,7 @@ test("export: unknown args (incl. legacy options) rejected typed, nothing dispat
     { format: "yaml", confirm: true },
     { scripts: { bogus: true }, confirm: true },
     { root: "", confirm: true },
+    { includeTerrain: false, confirm: true },
   ]) {
     const before = s.calls.length;
     const res = await s.handlers.get("saveinstance_export")!(args);
