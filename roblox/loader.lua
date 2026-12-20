@@ -9274,7 +9274,10 @@ local function siCaptureScript(inst, className, ctx)
     -- Presence is not callable: the fetch is pcall-wrapped and proven by
     -- a string result with length > 0 (probe-once ctx.bytecodeFnWorks).
     if capturedBc ~= nil then return true end
-    if ctx.bytecodeFn == nil then return false end
+    if ctx.bytecodeFn == nil then
+      ctx.scripts.bytecodeCaptureUnavailable = (ctx.scripts.bytecodeCaptureUnavailable or 0) + 1
+      return false
+    end
     if pruneOrphans("key") >= 4 then
       ctx.scripts.bytecodeSkippedOrphanGate = (ctx.scripts.bytecodeSkippedOrphanGate or 0) + 1
       return false
@@ -9294,6 +9297,7 @@ local function siCaptureScript(inst, className, ctx)
       ctx.bytecodeFnWorks = true
       return true
     end
+    ctx.scripts.bytecodeCaptureUnavailable = (ctx.scripts.bytecodeCaptureUnavailable or 0) + 1
     return false
   end
   local function siEmbedBcPlaceholder(reason)
@@ -9307,9 +9311,15 @@ local function siCaptureScript(inst, className, ctx)
     if not ctx.saveBytecode then return nil end
     if capturedBc == nil then return nil end
     local remainingMsNow = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
-    if remainingMsNow <= 0 then return nil end
+    if remainingMsNow <= 0 then
+      ctx.scripts.bytecodeSkippedBudget = (ctx.scripts.bytecodeSkippedBudget or 0) + 1
+      return nil
+    end
     local md5hex = computeBcMd5(capturedBc)
-    if md5hex == nil then return nil end
+    if md5hex == nil then
+      ctx.scripts.bytecodeCaptureUnavailable = (ctx.scripts.bytecodeCaptureUnavailable or 0) + 1
+      return nil
+    end
     if ctx.bcB64Cache == nil then ctx.bcB64Cache = {} end
     local b64 = ctx.bcB64Cache[md5hex]
     if b64 ~= nil then
@@ -9357,12 +9367,19 @@ local function siCaptureScript(inst, className, ctx)
     return "--[[\n  saveinstance: source unavailable (reason=" .. cleanField(reason) .. ")\n  class=" .. cleanField(className) .. " path=" .. cleanField(path) .. "\n  bytecode-format: roblox-mcp-bc-b64/v1\n  bytecode-hash-alg: md5\n  bytecode-hash: b:" .. md5hex .. "\n  bytecode-len: " .. tostring(#capturedBc) .. "\n  bytecode-data:\n" .. table.concat(bodyParts, "\n") .. "\n]]"
   end
   local function negativeStore(key, entry)
-    -- Negative cache (A3 §1.4): metadata only (reason + bc hash/len,
-    -- never bytecode bytes), count-capped at 8192 with oldest-half
-    -- eviction on its own order/head -- separate from the 32MiB source
-    -- cache so failures can never evict real decompiled sources.
+    -- Negative cache (A3 §1.4 + live-retention fix): reason + bc hash/len
+    -- metadata, plus OPTIONAL retained bytecode bytes (entry.bc) so clones
+    -- of a failed unique embed without refetching. Bounds: per-entry
+    -- #bc <= 262144 retained (larger kept metadata-only), retained total
+    -- ctx.scriptNegativeBcBytes <= 33554432 across the 8192-entry cache;
+    -- oldest-half eviction releases retained bytes. Separate from the
+    -- 32MiB source cache so failures can never evict real sources.
     if ctx.scriptNegative == nil then ctx.scriptNegative = {} end
     if ctx.scriptNegativeOrder == nil then ctx.scriptNegativeOrder = {} end
+    local oldEntry = ctx.scriptNegative[key]
+    if oldEntry ~= nil and type(oldEntry.bc) == "string" then
+      ctx.scriptNegativeBcBytes = math.max(0, (ctx.scriptNegativeBcBytes or 0) - #oldEntry.bc)
+    end
     if ctx.scriptNegative[key] == nil then
       ctx.scriptNegativeOrder[#ctx.scriptNegativeOrder + 1] = key
       local cachedCount = #ctx.scriptNegativeOrder - (ctx.scriptNegativeHead or 1) + 1
@@ -9370,13 +9387,50 @@ local function siCaptureScript(inst, className, ctx)
         local dropTo = (ctx.scriptNegativeHead or 1) + math.floor(cachedCount / 2)
         for oi = (ctx.scriptNegativeHead or 1), dropTo - 1 do
           local victim = ctx.scriptNegativeOrder[oi]
-          if victim ~= nil then ctx.scriptNegative[victim] = nil end
+          if victim ~= nil then
+            local victimEntry = ctx.scriptNegative[victim]
+            if victimEntry ~= nil and type(victimEntry.bc) == "string" then
+              ctx.scriptNegativeBcBytes = math.max(0, (ctx.scriptNegativeBcBytes or 0) - #victimEntry.bc)
+            end
+            ctx.scriptNegative[victim] = nil
+          end
         end
         ctx.scriptNegativeHead = dropTo
       end
     end
+    if type(entry.bc) == "string" and entry.bc ~= "" and #entry.bc <= 262144 then
+      if (ctx.scriptNegativeBcBytes or 0) + #entry.bc > 33554432 then
+        entry.bc = nil
+      else
+        ctx.scriptNegativeBcBytes = (ctx.scriptNegativeBcBytes or 0) + #entry.bc
+      end
+    else
+      entry.bc = nil
+    end
     ctx.scriptNegative[key] = entry
     ctx.scripts.negativeStores = (ctx.scripts.negativeStores or 0) + 1
+  end
+  local function emitFailurePlaceholder(reason)
+    -- Capture-before-placeholder for every failure exit (live fix for the
+    -- orphan_gate embed gap, si-18063175): when embed is armed, capture
+    -- bytecode once via the raced key-pool fetch and embed BEFORE the
+    -- plain placeholder is returned -- including drain-exhausted gate
+    -- exits, where the decompile pool is full but the key pool is
+    -- independent. Skips counted distinctly: budget (remainingMs<=0,
+    -- no time to capture), capture unavailable/timeout/gate (in
+    -- captureBcOnce), encode failure (in siEmbedBcPlaceholder).
+    local text, kind = placeholder(reason)
+    if not ctx.saveBytecode then return text, kind end
+    local remainingNow = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
+    if remainingNow <= 0 then
+      ctx.scripts.bytecodeSkippedBudget = (ctx.scripts.bytecodeSkippedBudget or 0) + 1
+      return text, kind
+    end
+    if capturedBc == nil then captureBcOnce() end
+    if capturedBc == nil then return text, kind end
+    local embText = siEmbedBcPlaceholder(reason)
+    if embText ~= nil then return embText, "placeholder" end
+    return text, kind
   end
   local dedupeKey = nil
   if ctx.scriptHashFn ~= nil or (ctx.bytecodeFn ~= nil and ctx.cryptHashFn ~= nil) then
@@ -9440,6 +9494,15 @@ local function siCaptureScript(inst, className, ctx)
       ctx.scripts.negativeHits = (ctx.scripts.negativeHits or 0) + 1
       local negText, negKind = placeholder(negEntry.reason)
       if ctx.saveBytecode then
+        -- Reuse bytecode retained in the negative entry (bounded, see
+        -- negativeStore) when its hash verifies; else refetch once.
+        if capturedBc == nil and type(negEntry.bc) == "string" and negEntry.bc ~= "" then
+          local retainedMd5 = computeBcMd5(negEntry.bc)
+          if negEntry.bcHash == nil or retainedMd5 == nil or retainedMd5 == negEntry.bcHash then
+            capturedBc = negEntry.bc
+            capturedBcLen = #capturedBc
+          end
+        end
         if capturedBc == nil then captureBcOnce() end
         if capturedBc ~= nil then
           local negMd5 = computeBcMd5(capturedBc)
@@ -9567,7 +9630,7 @@ local function siCaptureScript(inst, className, ctx)
     local remainingUniques = math.max(1, math.floor(remainingScripts * ratio))
     if remainingMs <= 0 then
       if className == "Script" then return placeholder("server_only") end
-      return placeholder("decompile_timeout_budget_exhausted")
+      return emitFailurePlaceholder("decompile_timeout_budget_exhausted")
     end
     local allocMs = math.floor(remainingMs / remainingUniques)
     local floor1 = math.min(1000, callerCap)
@@ -9577,12 +9640,12 @@ local function siCaptureScript(inst, className, ctx)
     end
     if remainingMs < cap1 then
       if className == "Script" then return placeholder("server_only") end
-      return placeholder("decompile_timeout_alloc_exceeded")
+      return emitFailurePlaceholder("decompile_timeout_alloc_exceeded")
     end
   end
   if not drainWait("decompile") then
     if className == "Script" then return placeholder("server_only") end
-    return placeholder("decompile_timeout_orphan_gate")
+    return emitFailurePlaceholder("decompile_timeout_orphan_gate")
   end
   -- Attempt-based estimator (A3 §1.7): count distinct attempted uniques
   -- BEFORE rung 1 spawns -- once per first-seen dedupeKey, once per
@@ -9738,18 +9801,15 @@ local function siCaptureScript(inst, className, ctx)
     if className == "Script" and (finalReason == "decompile_failed" or finalReason == "decompile_timeout_alloc_exceeded" or finalReason == "decompile_timeout_orphan_gate") then
       return placeholder("server_only")
     end
+    local finalText, finalKind = emitFailurePlaceholder(finalReason)
     if finalStoreNegative then
       if dedupeKey ~= nil then
-        negativeStore(dedupeKey, { reason = finalReason, bcHash = computeBcMd5(capturedBc), bcLen = capturedBcLen })
+        local retainBc = nil
+        if ctx.saveBytecode then retainBc = capturedBc end
+        negativeStore(dedupeKey, { reason = finalReason, bcHash = computeBcMd5(capturedBc), bcLen = capturedBcLen, bc = retainBc })
       else
         ctx.scripts.negativeSkippedNoKey = (ctx.scripts.negativeSkippedNoKey or 0) + 1
       end
-    end
-    local finalText, finalKind = placeholder(finalReason)
-    if ctx.saveBytecode then
-      if capturedBc == nil then captureBcOnce() end
-      local embText = siEmbedBcPlaceholder(finalReason)
-      if embText ~= nil then return embText, "placeholder" end
     end
     return finalText, finalKind
   end
@@ -9760,10 +9820,10 @@ local function siCaptureScript(inst, className, ctx)
       return bc, "bytecode"
     end
     if className == "Script" then return placeholder("server_only") end
-    return placeholder("decompile_failed")
+    return emitFailurePlaceholder("decompile_failed")
   end
   if className == "Script" then return placeholder("server_only") end
-  return placeholder("decompile_unavailable")
+  return emitFailurePlaceholder("decompile_unavailable")
 end
 
 -- GENERATED from rojo-rbx/rbx-dom@9b2a1d286a23f997e2f106b66132842b02408275 database.json + patches/*.yml (MIT, The Rojo Developers) by scripts/gen-saveinstance-db.mjs — do not edit by hand. See attribution.md.
@@ -11601,6 +11661,7 @@ local function siNewCtx(payload, transport)
     bytecodeRetryAttempts = 0, bytecodeRetrySuccess = 0, bytecodeRetryUnsupported = 0,
     bytecodeCaptured = 0, bytecodeBytes = 0, bytecodeInstances = 0, bytecodeDedupeHits = 0, bytecodeEncodeMs = 0,
     bytecodeFetchTimeouts = 0, bytecodeEncodeFailures = 0, bytecodeSkippedOrphanGate = 0,
+    bytecodeCaptureUnavailable = 0, bytecodeSkippedBudget = 0,
     budgetRescaled = false }
   ctx.scriptDedupe = {}
   ctx.scriptDedupeBytes = 0
@@ -11617,6 +11678,7 @@ local function siNewCtx(payload, transport)
   ctx.scriptNegative = {}
   ctx.scriptNegativeOrder = {}
   ctx.scriptNegativeHead = 1
+  ctx.scriptNegativeBcBytes = 0
   ctx.scriptAttemptedKeys = {}
   ctx.scriptTemplateSeen = {}
   ctx.bcB64Cache = {}

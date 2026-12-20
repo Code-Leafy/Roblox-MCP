@@ -778,7 +778,7 @@ test("B1 pipeline order: key -> dedupe -> negative -> template -> budget -> drai
     ["key stage", 'ctx.scripts.keySkippedOrphanGate'],
     ["negative hit", 'ctx.scriptNegative[dedupeKey]'],
     ["template stage", 'ctx.scriptTemplateSeen[templateKey] ='],
-    ["budget stage", 'return placeholder("decompile_timeout_budget_exhausted")'],
+    ["budget stage", 'return emitFailurePlaceholder("decompile_timeout_budget_exhausted")'],
     ["drain gate", 'if not drainWait("decompile") then'],
     ["estimator increment", 'ctx.scriptAttemptedKeys[dedupeKey] = true'],
     ["ladder", 'local rungCaps = { cap1, cap2, cap3 }'],
@@ -812,7 +812,7 @@ test("B1 drain-wait bounds + separate pools (500ms / 5s episode / <=120s export,
   has(serializerBlock, '"key")', "key-pool races");
   has(serializerBlock, '"decompile")', "decompile-pool races");
   // Gate exhaustion emits the distinct reason, stores no negative entry.
-  has(captureBlock, 'return placeholder("decompile_timeout_orphan_gate")', "drain exhaustion reason at the pre-ladder gate");
+  has(captureBlock, 'return emitFailurePlaceholder("decompile_timeout_orphan_gate")', "drain exhaustion reason at the pre-ladder gate (capture-before-placeholder)");
 });
 
 test("B1 split reasons + envelope counters (attempted, timeoutsByReason, mirrors, histogram)", () => {
@@ -825,6 +825,7 @@ test("B1 split reasons + envelope counters (attempted, timeoutsByReason, mirrors
     "bytecodeRetryAttempts = 0", "bytecodeRetrySuccess = 0", "bytecodeRetryUnsupported = 0",
     "bytecodeCaptured = 0", "bytecodeBytes = 0", "bytecodeInstances = 0", "bytecodeDedupeHits = 0", "bytecodeEncodeMs = 0",
     "bytecodeFetchTimeouts = 0", "bytecodeEncodeFailures = 0", "bytecodeSkippedOrphanGate = 0",
+    "bytecodeCaptureUnavailable = 0", "bytecodeSkippedBudget = 0",
     "budgetRescaled = false",
   ]) {
     has(serializerBlock, field, `scripts envelope field ${field}`);
@@ -864,7 +865,7 @@ test("B1 estimator + floor: attempt-based ratio, 1000ms floor, large-class 2000m
   has(serializerBlock, "if allocMs < floor1 then cap1 = floor1 else cap1 = math.min(allocMs, callerCap) end", "cap1 formula (never raises a smaller caller cap)");
   has(serializerBlock, "capturedBcLen > 65536", "size class L gate");
   has(serializerBlock, "cap1 = math.min(math.max(cap1, 2000), callerCap)", "2000ms floor for known-large, bounded by caller cap");
-  has(captureBlock, 'return placeholder("decompile_timeout_alloc_exceeded")', "alloc_exceeded when remainingMs < cap1");
+  has(captureBlock, 'return emitFailurePlaceholder("decompile_timeout_alloc_exceeded")', "alloc_exceeded when remainingMs < cap1 (capture-before-placeholder)");
 });
 
 test("B1 retry ladder: 1s -> 3s -> min(callerCap,10s), capture-once, overload breaker, error is final", () => {
@@ -917,7 +918,8 @@ test("B1 embed contract roblox-mcp-bc-b64/v1: markers, 76-char wrap, sanitize, e
   // Embed fires on failure WITH a decompiler present (the :10941 inert
   // bug fix): saveBytecode gate + capture + embed at final failure.
   has(captureBlock, "if capturedBc == nil then captureBcOnce() end", "embed fetch captured once at final failure");
-  has(captureBlock, "local embText = siEmbedBcPlaceholder(finalReason)", "embed attempted at final failure");
+  has(captureBlock, "local embText = siEmbedBcPlaceholder(reason)", "embed attempted inside emitFailurePlaceholder (every failure exit)");
+  has(captureBlock, "local finalText, finalKind = emitFailurePlaceholder(finalReason)", "ladder-exhausted final failure routed through the capture helper");
   has(serializerBlock, "scriptsOpt.saveBytecodeIfNoDecompile == true", "embed default OFF (explicit true only)");
   has(serializerBlock, "ctx.bytecodeMode = ctx.saveBytecode and ctx.decompileFn == nil and ctx.bytecodeFn ~= nil", "bytecodeMode raw path unchanged (A3 D9)");
   // bytecodeStored stays truthful: only the raw bytecodeMode path counts.
@@ -959,6 +961,66 @@ test("B1 no-poisoning: negative/b64/drain state stays off the merge layer and ou
     assert.ok(!mergedBlock.includes(token), `siMergedProps untouched by ${token}`);
   }
   // Negative metadata never stores bytecode bytes.
-  has(captureBlock, "negativeStore(dedupeKey, { reason = finalReason, bcHash = computeBcMd5(capturedBc), bcLen = capturedBcLen })", "negative entry is metadata only");
-  assert.ok(!serializerBlock.includes("scriptNegative[key] = capturedBc"), "bytecode bytes never enter the negative cache");
+  has(captureBlock, "negativeStore(dedupeKey, { reason = finalReason, bcHash = computeBcMd5(capturedBc), bcLen = capturedBcLen, bc = retainBc })", "negative entry carries bounded retained bytecode");
+  has(captureBlock, "if ctx.saveBytecode then retainBc = capturedBc end", "bytecode retained only when embed armed");
+  assert.ok(!serializerBlock.includes("scriptNegative[key] = capturedBc"), "retention goes through bounded negativeStore, never a direct unbounded write");
+});
+
+// Live fix (si-18063175-852635): orphan_gate exits preceded bytecode
+// capture, so on getscripthash executors (no retained bc0) gate-exit
+// placeholders could never embed (1/1,122 covered vs 15/15 ladder-exhausted).
+// Every failure exit now captures-before-placeholder via the shared helper.
+test("live-fix: capture-before-placeholder at every failure exit (orphan_gate first)", () => {
+  // Helper defined once, before all exits; inside it the order is
+  // count (placeholder) -> capture (captureBcOnce) -> embed.
+  const helperIdx: number = captureBlock.indexOf("local function emitFailurePlaceholder(reason)");
+  assert.ok(helperIdx > 0, "emitFailurePlaceholder helper exists");
+  const helperBlock: string = captureBlock.slice(helperIdx, captureBlock.indexOf("local dedupeKey", helperIdx));
+  const countIdx: number = helperBlock.indexOf("local text, kind = placeholder(reason)");
+  const captureIdx: number = helperBlock.indexOf("if capturedBc == nil then captureBcOnce() end");
+  const embedIdx: number = helperBlock.indexOf("local embText = siEmbedBcPlaceholder(reason)");
+  assert.ok(countIdx >= 0 && captureIdx > countIdx && embedIdx > captureIdx, "helper counts, captures once, then embeds");
+  // Every failure exit routes through the helper -- no bare timeout returns.
+  for (const reason of ["decompile_timeout_budget_exhausted", "decompile_timeout_alloc_exceeded", "decompile_timeout_orphan_gate", "decompile_unavailable", "decompile_failed"]) {
+    has(captureBlock, `emitFailurePlaceholder("${reason}")`, `${reason} routed through capture helper`);
+    assert.ok(!captureBlock.includes(`return placeholder("${reason}")`), `no bare placeholder return for ${reason}`);
+  }
+  has(captureBlock, "local finalText, finalKind = emitFailurePlaceholder(finalReason)", "ladder-exhausted race/failed routed through helper");
+  // Ordering at the orphan gate itself: drain exhausts, THEN capture+embed.
+  const drainIdx: number = captureBlock.indexOf('if not drainWait("decompile") then');
+  const gateExitIdx: number = captureBlock.indexOf('return emitFailurePlaceholder("decompile_timeout_orphan_gate")');
+  assert.ok(drainIdx >= 0 && gateExitIdx > drainIdx, "orphan_gate exit follows drain-wait and captures before plain");
+  assert.ok(helperIdx < gateExitIdx, "helper defined before the gate exit");
+  // bc0 retention on the bytecode+hash key path feeds the same capture.
+  has(captureBlock, 'return "b:" .. h2, bc0', "key race retains bc0 for downstream capture");
+  // Capture races on the independent KEY pool (never the exhausted
+  // decompile pool), so a closed decompile gate cannot block it.
+  has(captureBlock, 'end, 250, "key")', "captureBcOnce races on key pool at 250ms");
+});
+
+test("live-fix: distinct capture-skip counters (budget vs unavailable), never silently plain", () => {
+  has(serializerBlock, "bytecodeCaptureUnavailable = 0, bytecodeSkippedBudget = 0", "new distinct skip counters initialized");
+  const unavailableIncrements: number = (serializerBlock.match(/bytecodeCaptureUnavailable = \(ctx\.scripts\.bytecodeCaptureUnavailable or 0\) \+ 1/g) ?? []).length;
+  assert.ok(unavailableIncrements >= 3, `capture-unavailable counted at no-fn, bad-result, and no-md5 sites (got ${unavailableIncrements})`);
+  const budgetIncrements: number = (serializerBlock.match(/bytecodeSkippedBudget = \(ctx\.scripts\.bytecodeSkippedBudget or 0\) \+ 1/g) ?? []).length;
+  assert.ok(budgetIncrements >= 2, `budget-skip counted at helper gate and embed gate (got ${budgetIncrements})`);
+  has(captureBlock, "if remainingNow <= 0 then", "helper budget gate before capture");
+  // Existing distinct counters stay truthful on the new paths.
+  has(captureBlock, "ctx.scripts.bytecodeFetchTimeouts = (ctx.scripts.bytecodeFetchTimeouts or 0) + 1", "capture race timeout counted");
+  has(captureBlock, "ctx.scripts.bytecodeSkippedOrphanGate = (ctx.scripts.bytecodeSkippedOrphanGate or 0) + 1", "key-pool gate skip counted");
+  has(captureBlock, "ctx.scripts.bytecodeCaptured = (ctx.scripts.bytecodeCaptured or 0) + 1", "orphan-path first captures count bytecodeCaptured");
+  has(captureBlock, "ctx.scripts.bytecodeDedupeHits = (ctx.scripts.bytecodeDedupeHits or 0) + 1", "clone captures hit b64 cache count dedupe hits");
+});
+
+test("live-fix: negative-cache bytecode retention bounds (256KiB/entry, 32MiB total, oldest-first)", () => {
+  has(serializerBlock, "ctx.scriptNegativeBcBytes = 0", "retained-bytes total initialized on ctx");
+  has(serializerBlock, "#entry.bc <= 262144", "per-entry retention cap 262144 B");
+  has(serializerBlock, "(ctx.scriptNegativeBcBytes or 0) + #entry.bc > 33554432", "total retention cap 33554432 B");
+  has(serializerBlock, "ctx.scriptNegativeBcBytes = math.max(0, (ctx.scriptNegativeBcBytes or 0) - #victimEntry.bc)", "eviction releases retained bytes");
+  has(serializerBlock, "ctx.scriptNegativeBcBytes = math.max(0, (ctx.scriptNegativeBcBytes or 0) - #oldEntry.bc)", "overwrite releases prior retained bytes");
+  has(serializerBlock, "entry.bc = nil", "over-bound entries degrade to metadata-only");
+  // Negative-hit clones reuse retained bytes (hash-verified) before refetch.
+  has(captureBlock, "capturedBc = negEntry.bc", "negative hit reuses retained bytecode");
+  has(captureBlock, "local retainedMd5 = computeBcMd5(negEntry.bc)", "retained bytecode hash-verified before reuse");
+  has(captureBlock, "if capturedBc == nil then captureBcOnce() end", "refetch only when no retained bytes");
 });

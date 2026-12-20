@@ -318,3 +318,233 @@ embeddedFound:0`, but that is the walker's number, not the tool's — not claime
   `saveinstance_bytecode_extract` in the roblox namespace before that run, so extraction is
   verified live in the same session. A pre-dispatch PlaceId assertion + mid-run detach alarm
   (lastSeen age in status) would have caught both failure modes minutes earlier.
+
+## Addendum 2: embed-on re-run (attempt 2 — COMPLETED, embed exercised live, coverage 1.32%)
+
+- **Place deviation (recorded):** this run exported **place 16281300371**, not the baseline
+  place 13772394625. Both are Blade Ball (`gameId=4777817887`, same universe — verified live via
+  executor_execute: placeId/gameId match coordinator bootstrap; signature controller
+  `ReplicatedStorage.Assets.UI.HalloweenGacha` found by my scan; 10 players at verify time,
+  coordinator reported 11 at bootstrap). Loader was bootstrapped by coordinator via Frost direct
+  (Frost#6241); I re-verified attach, reloaded via HttpGet (560,814 B → new key Frost#6534), and
+  dispatched the identical corrected options exactly once.
+- **Comparability (quantified, not assumed):** instances 155,090 vs baseline 150,392 (+3.1%) and
+  vs embed-off run 152,810; script sources 46,592 vs 45,819 (+1.7%); ModuleScript sources 44,865
+  vs 44,838 (baseline) — near-identical; **distinct real hashes 26,829 — identical to the
+  embed-off run**; total failure population **identical (1,136: orphan_gate 1,122 + failed 12 +
+  race 2)**. Drift is concentrated in LocalScript count (1,641 here vs 936 baseline / 895
+  embed-off — all real either way). Verdict: rates below are same-population rates and comparable
+  to baseline/embed-off within place drift; denominators are this place's own counts.
+
+### Artifact
+
+- **Path:** `%LOCALAPPDATA%\Frost\data\Workspace\.roblox-mcp\exports\si-18063175-852635.rbxl`
+- **Size:** 135,188,196 B · **SHA-256:** `ee142b8fcb2e47c35debb3db111a696fba99b38f1c89c6fe02ca4e81e266eefd`
+- **Framing:** exact-EOF ✓ — 315 classes / 155,090 instances; 1 SSTR / 315 INST / 3,668 PROP /
+  1 PRNT (155,090 pairs) / 1 END; 0 compressed chunks; walker ends exactly at EOF, no error.
+- **Wall:** dispatch 13:38:27.7Z → saved-line 13:51:32Z; loader final `elapsedMs=784,963`
+  (phase done, scriptsDone=62,820). Source column alone: ~583 s to `ModuleScript.Source`
+  progress (vs 287 s embed-off) — embed capture/encode roughly doubled export wall. No detach
+  this attempt; heartbeat fresh at every poll; pending 1→0 at completion. Client detach retry
+  budget unused.
+
+### Sources by class
+
+| Class | Sources | Real | Distinct real | Placeholders |
+|---|---:|---:|---:|---:|
+| ModuleScript | 44,865 | 43,729 (97.47%) | 26,643 | 1,136 |
+| LocalScript | 1,641 | 1,641 (100%) | 158 | 0 |
+| Script | 86 | 86 (100%) | 29 | 0 |
+| **Total** | **46,592** | **45,456 (97.58%)** | **26,829** | **1,136** |
+
+### Placeholders by reason — plain vs bytecode-carrying (walker, every embed decode-verified)
+
+| Reason | Total | Plain (no bytecode) | Embedded (verified) |
+|---|---:|---:|---:|
+| `decompile_timeout_orphan_gate` | 1,122 | **1,121** | 1 |
+| `decompile_failed` | 12 | 0 | 12 |
+| `decompile_timeout_race` | 2 | 0 | 2 |
+| `decompile_timeout_alloc_exceeded` / `_budget_exhausted` | 0 | 0 | 0 |
+| **Total failures** | **1,136** | **1,121** | **15** |
+
+- **Decode-verify (every block): 15/15 PASS** — strict standard-alphabet b64, canonical
+  round-trip (`Buffer.toString('base64')` equality), decoded length == `bytecode-len`, md5 ==
+  `bytecode-hash`. 0 verify failures. This proves the Luau embed emission + A2 §8 contract live
+  on this executor (encoder proven, format parseable by an independent walker).
+- **Deduped bytecode uniques:** 15 (all distinct hashes; no clone-sharing among embedded —
+  unique bytes == per-instance bytes). **Total bytecode bytes: 3,658,767** (raw, pre-b64).
+- **Bytecode coverage of ALL failures: 15 / 1,136 = 1.32%** (target 100% — **FAIL**).
+  **Direct answer: NO, the orphan_gate tail did not get bytecode** — 1,121 of 1,122 remain
+  plain. What embedded is exactly the ladder-exhausted population (failed 12 + race 2, all
+  carry verified bytecode) plus 1 orphan_gate instance.
+- **Mechanism (loader code, consistent with the numbers):** embed requires `capturedBc`
+  (`siEmbedBcPlaceholder`, loader.lua:9085ff). Ladder-exhausted failures capture bytecode via
+  capture-once for retries, so they embed. Orphan-gate exits return a placeholder **before**
+  the ladder/capture stage, and on `getscripthash` executors the key race never fetches
+  bytecode (`bc0` retention exists only on the bytecode+hash fallback path, §1.2) — so
+  `capturedBc` is nil at gate exit and embed returns nil. The 1 embedded orphan_gate instance
+  is the exception consistent with a retained `capturedBc` on that capture. This is the
+  getscripthash-only gap: embed coverage is bounded by "failures that reached the ladder",
+  not by encoder/fetch health. (Envelope counters `bytecodeFetchTimeouts`/
+  `bytecodeEncodeFailures`/`bytecodeSkippedOrphanGate` were again in the lost shim-timeout
+  envelope — walker-visible failure reason for all 1,121 plain is exclusively orphan_gate;
+  no encode/fetch failure is separately observable in the artifact.)
+- **Plain-placeholder rate: 1,121 / 46,592 = 2.41%** (target <1% — **FAIL**, marginally better
+  than embed-off 2.48% only by the 15 embeds; the rate problem is the orphan-gate tail, unchanged).
+- **Window check:** longest plain run **234** (ModuleScript indexes 44,467–44,700, tail — same
+  signature as embed-off); **0/100 buckets full**; worst bucket 99.28% plain. PASS on the
+  letter of A3 §4.4, same near-miss caveat.
+- **Size deltas:** vs baseline 105,032,274 B: **+30,155,922 B (+28.7%)**; vs embed-off
+  128,477,120 B: **+6,711,076 B (+5.2%)**. Attribution (walker): embedded slice = 3,658,767 B
+  raw bytecode → ~4.9 MB base64+wrapped in-column; remainder is place drift (155,090 vs 152,810
+  instances; LocalScript real bytes 6,016,171 vs 4,299,740 embed-off; ModuleScript real bytes
+  89,198,028 vs 88,591,871). Comparability caveat: different match place — size delta is NOT a
+  pure embed-cost measurement.
+- **Extract-tool retry:** `saveinstance_bytecode_extract` once on the new file →
+  `Unknown tool 'roblox.saveinstance_bytecode_extract'` (running server still pre-B2 in this
+  namespace; LIVE-PENDING-restart unchanged). Walker summary above is authoritative; expected
+  tool summary if it were listed: sourcesScanned 46,592, placeholdersSeen 1,136,
+  plainPlaceholders 1,121, embeddedFound 15, extracted/uniqueBytecode 15, verifyFailed [].
+
+### Verdict-table rows — updated with attempt-2 numbers
+
+| # | Target | Updated status |
+|---|---|---|
+| 1 | Plain <1% | **FAIL** — embed-on this place: **2.41%** (1,121/46,592). Embed moved only 15 instances; orphan-gate tail is the whole term |
+| 2 | Coverage 100% | **FAIL** — **1.32%** (15/1,136), but embed path now **proven live end-to-end** (15/15 decode-verified) for ladder-exhausted failures. Gap is structural: orphan-gate exits have no `capturedBc` on getscripthash executors |
+| 3 | Window | PASS stands (0 full buckets, run 234), embed-on confirmed |
+| 4 | Wall ≤ effective budget | PASS — completed 784,963 ms loader elapsed (no budget placeholders) |
+| 5 | Size reported; LZ4 ≤~16% | Reported: 135,188,196 B (+28.7% vs baseline, +5.2% vs embed-off, drift-caveated). LZ4 still UNVERIFIED (no retrieve run) |
+| 6 | Counter sanity | Envelope still lost to shim timeout; walker proxies: attempted ≥ 26,829 distinct real + failed uniques; orphan_gate instances 1,122 (small vs 16,653 baseline ✓) |
+| 7 | Studio | Still UNVERIFIED (coordinator-owned) |
+
+### Addendum 2 bugs / did-not-work-well / wishes
+
+- **Bugs found:** (a) **Orphan-gate placeholders cannot embed on getscripthash executors** —
+  gate exit precedes bytecode capture and the hash-key path retains no `bc0`, so the dominant
+  failure class (98.8% of failures) is structurally excluded from embed despite
+  `saveBytecodeIfNoDecompile:true`. Coverage ceiling with current B1 logic ≈ ladder-exhausted
+  failures only (here 15/1,136). Fix direction for a future cell: at orphan-gate exit, when
+  embed is on, do one raced key-pool `getscriptbytecode` capture (bounded, counted) before
+  emitting — or retain bytecode from the key race on the hash path too. (b) Embed cost is
+  substantial even at 15 embeds' worth of *captures*: wall 396 s → 785 s is mostly place drift
+  + capture-once attempts on failed uniques (scriptsDone 62,820 vs 61,238 embed-off captures
+  at higher per-capture cost) — embed-on pricing needs the envelope histogram to attribute.
+  (c) `saveinstance_bytecode_extract` still Unknown tool on the running server (third confirmation).
+- **Did not work well:** The shim timeout again destroyed the `ctx.scripts` envelope — precisely
+  the counters (`bytecodeSkippedOrphanGate`, `bytecodeFetchTimeouts`, drain telemetry) needed to
+  confirm mechanism (a) from loader counters instead of walker inference. Polling took ~13 min of
+  wall-clock babysitting with only heartbeat/pending as liveness signals.
+- **Wishes:** Persist the job envelope to a sidecar record on completion (repeated from Addendum —
+  now the third run priced by its absence). Server restart so the extract tool is live-listed;
+  then extract over `si-18063175-852635.rbxl` should reproduce walker numbers exactly
+  (15 sidecars) as a cross-check. A B1-fix cell for gate-exit embed capture, sized by the
+  1,121-instance term measured here.
+
+## Addendum 3: embed-on re-run (attempt 3, orphan-capture fix — COMPLETED, coverage 99.91%)
+
+- **Fix under test:** shared `emitFailurePlaceholder` captures bytecode before EVERY failure
+  exit (orphan_gate included; raced 250 ms key-pool capture; negative-cache bytecode retention
+  ≤256 KiB/entry, ≤32 MiB total). Loader served via HttpGet measured **570,013 B** (attempt 2:
+  560,814 B) — fix present in the reloaded client (Frost#7499 after reload takeover).
+- **Preconditions:** bridge re-attached (Frost#6534 → #7499 post-reload), place re-verified
+  before dispatch: `placeId=16281300371`, `gameId=4777817887`, 10 players,
+  `ReplicatedStorage.Assets.UI.HalloweenGacha` signature present. Same place as attempt 2
+  (baseline-place deviation from the main report carries over unchanged).
+- **Dispatch (exactly one):** `saveinstance_export`, `confirm:true`, root `game`, binary/auto,
+  maxInstances 200000, maxBytes 268435456, **`timeBudgetMs` omitted**, `perScriptTimeoutMs 3000`,
+  `saveBytecodeIfNoDecompile:true`. Shim timeout at ~60 s as expected; not re-dispatched. No
+  detach this attempt (heartbeat fresh at every poll).
+- **Polling/wall:** exportId `si-19133282-118034`; mid-Source progress emit seen (new in fixed
+  loader: scriptsDone=10,604 @194 s, then a long silent capture stretch ~9 min with heartbeat
+  alive — per-gate captures extending the tail episode); flush at 17:39:00+03:30; saved-line
+  seq 4 at 14:09:00Z; loader `phase:"done"` elapsedMs **762,377** (scriptsDone=62,676).
+  Wall dispatch (13:56:17.7Z) → saved ≈ **762 s** (attempt 2: 785 s — captures did not extend
+  total wall vs attempt 2 despite ~1.1k additional embeds; within place-drift variance).
+
+### Artifact
+
+- **Path:** `%LOCALAPPDATA%\Frost\data\Workspace\.roblox-mcp\exports\si-19133282-118034.rbxl`
+- **Size:** 144,008,951 B · **SHA-256:** `a86db91daebca226d3eca5a6ac53d8096522c03ed1f150905c279cbc9191b58c`
+- **Framing:** exact-EOF ✓ — 315 classes / 153,622 instances; 1 SSTR / 315 INST / 3,668 PROP /
+  1 PRNT (153,622 pairs) / 1 END; 0 compressed chunks; walker ends exactly at EOF.
+- **Comparability vs attempt 2:** instances 153,622 vs 155,090 (−0.9%); script sources 46,520
+  vs 46,592 (−72); distinct real 26,828 vs 26,829; ModuleScript sources 44,862 vs 44,865.
+  Failure population near-identical: orphan_gate **1,122 = 1,122**, failed 12 = 12, race 3 vs 2
+  (one extra ladder timeout; total failures 1,137 vs 1,136). Same-population comparison holds.
+
+### Sources by class
+
+| Class | Sources | Real | Distinct real | Placeholders |
+|---|---:|---:|---:|---:|
+| ModuleScript | 44,862 | 43,725 (97.47%) | 26,642 | 1,137 |
+| LocalScript | 1,567 | 1,567 (100%) | 158 | 0 |
+| Script | 91 | 91 (100%) | 29 | 0 |
+| **Total** | **46,520** | **45,383 (97.56%)** | **26,828** | **1,137** |
+
+### Placeholders by reason — plain vs embedded (THE headline)
+
+| Reason | Total | Plain | Embedded (verified) |
+|---|---:|---:|---:|
+| `decompile_timeout_orphan_gate` | 1,122 | **1** | **1,121** |
+| `decompile_failed` | 12 | 0 | 12 |
+| `decompile_timeout_race` | 3 | 0 | 3 |
+| alloc/budget reasons | 0 | 0 | 0 |
+| **Total** | **1,137** | **1** | **1,136** |
+
+- **Orphan-gate embedded: 1,121 / 1,122** (attempt 2: 1/1,122; embed-off: 0/1,122). The
+  orphan-capture fix closed the structural gap exactly as designed.
+- **Decode-verify (every block): 1,136 / 1,136 PASS** — strict alphabet, canonical b64
+  round-trip, length == `bytecode-len`, md5 == `bytecode-hash`; 0 verify failures.
+- **Coverage of ALL failures: 1,136 / 1,137 = 99.91%** (target ~100% — PASS within one instance).
+- **Plain-placeholder rate: 1 / 46,520 = 0.0021%** (target <1% — **PASS** by two orders of
+  magnitude; A3 §2.4's conditional guarantee is met on this place/population).
+- **Longest plain run: 1** (the single plain instance, ModuleScript column index 44,813).
+  Longest any-placeholder run: 234 (same tail positions as attempts 1–2 — now embedded, so the
+  data-loss window is gone). Plain buckets: 0 full; worst bucket 0.24% plain.
+- **Bytecode uniques: 1,089** distinct hashes; **unique bytecode bytes 11,484,090**;
+  per-instance embedded bytes 11,533,415 (clone dedup saved only ~49 KB — embedded clones are
+  rare; unique≈instances here because orphan-gate failures are mostly distinct uniques).
+- **Size deltas:** vs attempt 2 (135,188,196 B): **+8,820,755 B (+6.5%)** — embedded slice now
+  ~11.5 MB raw bytecode (~15 MB b64+wrapped in column) vs 3.66 MB attempt 2, partially offset by
+  drift (fewer instances); vs baseline 105,032,274 B: +38,976,677 B (+37.1%), which also carries
+  B1's recovered real sources (distinct real 26,828 vs baseline 19,873) and is not embed cost alone.
+- **The 1 remaining plain placeholder:** reason `decompile_timeout_orphan_gate`, isolated
+  (run length 1), near column tail (index 44,813/44,862). Cause **UNVERIFIED** — the job
+  envelope (new `captureUnavailable`/`skippedBudget`-style counters) was again lost to the
+  shim timeout; walker proxy candidates are raced-capture timeout at that capture or a
+  budget/retention skip in `emitFailurePlaceholder`. It is the only plain placeholder in
+  46,520 sources, so attribution does not affect any verdict row.
+
+### Verdict rows — final status with attempt-3 numbers
+
+| # | Target | Final |
+|---|---|---|
+| 1 | Plain <1% | **PASS** — 0.0021% (1/46,520) |
+| 2 | Coverage 100% | **PASS (99.91%)** — 1,136/1,137 verified embedded; orphan_gate 1,121/1,122 |
+| 3 | Window | PASS — longest plain run 1; longest any-placeholder run 234 all embedded |
+| 4 | Wall ≤ budget | PASS — 762,377 ms, no budget placeholders |
+| 5 | Size / LZ4 | Reported 144,008,951 B. LZ4 still UNVERIFIED (no retrieve this cell) |
+| 6 | Counters | Envelope still lost (shim); walker proxies all favourable |
+| 7 | Studio | Still UNVERIFIED (coordinator-owned) |
+
+### Extract-tool retry + addendum-3 bugs/wishes
+
+- **Retry:** `saveinstance_bytecode_extract` once on `si-19133282-118034.rbxl` →
+  still `Unknown tool 'roblox.saveinstance_bytecode_extract'` (server restart still pending;
+  fourth confirmation). Expected summary when listed: sourcesScanned 46,520,
+  placeholdersSeen 1,137, plainPlaceholders 1, embeddedFound 1,136, extracted/uniqueBytecode
+  1,089, verifyFailed [] — walker numbers, not tool output.
+- **Bugs found:** none in the fix path on this run — orphan capture fired for 1,121/1,122 gate
+  exits and every embed verified. Residual: 1 plain orphan_gate instance with unattributable
+  cause (envelope lost). The long silent Source stretch (~9 min without progress emit after
+  the mid-column emit) remains a liveness-signal wart, now with heartbeat as the only proof.
+- **Did not work well:** fourth consecutive run whose `ctx.scripts` envelope died with the shim
+  timeout — the counters that would attribute the single remaining plain placeholder
+  (`captureUnavailable` vs budget skip) are precisely the ones lost. Wall attribution of embed
+  cost (captures on ~1.1k uniques) likewise stays inference.
+- **Wishes:** (1) Sidecar-persist the result envelope (now the only missing instrument; every
+  walker-visible target in A3 §4.4 is met without it). (2) Server restart + extract over
+  `si-18063175-852635.rbxl` (15 sidecars) and this file (1,089 uniques) as the B2 live
+  cross-check. (3) Coordinator Studio-open check on this file to close row 7 — it carries 1,136
+  embedded comments, the exact shape A2 §9.2 gated on.
