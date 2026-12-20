@@ -8972,10 +8972,9 @@ end
 
 -- Decompiler attribution swap (user requirement): strip up to the first
 -- 3 leading COMMENT lines that match decompiler-attribution patterns, then
--- prepend our own two-line header. Non-comment first lines and code are
+-- prepend our own header. Non-comment first lines and code are
 -- never touched; sources without matching headers just gain ours.
 local SI_SOURCE_HEADER = "-- Decompiled by Roblox-MCP (github.com/Code-Leafy/Roblox-MCP, MIT)\n"
-  .. "-- Captured from your own client session; original game scripts belong to their creators.\n"
 local SI_DECOMPILER_PATTERNS = {
   "decompiled", "frost", "synapse", "krnl", "fluxus",
   "delta", "solara", "wave", "codex", "instrumentality",
@@ -9095,6 +9094,66 @@ local function siCaptureScript(inst, className, ctx)
       return cachedSrc, "decompiled"
     end
   end
+  -- Template dedupe (placeholder fix): per-player clones share a relative
+  -- path under their Player ancestor (e.g. PlayerScripts/.../Abilities.X),
+  -- while getscripthash keys may be unique per clone and bytecode+hash
+  -- keying per instance is costly. Cheap key FIRST: relative path under
+  -- Player/root + class + name (no executor calls to build it). Reuse is
+  -- verified cheaply against a raced bytecode fetch (length, plus md5
+  -- when crypt.hash is proven); mismatch decompiles separately and marks
+  -- the template unsafe. Cache shares the bounded dedupe table (32MiB,
+  -- oldest-first eviction -- no wholesale clear on the clone path).
+  local function siTemplateKeyFor()
+    local parts = {}
+    local cur = inst
+    for _ = 1, 8 do
+      local parent = instanceParent(cur)
+      if parent == nil then break end
+      if instanceClass(parent) == "Player" then break end
+      if ctx.rootInst ~= nil and parent == ctx.rootInst then break end
+      table.insert(parts, 1, instanceName(cur))
+      cur = parent
+    end
+    if #parts == 0 then parts[1] = instanceName(inst) end
+    return className .. "|" .. table.concat(parts, "/")
+  end
+  local function siFetchBcIdentity()
+    if ctx.bytecodeFn == nil or pruneOrphans() >= 4 then return nil, nil end
+    local finishedBc, packedBc = raceSpawn(function()
+      local okBc, bc = pcall(ctx.bytecodeFn, inst)
+      if not okBc or type(bc) ~= "string" then return nil, nil end
+      local h = nil
+      if ctx.cryptHashWorks and ctx.cryptHashFn ~= nil then
+        local okH, hv = pcall(ctx.cryptHashFn, bc, "md5")
+        if okH and type(hv) == "string" and hv ~= "" then h = hv end
+      end
+      return #bc, h
+    end, 250)
+    if finishedBc and packedBc ~= nil and packedBc[1] == true then
+      return packedBc[2], packedBc[3]
+    end
+    return nil, nil
+  end
+  local templateKey = siTemplateKeyFor()
+  local templateCacheKey = "t:" .. templateKey
+  local candBcLen, candBcHash = nil, nil
+  if ctx.scriptDedupe ~= nil and ctx.scriptTemplateMeta ~= nil
+    and not (ctx.scriptTemplateUnsafe ~= nil and ctx.scriptTemplateUnsafe[templateKey]) then
+    local meta = ctx.scriptTemplateMeta[templateKey]
+    local cachedTpl = ctx.scriptDedupe[templateCacheKey]
+    if meta ~= nil and cachedTpl ~= nil and type(meta.bcLen) == "number" and meta.bcLen > 0 then
+      candBcLen, candBcHash = siFetchBcIdentity()
+      if candBcLen ~= nil then
+        if candBcLen == meta.bcLen and (meta.bcHash == nil or candBcHash == nil or candBcHash == meta.bcHash) then
+          ctx.scripts.decompiled = ctx.scripts.decompiled + 1
+          ctx.scripts.templateHits = (ctx.scripts.templateHits or 0) + 1
+          return cachedTpl, "decompiled"
+        end
+        if ctx.scriptTemplateUnsafe == nil then ctx.scriptTemplateUnsafe = {} end
+        ctx.scriptTemplateUnsafe[templateKey] = true
+      end
+    end
+  end
   -- Per-script timeout budget allocation: share the remaining export
   -- timeBudget across the estimated remaining scripts. STALL FIX: the
   -- old 25ms floor made virtually every decompile race out, spawning
@@ -9110,11 +9169,22 @@ local function siCaptureScript(inst, className, ctx)
     local remainingMs = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
     local remainingScripts = (ctx.expectedScripts or 0) - ctx.scripts.total + 1
     if remainingScripts < 1 then remainingScripts = 1 end
+    -- Allocate by estimated UNIQUE remaining sources (observed unique
+    -- ratio), not instances: clone hits are near-free, so fair-share per
+    -- instance starves real uniques (placeholder fix).
+    local captures = ctx.scripts.total or 1
+    local ratio = 1
+    if captures > 16 then
+      ratio = (ctx.scripts.uniquesSeen or 0) / captures
+      if ratio < 0.02 then ratio = 0.02 end
+      if ratio > 1 then ratio = 1 end
+    end
+    local remainingUniques = math.max(1, math.floor(remainingScripts * ratio))
     if remainingMs <= 0 then
       if className == "Script" then return placeholder("server_only") end
       return placeholder("decompile_timeout")
     end
-    local allocMs = math.floor(remainingMs / remainingScripts)
+    local allocMs = math.floor(remainingMs / remainingUniques)
     -- NOTE: no allocMs<20 early skip: fair-share at column start is
     -- ~13ms (600s/45k) which would placeholder-skip every module even
     -- though dedupe makes clones cost ~key-time only. The 200ms floor
@@ -9135,29 +9205,48 @@ local function siCaptureScript(inst, className, ctx)
     if finished then
       if packed ~= nil and packed[1] == true and type(packed[2]) == "string" and not siLooksLikeDecompileError(packed[2]) then
         ctx.scripts.decompiled = ctx.scripts.decompiled + 1
+        ctx.scripts.uniquesSeen = (ctx.scripts.uniquesSeen or 0) + 1
         local srcOut = siSwapDecompilerHeader(packed[2])
-        if dedupeKey ~= nil and ctx.scriptDedupe ~= nil then
-          -- Bounded cache, oldest-half eviction (never clear-all thrash
-          -- below the clone working set). Order list uses a head pointer.
-          local capBytes = 8388608
-          if #srcOut <= capBytes then
-            if ctx.scriptDedupe[dedupeKey] == nil then
-              if ctx.scriptDedupeOrder == nil then ctx.scriptDedupeOrder = {} end
-              ctx.scriptDedupeOrder[#ctx.scriptDedupeOrder + 1] = dedupeKey
-              ctx.scriptDedupeBytes = (ctx.scriptDedupeBytes or 0) + #srcOut
-            end
-            ctx.scriptDedupe[dedupeKey] = srcOut
-            while (ctx.scriptDedupeBytes or 0) > capBytes do
-              local head = ctx.scriptDedupeHead or 1
-              local victim = ctx.scriptDedupeOrder[head]
-              if victim == nil then break end
-              ctx.scriptDedupeHead = head + 1
-              local vlen = ctx.scriptDedupe[victim]
-              if vlen ~= nil and victim ~= dedupeKey then
-                ctx.scriptDedupeBytes = ctx.scriptDedupeBytes - #vlen
-                ctx.scriptDedupe[victim] = nil
+        -- Shared bounded cache (hash + template entries), 32MiB cap sized
+        -- to the unique working set (~3.3k uniques/11.7MB live-measured),
+        -- oldest-first eviction via insertion-order head pointer: never
+        -- wholesale-clear on the clone path.
+        local function siStoreCache(cacheKey)
+          local capBytes = 33554432
+          if #srcOut > capBytes then return end
+          if ctx.scriptDedupe[cacheKey] == nil then
+            if ctx.scriptDedupeOrder == nil then ctx.scriptDedupeOrder = {} end
+            ctx.scriptDedupeOrder[#ctx.scriptDedupeOrder + 1] = cacheKey
+            ctx.scriptDedupeBytes = (ctx.scriptDedupeBytes or 0) + #srcOut
+          end
+          ctx.scriptDedupe[cacheKey] = srcOut
+          while (ctx.scriptDedupeBytes or 0) > capBytes do
+            local head = ctx.scriptDedupeHead or 1
+            local victim = ctx.scriptDedupeOrder[head]
+            if victim == nil then break end
+            ctx.scriptDedupeHead = head + 1
+            local vlen = ctx.scriptDedupe[victim]
+            if vlen ~= nil and victim ~= cacheKey then
+              ctx.scriptDedupeBytes = ctx.scriptDedupeBytes - #vlen
+              ctx.scriptDedupe[victim] = nil
+              if string.sub(victim, 1, 2) == "t:" and ctx.scriptTemplateMeta ~= nil then
+                ctx.scriptTemplateMeta[string.sub(victim, 3)] = nil
               end
             end
+          end
+        end
+        if dedupeKey ~= nil and ctx.scriptDedupe ~= nil then
+          siStoreCache(dedupeKey)
+        end
+        if ctx.scriptDedupe ~= nil and not (ctx.scriptTemplateUnsafe ~= nil and ctx.scriptTemplateUnsafe[templateKey]) then
+          local storeBcLen, storeBcHash = candBcLen, candBcHash
+          if storeBcLen == nil then
+            storeBcLen, storeBcHash = siFetchBcIdentity()
+          end
+          if type(storeBcLen) == "number" and storeBcLen > 0 then
+            if ctx.scriptTemplateMeta == nil then ctx.scriptTemplateMeta = {} end
+            ctx.scriptTemplateMeta[templateKey] = { bcLen = storeBcLen, bcHash = storeBcHash }
+            siStoreCache(templateCacheKey)
           end
         end
         return srcOut, "decompiled"
@@ -10472,25 +10561,116 @@ local function siRunBuiltin(ctx)
     end
     return v, true, typeId, true
   end
-  local function siMd5Bytes(s)
-    if ctx.cryptHashFn == nil then return nil end
-    local okH, h = pcall(ctx.cryptHashFn, s, "md5")
-    if not (okH and type(h) == "string") then
-      local okH2, h2 = pcall(ctx.cryptHashFn, s)
-      if okH2 and type(h2) == "string" then h = h2 else h = nil end
+  -- UniqueId zero check (fidelity2 B1): a 0x1f value is omittable only
+  -- when provably all-zero. "" is the siZeroForType zero representation
+  -- for type 1f; stringified values strip to hex digits (GUIDs may carry
+  -- dashes). Anything unparseable/unprintable is NON-zero (conservative:
+  -- the PROP emits exactly as today -- non-zero values are never omitted).
+  local function siUniqueIdIsZero(v)
+    if v == nil or v == "" or v == SI_ABSENT then return true end
+    local s = v
+    if type(s) ~= "string" then s = tostringSafe(s) end
+    if s == "<unprintable>" then return false end
+    s = string.lower(string.gsub(s, "[^%x]", ""))
+    if s == "" then return false end
+    for i = 1, #s do
+      if string.sub(s, i, i) ~= "0" then return false end
     end
+    return true
+  end
+  -- SSTR real MD5 (fidelity2 B1, A3 §2.3): probe crypt.hash ONCE against
+  -- known MD5 vectors (scan-gated: ctx.cryptHashFn comes only from
+  -- resolveName("crypt.hash") in siNewCtx). A call shape is accepted only
+  -- when BOTH vectors match byte-for-byte, which kills the
+  -- default-algorithm (sha256/sha384) length trap. Probe failure keeps
+  -- the zero-hash deviation, reason-coded. Hashing is once per unique
+  -- SSTR string (the deduped sstrList), reusing the probed shape. Today
+  -- 0x1c reads collapse to "" (A3 §2.2.1) so the table usually holds only
+  -- ""; the probe still decides -> MD5("") -- no entries are fabricated.
+  local SI_MD5_VECTORS = {
+    { "", "d41d8cd98f00b204e9800998ecf8427e" },
+    { "abc", "900150983cd24fb0d6963f7d28e17f72" },
+  }
+  local function siMd5HexToRaw(hex)
+    if type(hex) ~= "string" or #hex ~= 32 then return nil end
+    local parts = {}
+    for j = 1, 32, 2 do
+      local byte = tonumber(string.sub(hex, j, j + 1), 16)
+      if byte == nil then return nil end
+      parts[#parts + 1] = string.char(byte)
+    end
+    return table.concat(parts)
+  end
+  local function siMd5ResultToRaw(h)
     if type(h) ~= "string" then return nil end
     if #h == 16 then return h end
-    if #h == 32 then
-      local hexParts = {}
-      for j = 1, 32, 2 do
-        local byte = tonumber(string.sub(h, j, j + 1), 16)
-        if byte == nil then return nil end
-        hexParts[#hexParts + 1] = string.char(byte)
-      end
-      return table.concat(hexParts)
-    end
+    if #h == 32 then return siMd5HexToRaw(h) end
     return nil
+  end
+  local function siSstrProbe()
+    ctx.sstrHash = "zero"
+    ctx.sstrHashMode = "none"
+    ctx.sstrHashReason = "probe-mismatch"
+    ctx.sstrHashShapeAlgo = nil
+    ctx.sstrHashShapeHex = false
+    if ctx.cryptHashFn == nil then
+      ctx.sstrHashReason = "no-fn"
+      return
+    end
+    local shapes = {
+      { algo = "md5", modeRaw = "md5-raw", modeHex = "md5-hex" },
+      { algo = nil, modeRaw = "md5-default-raw", modeHex = "md5-default-hex" },
+      { algo = "MD5", modeRaw = "md5-raw", modeHex = "md5-hex" },
+    }
+    for si = 1, #shapes do
+      local shape = shapes[si]
+      local hexForm = nil
+      local shapeOk = true
+      for vi = 1, #SI_MD5_VECTORS do
+        local input = SI_MD5_VECTORS[vi][1]
+        local expected = siMd5HexToRaw(SI_MD5_VECTORS[vi][2])
+        local okH, h
+        if shape.algo ~= nil then
+          okH, h = pcall(ctx.cryptHashFn, input, shape.algo)
+        else
+          okH, h = pcall(ctx.cryptHashFn, input)
+        end
+        local raw = okH and siMd5ResultToRaw(h) or nil
+        local isHex = type(h) == "string" and #h == 32
+        if raw == nil or raw ~= expected then shapeOk = false break end
+        if hexForm == nil then hexForm = isHex elseif hexForm ~= isHex then shapeOk = false break end
+      end
+      if shapeOk then
+        ctx.sstrHash = "md5"
+        ctx.sstrHashMode = hexForm and shape.modeHex or shape.modeRaw
+        ctx.sstrHashReason = "ok"
+        ctx.sstrHashShapeAlgo = shape.algo
+        ctx.sstrHashShapeHex = hexForm == true
+        return
+      end
+    end
+  end
+  local function siSstrHash(s)
+    if ctx.sstrHash ~= "md5" then return string.rep("\0", 16) end
+    local okH, h
+    if ctx.sstrHashShapeAlgo ~= nil then
+      okH, h = pcall(ctx.cryptHashFn, s, ctx.sstrHashShapeAlgo)
+    else
+      okH, h = pcall(ctx.cryptHashFn, s)
+    end
+    local raw = nil
+    if okH and type(h) == "string" then
+      if ctx.sstrHashShapeHex then
+        if #h == 32 then raw = siMd5HexToRaw(h) end
+      elseif #h == 16 then
+        raw = h
+      end
+    end
+    if raw == nil then
+      ctx.sstrHashFailures = (ctx.sstrHashFailures or 0) + 1
+      return string.rep("\0", 16)
+    end
+    return raw
   end
   -- SSTR pre-pass (binary only): dedupe exact strings; "" at index 0.
   ctx.sstrList = {}
@@ -10505,8 +10685,6 @@ local function siRunBuiltin(ctx)
   end
   do
     sstrRegister("")
-    local hashFn = nil
-    if ctx.cryptHashFn ~= nil then hashFn = ctx.cryptHashFn end
     for ci = 1, #classOrder do
       local cn = classOrder[ci]
       local info = classInfo[cn]
@@ -10528,11 +10706,16 @@ local function siRunBuiltin(ctx)
         end
       end
     end
-    if hashFn ~= nil and #ctx.sstrList > 1 and siMd5Bytes(ctx.sstrList[2]) ~= nil then
-      ctx.sstrHash = "md5"
-    end
+    -- Probe once (A3 §2.3): the old #sstrList > 1 gate is deleted --
+    -- probe success alone decides; "" then correctly hashes to MD5("").
+    local sstrProbeStartMs = osClockMs()
+    siSstrProbe()
+    ctx.sstrHashMs = osClockMs() - sstrProbeStartMs
   end
   if ctx.format == "xml" then
+    -- UniqueId omission is binary-only (A3 §1.4): XML keeps emitting
+    -- <UniqueId> zero elements; the flag is recorded as ignored once.
+    if ctx.omitZeroUniqueIds and ctx.uniqueIdOmission ~= nil then ctx.uniqueIdOmission.xmlIgnored = 1 end
     siSinkEmit(ctx, '<roblox version="4">\n')
     if #ctx.sstrList > 0 then
       siSinkEmit(ctx, "<SharedStrings>\n")
@@ -10591,15 +10774,14 @@ local function siRunBuiltin(ctx)
     siSinkEmit(ctx, header)
     -- SSTR chunk (version 0, count, entries with 16-byte hash field).
     local sstrDataParts = { siU32LE(0), siU32LE(#ctx.sstrList) }
+    local sstrEmitStartMs = osClockMs()
     for i = 1, #ctx.sstrList do
-      local s = ctx.sstrList[i]
-      local hashBytes = string.rep("\0", 16)
-      if ctx.sstrHash == "md5" then
-        local mb = siMd5Bytes(s)
-        if mb ~= nil then hashBytes = mb end
-      end
-      sstrDataParts[#sstrDataParts + 1] = hashBytes .. siStrBytes(s)
+      -- Once per unique string (sstrList is deduped), probed shape only;
+      -- per-string failures zero-fill that entry and count (never abort).
+      local hashBytes = siSstrHash(ctx.sstrList[i])
+      sstrDataParts[#sstrDataParts + 1] = hashBytes .. siStrBytes(ctx.sstrList[i])
     end
+    ctx.sstrHashMs = (ctx.sstrHashMs or 0) + (osClockMs() - sstrEmitStartMs)
     siEmitChunk(ctx, "SSTR", table.concat(sstrDataParts))
     ctx.progressDone = 0
     for ci = 1, #classOrder do
@@ -10657,6 +10839,28 @@ local function siRunBuiltin(ctx)
             }
             siFailThrow("io", "prop_count_mismatch")
           end
+          -- UniqueId omission (fidelity2 B1, A3 §1.4): binary-only,
+          -- emit-time filter -- never siMergedProps (its per-class cache
+          -- is shared across exports with different flags). A 0x1f PROP
+          -- is dropped only when EVERY value is provably zero; any
+          -- non-zero value emits the chunk exactly as today. Default OFF
+          -- keeps the current all-zero write byte-identical.
+          local omitThisProp = false
+          if ctx.omitZeroUniqueIds and typeId == "1f" then
+            omitThisProp = true
+            for vi = 1, #values do
+              if not siUniqueIdIsZero(values[vi]) then omitThisProp = false break end
+            end
+            if omitThisProp then
+              local om = ctx.uniqueIdOmission
+              om.propsOmitted = om.propsOmitted + 1
+              om.chunksOmitted = om.chunksOmitted + 1
+              om.valuesOmitted = om.valuesOmitted + #values
+              om.instancesAffected = om.instancesAffected + #values
+              om.bytesSaved = om.bytesSaved + 16 + 4 + 4 + #serial + 1 + 16 * #values
+            end
+          end
+          if not omitThisProp then
           local encodeType = effType
           if isScriptSource and ctx.bytecodeMode and ctx.format ~= "xml" then encodeType = "01" end
           local prefix = siU32LE(info.id) .. siStrBytes(serial) .. siU8(tonumber(effType, 16))
@@ -10678,6 +10882,7 @@ local function siRunBuiltin(ctx)
             siEmitChunk(ctx, "PROP", data)
           end
           ctx.propsWritten = ctx.propsWritten + #values
+          end
           siSliceTick(ctx, state)
         end
       end
@@ -10747,6 +10952,12 @@ local function siRunBuiltin(ctx)
     sizeBytes = ctx.bytesEmitted,
     sha256 = nil,
     sstrHash = ctx.sstrHash,
+    sstrHashMode = ctx.sstrHashMode or "none",
+    sstrHashReason = ctx.sstrHashReason or "no-fn",
+    sstrHashFailures = ctx.sstrHashFailures or 0,
+    sstrHashMs = ctx.sstrHashMs or 0,
+    cryptHashResolved = ctx.cryptHashFn ~= nil,
+    uniqueIdOmission = ctx.uniqueIdOmission,
     instancesEnumerated = #records,
     instancesWritten = #records,
     classes = #classOrder,
@@ -10775,7 +10986,7 @@ local function siEffectivePayload(payload)
   local p = payloadTable(payload)
   local opts = p.options
   if type(opts) ~= "table" then return p end
-  local keys = { "root", "format", "engine", "maxInstances", "maxBytes", "timeBudgetMs", "chunkBytes", "scripts", "artifactRelHint", "exportId", "noscripts" }
+  local keys = { "root", "format", "engine", "maxInstances", "maxBytes", "timeBudgetMs", "chunkBytes", "scripts", "artifactRelHint", "exportId", "noscripts", "omitZeroUniqueIds" }
   local merged = {}
   for k, v in pairs(p) do merged[k] = v end
   for i = 1, #keys do
@@ -10809,6 +11020,12 @@ local function siNewCtx(payload, transport)
   if ctx.perScriptTimeoutMs < 0 then ctx.perScriptTimeoutMs = 0 end
   if ctx.perScriptTimeoutMs > 30000 then ctx.perScriptTimeoutMs = 30000 end
   ctx.noscripts = scriptsOpt.mode == "noscripts" or p.noscripts == true
+  -- UniqueId omission (fidelity2 B1, A3 §1.4): binary-only, default OFF
+  -- (OFF = current all-zero 0x1f write, byte-identical). The flag is read
+  -- into ctx only; siMergedProps/cache never see it (no cache poisoning
+  -- across exports -- the emit-time filter in siRunBuiltin owns it).
+  ctx.omitZeroUniqueIds = p.omitZeroUniqueIds == true
+  ctx.uniqueIdOmission = { enabled = ctx.omitZeroUniqueIds, propsOmitted = 0, valuesOmitted = 0, chunksOmitted = 0, instancesAffected = 0, bytesSaved = 0, xmlIgnored = 0 }
   ctx.saveBytecode = scriptsOpt.saveBytecodeIfNoDecompile == true
   ctx.startMs = osClockMs()
   ctx.bytesEmitted = 0
@@ -10819,11 +11036,13 @@ local function siNewCtx(payload, transport)
   ctx.propsWritten = 0
   ctx.progressDone = 0
   ctx.progressSent = 0
-  ctx.scripts = { total = 0, decompiled = 0, placeholders = {}, bytecodeStored = 0, serverAbsent = 0, dedupHits = 0 }
+  ctx.scripts = { total = 0, decompiled = 0, placeholders = {}, bytecodeStored = 0, serverAbsent = 0, dedupHits = 0, templateHits = 0, uniquesSeen = 0 }
   ctx.scriptDedupe = {}
   ctx.scriptDedupeBytes = 0
   ctx.scriptDedupeOrder = {}
   ctx.scriptDedupeHead = 1
+  ctx.scriptTemplateMeta = {}
+  ctx.scriptTemplateUnsafe = {}
   ctx.scriptOrphans = {}
   ctx.expectedScripts = 0
   ctx.attrsEncoded = 0
@@ -10857,6 +11076,27 @@ local function siNewCtx(payload, transport)
   if not isFunctionValue(ctx.makeFolderFn) then ctx.makeFolderFn = nil end
   ctx.cryptHashFn = resolveName("crypt.hash")
   if not isFunctionValue(ctx.cryptHashFn) then ctx.cryptHashFn = nil end
+  -- crypt.hash usability probe (template verify): proven only if a known
+  -- input yields a 32-hex or 16-byte result via either arg shape.
+  ctx.cryptHashWorks = false
+  if ctx.cryptHashFn ~= nil then
+    local okP1, h1 = pcall(ctx.cryptHashFn, "roblox-mcp", "md5")
+    if okP1 and type(h1) == "string" and (#h1 == 32 or #h1 == 16) then
+      ctx.cryptHashWorks = true
+    else
+      local okP2, h2 = pcall(ctx.cryptHashFn, "roblox-mcp")
+      if okP2 and type(h2) == "string" and (#h2 == 32 or #h2 == 16) then
+        ctx.cryptHashWorks = true
+      end
+    end
+  end
+  -- SSTR MD5 probe counters (fidelity2 B1, A3 §2.3): defaults recorded
+  -- even when crypt.hash is unresolved; siSstrProbe overwrites on run.
+  ctx.cryptHashResolved = ctx.cryptHashFn ~= nil
+  ctx.sstrHashMode = "none"
+  ctx.sstrHashReason = ctx.cryptHashResolved and "probe-mismatch" or "no-fn"
+  ctx.sstrHashFailures = 0
+  ctx.sstrHashMs = 0
   ctx.yieldSlice = siMakeYieldSlice(ctx)
   ctx.artifactRelHint = p.artifactRelHint
   return ctx

@@ -46,7 +46,7 @@
  *
  * Only node:fs/promises + node:path are used; no dependencies.
  */
-import { lstat, mkdir, readdir, readFile, realpath, rm, stat, truncate, unlink, writeFile, appendFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, truncate, unlink, writeFile, appendFile } from "node:fs/promises";
 import * as path from "node:path";
 
 export type VfsErrorCode =
@@ -518,6 +518,30 @@ export class VirtualFS {
       await unlink(abs);
     } catch (err) {
       throw mapFsError(err, "delfile");
+    }
+  }
+
+  /**
+   * Move a file inside the sandbox (used by saveinstance retrieve to swap a
+   * fully-written compressed temp artifact into its final stored name).
+   * Same containment rules as the other operations; overwrites an existing
+   * destination file. The source must be an existing regular file.
+   */
+  async renameFile(fromPath: string, toPath: string): Promise<void> {
+    const fromRel = this.normalize(fromPath, false, "renameFile");
+    const toRel = this.normalize(toPath, false, "renameFile");
+    const absFrom = await this.resolveTarget(fromRel, "renameFile");
+    const absTo = await this.resolveTarget(toRel, "renameFile");
+    const src = await this.statOrNull(absFrom, "renameFile");
+    if (!src) throw new VfsError("not_found", `renameFile: no such file: ${JSON.stringify(fromRel)}`);
+    if (src.isDirectory) throw new VfsError("is_dir", `renameFile: source is a directory: ${JSON.stringify(fromRel)}`);
+    const dst = await this.statOrNull(absTo, "renameFile");
+    if (dst?.isDirectory) throw new VfsError("is_dir", `renameFile: destination is a directory: ${JSON.stringify(toRel)}`);
+    await this.ensureParents(absTo, toRel, "renameFile");
+    try {
+      await rename(absFrom, absTo);
+    } catch (err) {
+      throw mapFsError(err, "renameFile");
     }
   }
 

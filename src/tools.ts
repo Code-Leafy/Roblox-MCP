@@ -5975,9 +5975,10 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("saveinstance_retrieve", {
-    description: "Copy a saveinstance export from the executor-side filesystem into the exports VFS (exports/[placeId/]<file>) without modifying the source. Correlation (design §6 R4 / §9.3): pass exportId (preferred — uses the host export record + exact artifact match, correlation:\"exportId\"), or sourcePath (absolute path, correlation:\"explicit-path\"), or legacy sinceMs/nameHint/candidateDirs/executorName newest-mtime search (correlation:\"mtime-window\" + confidence:\"low\"). Streaming binary-safe copy (1 MiB chunks, no utf8 decode); result {ok, storedPath, sourcePath, size, sha256 (over stored bytes), format binary|xml|unknown, complete, correlation, exportId?, confidence?, found?, searchedDirs?}. R5 completeness: binary artifacts need the END chunk + </roblox> trailer, XML artifacts must close with </roblox>, and .partial names are never complete; incomplete artifacts fail typed io/incomplete_artifact unless allowPartial:true (then complete:false). Default maxBytes 268435456 (256 MiB).",
+    description: "Copy a saveinstance export from the executor-side filesystem into the exports VFS (exports/[placeId/]<file>) without modifying the source. Correlation (design §6 R4 / §9.3): pass exportId (preferred — uses the host export record + exact artifact match, correlation:\"exportId\"), or sourcePath (absolute path, correlation:\"explicit-path\"), or legacy sinceMs/nameHint/candidateDirs/executorName newest-mtime search (correlation:\"mtime-window\" + confidence:\"low\"). Streaming binary-safe copy (1 MiB chunks, no utf8 decode); result {ok, storedPath, sourcePath, size, sha256 (over stored bytes), format binary|xml|unknown, complete, correlation, exportId?, confidence?, found?, searchedDirs?}. R5 completeness: binary artifacts need the END chunk + </roblox> trailer, XML artifacts must close with </roblox>, and .partial names are never complete; incomplete artifacts fail typed io/incomplete_artifact unless allowPartial:true (then complete:false). Default maxBytes 268435456 (256 MiB). Optional compression:\"none\"|\"lz4\" (default \"none\", phase 1): \"lz4\" host-recompresses each binary chunk as a raw LZ4 block during the copy (END never compressed; incompressible chunks stored raw; pre-compressed artifacts pass through untouched), and the result gains compression:{mode,chunks,chunksCompressed,chunksStoredRaw,verifyFailures,bytesBefore,bytesAfter} with size/sha256 still over the stored (possibly compressed) bytes.",
     inputSchema: {
       exportId: str, sourcePath: str, allowPartial: z.boolean().optional(), maxBytes: num,
+      compression: z.enum(["none", "lz4"]).optional(),
       sinceMs: num, nameHint: str, placeId: z.union([z.string(), z.number()]).optional(),
       storeAsProfile: z.union([z.boolean(), z.string()]).optional(), candidateDirs: z.unknown().optional(), executorName: str,
     },
@@ -6003,6 +6004,10 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         return bad("saveinstance_retrieve: allowPartial must be a boolean");
       }
       const allowPartial = a.allowPartial === true;
+      if (a.compression !== undefined && a.compression !== "none" && a.compression !== "lz4") {
+        return bad('saveinstance_retrieve: compression must be "none" or "lz4"');
+      }
+      const compression = a.compression === "lz4" ? "lz4" as const : "none" as const;
       let maxBytes: number | undefined;
       if (a.maxBytes !== undefined) {
         if (typeof a.maxBytes !== "number" || !Number.isFinite(a.maxBytes) || a.maxBytes < 1) {
@@ -6089,6 +6094,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
           vfsDest: exportsVfs,
           destDir: "exports",
           allowPartial,
+          compression,
           correlation,
           ...(exportIdArg !== undefined ? { exportId: exportIdArg } : {}),
           ...(extensionHint !== undefined ? { extensionHint } : {}),
@@ -6111,6 +6117,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         sha256: retrieved.sha256,
         format: retrieved.format,
         complete: retrieved.complete,
+        compression: retrieved.compression,
         correlation: retrieved.correlation,
         ...(retrieved.exportId !== undefined ? { exportId: retrieved.exportId } : {}),
         ...(correlation === "mtime-window" ? { confidence: "low" } : {}),

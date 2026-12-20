@@ -11,6 +11,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
 const root: string = resolve(import.meta.dirname, "..");
@@ -276,8 +277,8 @@ test("script policy: decompile race + cache, placeholders, bytecode opt-in off b
   // B1 fidelity: bounded hash-keyed dedupe (decompile once per unique source).
   has(serializerBlock, 'resolveName("getscripthash")', "getscripthash scan-gated dedupe key");
   has(serializerBlock, "dedupeKey", "hash dedupe key");
-  has(serializerBlock, "ctx.scriptDedupe[dedupeKey] = srcOut", "dedupe stores by hash key, not per instance");
-  has(serializerBlock, "local capBytes = 8388608", "dedupe cache byte cap (never retains all sources)");
+  has(serializerBlock, "siStoreCache(dedupeKey)", "dedupe stores by hash key via shared bounded store");
+  has(serializerBlock, "local capBytes = 33554432", "dedupe cache byte cap sized to unique working set (32MiB)");
   has(serializerBlock, "ctx.scriptDedupeHead", "dedupe eviction head pointer (no clear-all thrash)");
   has(serializerBlock, "dedupHits", "dedup hit counter");
   has(serializerBlock, "budgetTimeoutMs", "per-script budget-allocated timeout");
@@ -307,8 +308,7 @@ test("script policy: decompile race + cache, placeholders, bytecode opt-in off b
 });
 
 test("decompiler header swap: strip attribution comments, prepend Roblox-MCP header", () => {
-  has(serializerBlock, "-- Decompiled by Roblox-MCP (github.com/Code-Leafy/Roblox-MCP, MIT)", "our header line 1");
-  has(serializerBlock, "-- Captured from your own client session; original game scripts belong to their creators.", "our header line 2");
+  has(serializerBlock, "-- Decompiled by Roblox-MCP (github.com/Code-Leafy/Roblox-MCP, MIT)", "our header");
   has(serializerBlock, "siSwapDecompilerHeader", "swap helper present");
   has(serializerBlock, "local srcOut = siSwapDecompilerHeader(packed[2])", "applied only on decompile success");
   has(serializerBlock, 'return srcOut, "decompiled"', "header-swapped source returned (and dedupe-stored)");
@@ -600,6 +600,23 @@ test("A3 Terrain: classic grids passthrough pinned, expanded/materialColors hone
 // Stall fix (B3 live stall at ModuleScript column): raced dedupe key,
 // viable budget floor with placeholder degradation, orphan cap, and
 // oldest-half cache eviction so clone-heavy collections finish.
+// Placeholder fix: cheap template key (relative path under Player/root)
+// engages dedupe on per-player clones without per-instance bytecode+hash
+// keying on the hot path; verify-on-hit via raced bytecode identity.
+test("template dedupe: cheap relative-path key, verified reuse, unsafe marking", () => {
+  has(serializerBlock, "local function siTemplateKeyFor()", "template key builder");
+  has(serializerBlock, 'instanceClass(parent) == "Player"', "key stops at Player ancestor (clones share relative path)");
+  has(serializerBlock, 'return className .. "|" .. table.concat(parts, "/")', "key is class + relative path");
+  has(serializerBlock, "local function siFetchBcIdentity()", "raced bytecode identity fetch");
+  has(serializerBlock, "ctx.scripts.templateHits", "template hit counter");
+  has(serializerBlock, "ctx.scriptTemplateUnsafe[templateKey] = true", "verify mismatch marks template unsafe");
+  has(serializerBlock, "siStoreCache(templateCacheKey)", "template entries share bounded cache");
+  has(serializerBlock, "ctx.scriptTemplateMeta[templateKey] = { bcLen = storeBcLen, bcHash = storeBcHash }", "template verify metadata stored");
+  has(serializerBlock, "local remainingUniques = math.max(1, math.floor(remainingScripts * ratio))", "budget allocated by unique estimate");
+  has(serializerBlock, "ctx.cryptHashWorks", "crypt.hash usability probed for verify hashes");
+  assert.ok(!serializerBlock.includes("ctx.scriptDedupe = {}\n            ctx.scriptDedupeBytes = 0"), "no wholesale cache clear on clone path");
+});
+
 test("stall fix: raced dedupe key, orphan cap, budget floor, heartbeat column", () => {
   has(serializerBlock, "local function raceSpawn(fn, timeoutMs)", "shared bounded race helper");
   has(serializerBlock, "local function pruneOrphans()", "orphan pruning");
@@ -611,6 +628,122 @@ test("stall fix: raced dedupe key, orphan cap, budget floor, heartbeat column", 
   has(serializerBlock, "msg.column = ctx.currentColumn", "progress message carries column");
   has(serializerBlock, "msg.scriptsDone", "progress message carries decompiled/dedup count");
   assert.ok(!serializerBlock.includes("math.max(25, allocMs)"), "old 25ms starvation floor removed");
+});
+
+// ---------------------------------------------------------------------------
+// Fidelity2 B1 (A3 frozen design): UniqueId omission, SSTR real MD5,
+// Terrain regression pin, readability (no beautify on stored artifact)
+//
+// UniqueId fixture: JS reference model of the Lua emit-time filter --
+// a 0x1f PROP is omitted only when EVERY value is provably zero (""
+// is the siZeroForType zero form; hex-stripped all-'0' is zero; anything
+// else, incl. unparseable non-empty, is non-zero -> emits). The Lua
+// formula is substring-pinned below, so model counts tie to the loader.
+// ---------------------------------------------------------------------------
+function refUniqueIdIsZero(v: string): boolean {
+  if (v === "") return true;
+  const hex: string = v.replace(/[^0-9a-fA-F]/g, "").toLowerCase();
+  if (hex === "") return false;
+  return [...hex].every((c: string): boolean => c === "0");
+}
+
+test("B1 UniqueId omission: fixture counts (mixed zero/non-zero), bytesSaved formula", () => {
+  const classes: Array<{ refs: number; props: Array<[string, string[]]> }> = [
+    { refs: 3, props: [["UniqueId", ["", "", ""]], ["HistoryId", ["00000000000000000000000000000000", "", ""]]] },
+    { refs: 2, props: [["UniqueId", ["", ""]], ["HistoryId", ["", "9e107d9d372bb6826bd81d3542a419d6"]]] },
+  ];
+  let propsOmitted = 0;
+  let valuesOmitted = 0;
+  let bytesSaved = 0;
+  for (const cls of classes) {
+    for (const [serial, values] of cls.props) {
+      if (values.every(refUniqueIdIsZero)) {
+        propsOmitted += 1;
+        valuesOmitted += values.length;
+        bytesSaved += 16 + 4 + 4 + serial.length + 1 + 16 * values.length;
+      }
+    }
+  }
+  assert.equal(propsOmitted, 3, "Folder UniqueId+HistoryId and Part UniqueId omitted; Part HistoryId kept (non-zero)");
+  assert.equal(valuesOmitted, 8, "3+3+2 values omitted");
+  assert.equal(bytesSaved, 81 + 82 + 65, "16B hdr + 4+4+#serial+1 + 16 bytes/value per A3 §1.6 (UniqueId=8ch, HistoryId=9ch)");
+  // Loader formula + counters pinned textually (same arithmetic).
+  has(serializerBlock, "16 + 4 + 4 + #serial + 1 + 16 * #values", "bytesSaved on-disk formula");
+  has(serializerBlock, "om.propsOmitted = om.propsOmitted + 1", "propsOmitted counter");
+  has(serializerBlock, "om.valuesOmitted = om.valuesOmitted + #values", "valuesOmitted counter");
+  has(serializerBlock, "om.chunksOmitted = om.chunksOmitted + 1", "chunksOmitted counter (A3 vocab)");
+  has(serializerBlock, "om.instancesAffected = om.instancesAffected + #values", "instancesAffected counter (A3 vocab)");
+  has(serializerBlock, "om.bytesSaved = om.bytesSaved +", "bytesSaved counter");
+  has(serializerBlock, "local function siUniqueIdIsZero(v)", "provably-zero gate");
+  has(serializerBlock, 'if s == "<unprintable>" then return false end', "unprintable is conservatively non-zero (never omitted)");
+});
+
+test("B1 UniqueId omission: default OFF, emit-time only (no siMergedProps poisoning), binary-only", () => {
+  has(serializerBlock, "ctx.omitZeroUniqueIds = p.omitZeroUniqueIds == true", "export option omitZeroUniqueIds, default OFF (zero-write)");
+  has(serializerBlock, '"omitZeroUniqueIds"', "nested options payload key propagates the flag");
+  has(serializerBlock, 'if ctx.omitZeroUniqueIds and typeId == "1f"', "emit-time filter guard on 0x1f columns");
+  has(serializerBlock, "if not siUniqueIdIsZero(values[vi]) then omitThisProp = false break end", "any non-zero value keeps the PROP");
+  has(serializerBlock, "uniqueIdOmission = ctx.uniqueIdOmission", "result envelope carries uniqueIdOmission always");
+  // No cache poisoning: the merge layer must never see the flag (its
+  // per-class cache is shared across exports with different flags).
+  const mergedBlock: string = sliceBetween("local function siMergedProps(className)", "local function siReadPropValue");
+  assert.ok(!mergedBlock.includes("omitZeroUniqueIds"), "siMergedProps untouched by the flag");
+  assert.ok(!mergedBlock.includes("uniqueIdOmission"), "no omission state in merge layer");
+  // Filter sits at emission: after INST chunks, inside the PROP loop.
+  const guardIdx: number = serializerBlock.indexOf('ctx.omitZeroUniqueIds and typeId == "1f"');
+  const instIdx: number = serializerBlock.indexOf('siEmitChunk(ctx, "INST"');
+  assert.ok(guardIdx > instIdx && instIdx > 0, "filter runs in the binary PROP emission loop");
+  // Binary-only: XML records xmlIgnored once and keeps <UniqueId> elements.
+  has(serializerBlock, "ctx.uniqueIdOmission.xmlIgnored = 1", "XML path records the flag as ignored");
+  assert.ok(!serializerBlock.includes('serial == "UniqueId" and ctx.omitZeroUniqueIds'), "no XML-side omission branch");
+});
+
+test("B1 SSTR real MD5: vectors reproduce, probe-once shapes, counters, zero fallback", () => {
+  // Published vectors (A3 §2.5) verified against node:crypto.
+  assert.equal(createHash("md5").update("").digest("hex"), "d41d8cd98f00b204e9800998ecf8427e", "MD5 empty vector");
+  assert.equal(createHash("md5").update("abc").digest("hex"), "900150983cd24fb0d6963f7d28e17f72", "MD5 abc vector");
+  has(serializerBlock, '"d41d8cd98f00b204e9800998ecf8427e"', "loader carries empty-string vector");
+  has(serializerBlock, '"900150983cd24fb0d6963f7d28e17f72"', "loader carries abc vector");
+  // Probe-once, scan-gated, three call shapes (md5 / no-algo default / MD5).
+  has(serializerBlock, "local function siSstrProbe()", "single probe function");
+  has(serializerBlock, 'resolveName("crypt.hash")', "crypt.hash scan-gated (presence tier)");
+  has(serializerBlock, '{ algo = "md5", modeRaw = "md5-raw", modeHex = "md5-hex" }', "md5 shape");
+  has(serializerBlock, '{ algo = nil, modeRaw = "md5-default-raw", modeHex = "md5-default-hex" }', "no-algo default shape");
+  has(serializerBlock, '{ algo = "MD5"', "uppercase-algo shape");
+  has(serializerBlock, 'ctx.sstrHashReason = "probe-mismatch"', "probe-mismatch deviation reason");
+  has(serializerBlock, 'ctx.sstrHashReason = "no-fn"', "no-fn deviation reason");
+  has(serializerBlock, 'ctx.sstrHashReason = "ok"', "ok reason on probe success");
+  // Both-vector byte equality is the acceptance rule (kills sha256 default).
+  has(serializerBlock, "if raw == nil or raw ~= expected then shapeOk = false break end", "vector byte-equality gate");
+  // Gate change: old #sstrList>1 unreachable gate deleted; no fabricated entries.
+  assert.ok(!serializerBlock.includes("#ctx.sstrList > 1"), "old >1 gate removed (probe decides, A3 §2.3)");
+  has(serializerBlock, 'sstrRegister("")', "seed empty entry only -- nothing fabricated");
+  // Hash once per unique string at emit, probed shape, failure-counted.
+  has(serializerBlock, "local function siSstrHash(s)", "single-shape emit hasher");
+  has(serializerBlock, "siSstrHash(ctx.sstrList[i])", "hash once per deduped SSTR entry");
+  assert.ok(!serializerBlock.includes("siMd5Bytes"), "old per-string re-probing helper deleted");
+  has(serializerBlock, "ctx.sstrHashFailures = (ctx.sstrHashFailures or 0) + 1", "per-string failure counter");
+  // Counters + envelope (additive; sstrHash vocabulary unchanged).
+  for (const field of ["sstrHashMode = ctx.sstrHashMode", "sstrHashReason = ctx.sstrHashReason", "sstrHashFailures = ctx.sstrHashFailures", "sstrHashMs = ctx.sstrHashMs", "cryptHashResolved = ctx.cryptHashFn ~= nil"]) {
+    has(serializerBlock, field, `envelope field ${field}`);
+  }
+  has(serializerBlock, 'ctx.sstrHashMode = "none"', "none mode retained on probe failure");
+  has(serializerBlock, 'string.rep("\\0", 16)', "zero-hash fallback retained");
+});
+
+test("B1 readability/Terrain pins: no beautify on stored artifact, SI header exemption intact, no fake 0x23", () => {
+  // A4 verdict (c): never beautify the stored .rbxl artifact in-loader.
+  assert.ok(!serializerBlock.includes("beautify"), "loader serializer never beautifies stored bytes");
+  // cleanupDecompiled exemption (landed in src/analyze/beautify.ts, prior
+  // wave): the loader-side half of that contract is the exact header
+  // the exemption regex protects -- pin it here so a header edit
+  // cannot silently void the exemption.
+  has(serializerBlock, 'local SI_SOURCE_HEADER = "-- Decompiled by Roblox-MCP (github.com/Code-Leafy/Roblox-MCP, MIT)', "SI header (cleanup-exempt)");
+  // Terrain: classic passthrough rows stay; expanded/materialColors stay
+  // honest tier2Deferred counters (full Terrain test above); no 0x23 row.
+  const terrainLine: string = dbBlock.split("\n").find((l: string): boolean => l.startsWith('["Terrain"]')) ?? "";
+  assert.ok(!terrainLine.includes('"23"'), "no 0x23 type row on Terrain");
+  assert.ok(!terrainLine.includes("VoxelGridAssetContentMap"), "expanded grid never a DB row");
 });
 
 test("B1 dedupe/budget: hash key, bounded cache, streamed emission preserved", () => {

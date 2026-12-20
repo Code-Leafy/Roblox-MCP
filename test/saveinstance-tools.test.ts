@@ -188,6 +188,57 @@ function readStr(data: Buffer, pos: number): { value: Buffer; next: number } {
   return { value: Buffer.from(data.subarray(pos + 4, pos + 4 + len)), next: pos + 4 + len };
 }
 
+// Test-local raw LZ4 block decoder (written from the LZ4 block format
+// facts for this parser — deliberately NOT the production codec in
+// src/host/lz4Block.ts, so a production encoder bug cannot hide behind a
+// matching decoder bug). Strict: exact expected size, input consumed
+// exactly, offsets in [1, produced]. Malformed input -> SpecParseError.
+function lz4DecodeLocal(body: Buffer, expectedLen: number): Buffer {
+  const out = Buffer.alloc(expectedLen);
+  let ip = 0;
+  let op = 0;
+  if (body.length === 0) fail("lz4: empty compressed body");
+  for (;;) {
+    if (ip >= body.length) fail("lz4: truncated token");
+    const token = body[ip++]!;
+    let litLen = token >>> 4;
+    if (litLen === 15) {
+      let b = 0;
+      do {
+        if (ip >= body.length) fail("lz4: truncated literal-length extension");
+        b = body[ip++]!;
+        litLen += b;
+      } while (b === 255);
+    }
+    if (ip + litLen > body.length) fail("lz4: literals overrun input");
+    if (op + litLen > expectedLen) fail("lz4: decoded output overruns expected length (literals)");
+    body.copy(out, op, ip, ip + litLen);
+    ip += litLen;
+    op += litLen;
+    if (ip === body.length) break; // final literals-only sequence
+    if (ip + 2 > body.length) fail("lz4: truncated match offset");
+    const offset = body[ip]! | (body[ip + 1]! << 8);
+    ip += 2;
+    if (offset === 0 || offset > op) fail("lz4: match offset out of range");
+    let matchLen = token & 0x0f;
+    if (matchLen === 15) {
+      let b = 0;
+      do {
+        if (ip >= body.length) fail("lz4: truncated match-length extension");
+        b = body[ip++]!;
+        matchLen += b;
+      } while (b === 255);
+    }
+    matchLen += 4;
+    if (op + matchLen > expectedLen) fail("lz4: decoded output overruns expected length (match)");
+    let srcPos = op - offset;
+    for (let i = 0; i < matchLen; i++) out[op++] = out[srcPos++]!;
+  }
+  if (ip !== body.length) fail("lz4: trailing bytes after final sequence");
+  if (op !== expectedLen) fail(`lz4: decoded ${op} bytes, expected ${expectedLen}`);
+  return out;
+}
+
 function parseSpecBinary(buf: Buffer): ParsedFile {
   if (buf.length < 32) fail("file shorter than 32-byte header");
   const magic = Buffer.from("<roblox!", "latin1");
@@ -216,9 +267,23 @@ function parseSpecBinary(buf: Buffer): ParsedFile {
     const uncompLen = buf.readUInt32LE(pos + 8);
     const reserved = buf.readUInt32LE(pos + 12);
     if (reserved !== 0) fail(`${name}: chunk reserved field must be 0`);
-    if (compLen !== 0) fail(`${name}: compressed chunks are not the v1 uncompressed form`);
-    if (pos + 16 + uncompLen > buf.length) fail(`${name}: chunk body overruns file`);
-    const data = buf.subarray(pos + 16, pos + 16 + uncompLen);
+    // Dual-mode walk (fidelity2-lz4-design §7): compLen==0 -> body is the
+    // chunk data; otherwise bodyLen=compLen and the body is a raw LZ4
+    // block decoding to exactly uncompLen bytes (ZSTD-magic bodies are
+    // labelled unsupported_zstd, never fed to the LZ4 decoder).
+    const bodyLen = compLen === 0 ? uncompLen : compLen;
+    if (pos + 16 + bodyLen > buf.length) fail(`${name}: chunk body overruns file`);
+    const body = buf.subarray(pos + 16, pos + 16 + bodyLen);
+    let data: Buffer;
+    if (compLen === 0) {
+      data = Buffer.from(body);
+    } else {
+      if (name === "END") fail("END: compressed END chunk is never legal");
+      if (bodyLen >= 4 && body[0] === 0x28 && body[1] === 0xb5 && body[2] === 0x2f && body[3] === 0xfd) {
+        fail(`unsupported_zstd: ${name} chunk body carries the ZSTD magic`);
+      }
+      data = lz4DecodeLocal(Buffer.from(body), uncompLen);
+    }
     chunkNames.push(name);
     if (name === "SSTR") {
       if (data.readUInt32LE(0) !== 0) fail("SSTR version must be 0");
@@ -296,7 +361,7 @@ function parseSpecBinary(buf: Buffer): ParsedFile {
     } else {
       fail(`unknown chunk "${name}"`);
     }
-    pos += 16 + uncompLen;
+    pos += 16 + bodyLen;
   }
   if (!ended) fail("missing END terminator");
   if (!sawPrnt) fail("missing PRNT chunk");
@@ -794,4 +859,192 @@ test("retrieve: explicit-path, incomplete refusal + allowPartial, and legacy mti
   assert.equal(legacy.ok, true, JSON.stringify(legacy));
   assert.equal(legacy.correlation, "mtime-window");
   assert.equal(legacy.confidence, "low");
+});
+
+// ---------------------------------------------------------------------------
+// LZ4 dual-mode (fidelity2-lz4-design §4/§7): the independent parser above
+// decodes compLen!=0 chunks with the test-local decoder; golden vectors
+// are generated offline by python-lz4 (raw block, store_size=False) and
+// pinned as hex — never built with the production encoder.
+// ---------------------------------------------------------------------------
+function chunkWithBody(name: string, body: Buffer, uncompLen: number): Buffer {
+  const nameBuf = Buffer.alloc(4);
+  nameBuf.write(name, 0, "latin1");
+  return Buffer.concat([nameBuf, u32le(body.length), u32le(uncompLen), u32le(0), body]);
+}
+
+function walkRawChunkHeaders(buf: Buffer): Array<{ name: string; compLen: number; uncompLen: number }> {
+  const out: Array<{ name: string; compLen: number; uncompLen: number }> = [];
+  let pos = 32;
+  while (pos < buf.length) {
+    const name = buf.subarray(pos, pos + 4).toString("latin1").replace(/\0+$/, "");
+    const compLen = buf.readUInt32LE(pos + 4);
+    const uncompLen = buf.readUInt32LE(pos + 8);
+    out.push({ name, compLen, uncompLen });
+    pos += 16 + (compLen !== 0 ? compLen : uncompLen);
+  }
+  return out;
+}
+
+function pseudoRandomBytes(n: number, seed: number): Buffer {
+  let s = seed >>> 0;
+  const out = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    out[i] = (s >>> 24) & 0xff;
+  }
+  return out;
+}
+
+// PROP(Name="ABCD"*10) payload (57 B) and its python-lz4 raw-block body
+// (32 B), generated per fidelity2-lz4-design §2 method.
+const LZ4_GOLDEN_PROP_PAYLOAD = Buffer.from(
+  "00000000040000004e616d65012800000041424344414243444142434441424344414243444142434441424344414243444142434441424344",
+  "hex",
+);
+const LZ4_GOLDEN_PROP_BODY = Buffer.from(
+  "ff0600000000040000004e616d6501280000004142434404000c504441424344",
+  "hex",
+);
+
+function buildGoldenFile(propChunk: Buffer): Buffer {
+  const header = Buffer.concat([
+    Buffer.from("<roblox!", "latin1"),
+    Buffer.from([0x89, 0xff, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from([0, 0]),
+    u32le(1),
+    u32le(1),
+    Buffer.alloc(8),
+  ]);
+  const instData = Buffer.concat([
+    u32le(0), strBytes("Part"), Buffer.from([0]), u32le(1), encodeReferents([0]),
+  ]);
+  const prntData = Buffer.concat([
+    Buffer.from([0]), u32le(1), encodeReferents([0]), encodeReferents([-1]),
+  ]);
+  return Buffer.concat([
+    header,
+    chunk("INST", instData),
+    propChunk,
+    chunk("PRNT", prntData),
+    chunk("END", Buffer.from("</roblox>", "latin1")),
+  ]);
+}
+
+test("lz4 parser: python-lz4 golden compressed PROP parses deep-equal to uncompressed; truncated/overrun/ZSTD rejected", () => {
+  const plain = parseSpecBinary(buildGoldenFile(chunk("PROP", LZ4_GOLDEN_PROP_PAYLOAD)));
+  assertSpecInvariants(plain);
+  const compressed = parseSpecBinary(
+    buildGoldenFile(chunkWithBody("PROP", LZ4_GOLDEN_PROP_BODY, LZ4_GOLDEN_PROP_PAYLOAD.length)),
+  );
+  assertSpecInvariants(compressed);
+  assert.deepEqual(compressed, plain, "compressed chunk decodes byte-identical to the uncompressed fixture");
+
+  const truncatedBody = LZ4_GOLDEN_PROP_BODY.subarray(0, LZ4_GOLDEN_PROP_BODY.length - 3);
+  assert.throws(
+    () => parseSpecBinary(buildGoldenFile(chunkWithBody("PROP", Buffer.from(truncatedBody), LZ4_GOLDEN_PROP_PAYLOAD.length))),
+    SpecParseError,
+    "truncated LZ4 body rejected",
+  );
+  assert.throws(
+    () => parseSpecBinary(buildGoldenFile(chunkWithBody("PROP", LZ4_GOLDEN_PROP_BODY, LZ4_GOLDEN_PROP_PAYLOAD.length + 16))),
+    SpecParseError,
+    "LZ4 output-overrun/short body rejected",
+  );
+  const zstdBody = Buffer.concat([Buffer.from([0x28, 0xb5, 0x2f, 0xfd]), Buffer.from("not-a-zstd-frame", "latin1")]);
+  assert.throws(
+    () => parseSpecBinary(buildGoldenFile(chunkWithBody("PROP", zstdBody, LZ4_GOLDEN_PROP_PAYLOAD.length))),
+    /unsupported_zstd/,
+    "ZSTD-magic body labelled unsupported_zstd, never LZ4-decoded",
+  );
+});
+
+test("retrieve lz4: round-trip compresses known file; incompressible chunk stays raw; END untouched; counters", async (t) => {
+  const s = await setup(t);
+  // Custom source: 1 class / 2 instances. Name column is highly
+  // compressible (4 KiB run of 'A'); Desc column is pseudo-random
+  // (incompressible) and must stay stored raw.
+  const header = Buffer.concat([
+    Buffer.from("<roblox!", "latin1"),
+    Buffer.from([0x89, 0xff, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from([0, 0]),
+    u32le(1),
+    u32le(2),
+    Buffer.alloc(8),
+  ]);
+  const sstrData = Buffer.concat([u32le(0), u32le(1), Buffer.alloc(16), strBytes("")]);
+  const instData = Buffer.concat([
+    u32le(0), strBytes("Part"), Buffer.from([0]), u32le(2), encodeReferents([0, 1]),
+  ]);
+  const nameCol = Buffer.concat([
+    strBytes("A".repeat(4096)),
+    strBytes(pseudoRandomBytes(300, 12345).toString("latin1")),
+  ]);
+  const descCol = Buffer.concat([
+    strBytes(pseudoRandomBytes(300, 777).toString("latin1")),
+    strBytes(pseudoRandomBytes(300, 987654321).toString("latin1")),
+  ]);
+  const prntData = Buffer.concat([
+    Buffer.from([0]), u32le(2), encodeReferents([1, 0]), encodeReferents([-1, -1]),
+  ]);
+  const source = Buffer.concat([
+    header,
+    chunk("SSTR", sstrData),
+    chunk("INST", instData),
+    chunk("PROP", Buffer.concat([u32le(0), strBytes("Name"), Buffer.from([0x01]), nameCol])),
+    chunk("PROP", Buffer.concat([u32le(0), strBytes("Desc"), Buffer.from([0x01]), descCol])),
+    chunk("PROP", Buffer.concat([u32le(0), strBytes("Archivable"), Buffer.from([0x02]), Buffer.from([1, 0])])),
+    chunk("PRNT", prntData),
+    chunk("END", Buffer.from("</roblox>", "latin1")),
+  ]);
+  const srcPath = path.join(s.candDir, "lz4place.rbxm");
+  await writeFile(srcPath, source);
+
+  const got = textOf(await s.handlers.get("saveinstance_retrieve")!({ sourcePath: srcPath, compression: "lz4" }));
+  assert.equal(got.ok, true, JSON.stringify(got));
+  assert.equal(got.format, "binary");
+  assert.equal(got.complete, true, "compressed fixture still passes R5 END-tail completeness");
+  const comp = got.compression as Record<string, number>;
+  assert.equal(comp.mode, "lz4");
+  assert.equal(comp.bytesBefore, source.length);
+  assert.equal(comp.bytesAfter, got.size);
+  assert.ok((comp.bytesAfter as number) < (comp.bytesBefore as number), "stored bytes shrink");
+  assert.ok((comp.chunksCompressed as number) >= 1, "at least one chunk compressed");
+  assert.ok((comp.chunksStoredRaw as number) >= 1, "fallback/raw chunks counted");
+  assert.equal(comp.chunks, (comp.chunksCompressed as number) + (comp.chunksStoredRaw as number));
+  assert.equal(comp.verifyFailures, 0);
+
+  const storedBuf = await readFile(path.join(s.dir, "exports-vfs", ...(String(got.storedPath).split("/"))));
+  assert.equal(storedBuf.length, got.size);
+  assert.equal(got.sha256, sha256Buf(storedBuf), "sha256 over stored (compressed) bytes");
+  const parsedStored = parseSpecBinary(storedBuf);
+  assertSpecInvariants(parsedStored);
+  assert.deepEqual(parsedStored, parseSpecBinary(source), "decompressed stored bytes parse identical to source");
+
+  const headers = walkRawChunkHeaders(storedBuf);
+  assert.deepEqual(
+    headers.map((h) => h.name),
+    ["SSTR", "INST", "PROP", "PROP", "PROP", "PRNT", "END"],
+    "chunk order/names unchanged",
+  );
+  const end = headers[headers.length - 1]!;
+  assert.equal(end.compLen, 0, "END never compressed");
+  assert.equal(end.uncompLen, 9);
+  assert.ok(storedBuf.subarray(storedBuf.length - 9).toString("latin1") === "</roblox>", "END payload verbatim");
+  assert.ok(headers[2]!.compLen > 0, "compressible Name PROP stored compressed");
+  assert.equal(headers[3]!.compLen, 0, "incompressible Desc PROP stays raw (compLen=0)");
+  // Source fixture on disk was not modified by retrieve.
+  assert.ok((await readFile(srcPath)).equals(source), "source untouched");
+
+  // Default (no compression option) stays the byte-identical v1 copy.
+  const plain = textOf(await s.handlers.get("saveinstance_retrieve")!({ sourcePath: srcPath, placeId: "plain" }));
+  assert.equal(plain.ok, true, JSON.stringify(plain));
+  assert.equal((plain.compression as Record<string, unknown>).mode, "none");
+  assert.equal(plain.size, source.length);
+  assert.equal(plain.sha256, sha256Buf(source));
+
+  // Invalid compression value rejected typed, nothing stored.
+  const badRes = await s.handlers.get("saveinstance_retrieve")!({ sourcePath: srcPath, compression: "zstd" });
+  assert.equal(badRes.isError, true);
+  assert.equal(textOf(badRes).code, "invalid_argument");
 });
