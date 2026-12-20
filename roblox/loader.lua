@@ -8003,7 +8003,7 @@ HANDLERS.search_gc = gcScanHandler
 
 ----------------------------------------------------------------------
 -- saveinstance_export: built-in pure-Luau serializer (closure-wrapped
--- below; writes loader-FS .partial slices, chunk-job fallback, executor
+-- below; writes loader-FS slices direct to the final .rbxl/.rbxm path, chunk-job fallback, executor
 -- saveinstance() only as scan-gated arg-free fallback). buildInventorySummary
 -- is retained as the legacy bounded-histogram helper for older static
 -- consumers; the serializer's own histogram respects maxInstances.
@@ -9276,6 +9276,12 @@ local function siMergedProps(className)
         end
       end
     end
+    -- Studio reflection override (live-verified): Terrain.Color serializes
+    -- as Color3 (0x0c), not the BasePart Color3uint8 (0x1a) form. Studio
+    -- rejects 0x1a here ("Unexpected format 26 (expected 12)").
+    if className == "Terrain" and posBySerial["Color"] ~= nil then
+      props[posBySerial["Color"]] = { "Color", "0c" }
+    end
     result = { known = true, service = entry[1] == 1, props = props }
   end
   siMergedCache[className] = result
@@ -9408,6 +9414,17 @@ local function siFailureResult(ctx, code, reason, attempts)
   -- slice has actually flushed (firstWrite cleared); bytesWritten counts
   -- flushed bytes only, never buffered-but-unwritten bytes. When the
   -- executor proves isfile, existence is verified before reporting.
+  -- Final-path cleanup: artifacts now write DIRECTLY to the final
+  -- .rbxl/.rbxm path, so on failure remove the truncated file best-effort
+  -- (scan-gated delfile) instead of leaving a partial file at a
+  -- user-facing final path. Partial info below then honestly reports
+  -- existence after cleanup.
+  if ctx.transport == "fs" and ctx.artifactPath ~= nil and ctx.firstWrite == false then
+    local delfileFn = resolveName("delfile")
+    if isFunctionValue(delfileFn) then
+      pcall(delfileFn, ctx.artifactPath)
+    end
+  end
   local partial = nil
   if ctx.transport == "fs" and ctx.artifactPath ~= nil and ctx.firstWrite == false and (ctx.bytesFlushed or 0) > 0 then
     local exists = true
@@ -9416,7 +9433,9 @@ local function siFailureResult(ctx, code, reason, attempts)
       local okF, isF = pcall(isfileFn, ctx.artifactPath)
       if okF then exists = isF == true end
     end
-    partial = { artifactPath = ctx.artifactPath, bytesWritten = ctx.bytesFlushed or 0, exists = exists }
+    if exists then
+      partial = { artifactPath = ctx.artifactPath, bytesWritten = ctx.bytesFlushed or 0, exists = exists }
+    end
   end
   local out = {
     ok = false,
@@ -9512,7 +9531,11 @@ local function siSinkFlush(ctx)
 end
 
 local function siEmitChunk(ctx, name, data)
-  local framed = name .. siU32LE(0) .. siU32LE(#data) .. string.rep("\0", 4) .. data
+  -- Chunk names are exactly 4 bytes (zero-padded): "END" must be emitted
+  -- as "END\0". Without padding the END header is 15 bytes, shifting both
+  -- length fields (Studio: compressed size 150994944 = 0x09000000).
+  local name4 = string.sub(name .. "\0\0\0\0", 1, 4)
+  local framed = name4 .. siU32LE(0) .. siU32LE(#data) .. string.rep("\0", 4) .. data
   siSinkEmit(ctx, framed)
 end
 
@@ -9758,8 +9781,12 @@ local function siRunBuiltin(ctx)
     local hint = ctx.artifactRelHint
     if type(hint) ~= "string" or hint == "" then hint = ".roblox-mcp/exports/" .. ctx.exportId end
     hint = string.gsub(hint, "[^%w%-%_%.%/]", "_")
-    ctx.artifactPath = hint .. ext .. ".partial"
-    ctx.artifactName = string.match(ctx.artifactPath, "([^/]+)$") or (ctx.exportId .. ext .. ".partial")
+    -- Final artifact path always: hint..ext (.rbxl place / .rbxm model).
+    -- No .partial suffix in any user-facing path (user fix); failures delete
+    -- the file best-effort (see siFailureResult) so a truncated file never
+    -- masquerades as a complete artifact at the final path.
+    ctx.artifactPath = hint .. ext
+    ctx.artifactName = string.match(ctx.artifactPath, "([^/]+)$") or (ctx.exportId .. ext)
     local slash = string.match(ctx.artifactPath, "^(.+)/[^/]+$")
     if slash ~= nil and ctx.makeFolderFn ~= nil then
       pcall(ctx.makeFolderFn, slash)
@@ -10016,6 +10043,15 @@ local function siRunBuiltin(ctx)
   siSinkFlush(ctx)
   ctx.progressPhase = "done"
   siProgress(ctx, "done")
+  if ctx.transport == "fs" and ctx.artifactPath ~= nil then
+    local savedMsg = "[roblox-mcp] saveinstance saved: " .. ctx.artifactPath
+      .. " (" .. tostring(ctx.bytesFlushed or ctx.bytesEmitted or 0) .. " bytes, "
+      .. tostring(#records) .. " instances)"
+    pcall(function() appendConsole("info", savedMsg) end)
+    -- _origPrint (not print): the print override itself appends to the
+    -- ring, so print() here would emit the saved line twice in console.
+    pcall(_origPrint, savedMsg)
+  end
   local complete = true
   if (ctx.skipped.tier2Deferred.terrainVoxel or 0) > 0 or (ctx.skipped.tier2Deferred.unionMesh or 0) > 0 or (ctx.skipped.tier2Deferred.content or 0) > 0 then
     complete = false
@@ -10031,6 +10067,7 @@ local function siRunBuiltin(ctx)
     complete = complete,
     artifactPath = ctx.artifactPath,
     artifactName = ctx.artifactName,
+    bytesWritten = ctx.bytesFlushed or ctx.bytesEmitted,
     sizeBytes = ctx.bytesEmitted,
     sha256 = nil,
     sstrHash = ctx.sstrHash,

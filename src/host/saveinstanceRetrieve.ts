@@ -416,6 +416,13 @@ export interface RetrieveSaveinstanceOptions {
   correlation?: "exportId" | "explicit-path" | "mtime-window";
   /** Export id when correlated by record. */
   exportId?: string;
+  /**
+   * Artifact extension hint (e.g. ".rbxl") from the export record, used only
+   * when the stored name must be forced: binary place root -> ".rbxl", model
+   * -> ".rbxm"; XML analogously ".rbxlx"/".rbxmx". Ignored when the source
+   * name already carries a correct extension for its detected format.
+   */
+  extensionHint?: string;
   /** Injectable fs functions (tests). Defaults to node:fs/promises. */
   fsDeps?: Partial<RetrieveFsDeps>;
 }
@@ -424,6 +431,8 @@ export type RetrieveFormat = "binary" | "xml" | "unknown";
 
 export interface RetrieveResult {
   storedPath: string;
+  /** Final stored artifact path (always `.rbxl`/`.rbxm`/`.rbxlx`/`.rbxmx`, never `.partial`). Same value as storedPath. */
+  artifactPath: string;
   sourcePath: string;
   size: number;
   sha256: string;
@@ -451,6 +460,54 @@ export function formatForName(fileName: string): RetrieveFormat {
 /** True when the file name carries the `.partial` suffix (in-progress artifact). */
 export function isPartialName(fileName: string): boolean {
   return fileName.toLowerCase().endsWith(".partial");
+}
+
+const BINARY_ARTIFACT_EXTS = [".rbxl", ".rbxm"];
+const XML_ARTIFACT_EXTS = [".rbxlx", ".rbxmx"];
+
+/**
+ * User fix: the stored artifact name is ALWAYS a final artifact name.
+ * Strip a trailing `.partial` staging suffix, keep an already-correct
+ * extension for the detected format (`.rbxl` place root stays `.rbxl`,
+ * `.rbxm` model stays `.rbxm`, XML analogues likewise), otherwise force
+ * the extension from the detected format: binary -> hint (record: place
+ * `.rbxl` else model `.rbxm`; default `.rbxm`), XML -> hint (default
+ * `.rbxmx`), unknown -> hint else `.rbxm`.
+ */
+export function storedBasenameFor(fileName: string, format: RetrieveFormat, extensionHint?: string): string {
+  const stripped = fileName.replace(/\.partial$/i, "");
+  const ext = path.extname(stripped).toLowerCase();
+  const hint = typeof extensionHint === "string" && extensionHint.length > 0 ? extensionHint.toLowerCase() : undefined;
+  const withExt = (target: string): string =>
+    ext === "" ? stripped + target : stripped.slice(0, stripped.length - ext.length) + target;
+  if (format === "binary") {
+    if (BINARY_ARTIFACT_EXTS.includes(ext)) return stripped;
+    return withExt(hint !== undefined && BINARY_ARTIFACT_EXTS.includes(hint) ? hint : ".rbxm");
+  }
+  if (format === "xml") {
+    if (XML_ARTIFACT_EXTS.includes(ext)) return stripped;
+    return withExt(hint !== undefined && XML_ARTIFACT_EXTS.includes(hint) ? hint : ".rbxmx");
+  }
+  if (BINARY_ARTIFACT_EXTS.includes(ext) || XML_ARTIFACT_EXTS.includes(ext)) return stripped;
+  return withExt(hint !== undefined && (BINARY_ARTIFACT_EXTS.includes(hint) || XML_ARTIFACT_EXTS.includes(hint)) ? hint : ".rbxm");
+}
+
+/** Content sniff for names whose extension does not classify the format. Reads at most one small chunk. */
+async function sniffFormat(deps: RetrieveFsDeps, filePath: string): Promise<RetrieveFormat> {
+  try {
+    const stream = deps.createReadStream(filePath, { highWaterMark: 64 });
+    for await (const chunk of stream) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (buf.length === 0) continue;
+      if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from("<roblox!", "latin1"))) return "binary";
+      const text = buf.toString("latin1").replace(/^\uFEFF/, "").trimStart();
+      if (text.startsWith("<roblox")) return "xml";
+      return "unknown";
+    }
+  } catch {
+    return "unknown";
+  }
+  return "unknown";
 }
 
 /**
@@ -590,8 +647,12 @@ export async function retrieveSaveinstanceExport(
   if (base.length === 0 || base.includes(":") || /[\u0000-\u001f\u007f]/.test(base)) {
     throw new SaveinstanceRetrieveError("invalid_arg", `unsupported export filename: ${JSON.stringify(base)}`);
   }
-  const storedPath = placeId === undefined ? `${destDir}/${base}` : `${destDir}/${placeId}/${base}`;
-  const format = formatForName(base);
+  // User fix: stored name is always a final artifact name (never `.partial`).
+  // Format from extension first; sniff content when the name does not classify.
+  let format = formatForName(base);
+  if (format === "unknown") format = await sniffFormat(deps, realSource);
+  const storedBase = storedBasenameFor(base, format, opts.extensionHint);
+  const storedPath = placeId === undefined ? `${destDir}/${storedBase}` : `${destDir}/${placeId}/${storedBase}`;
   const tailLimit = format === "xml" ? XML_TAIL_BYTES : END_CHUNK_BYTES;
 
   const hash = createHash("sha256");
@@ -692,6 +753,7 @@ export async function retrieveSaveinstanceExport(
   const sha256 = hash.digest("hex");
   const result: RetrieveResult = {
     storedPath,
+    artifactPath: storedPath,
     sourcePath: realSource,
     size: written,
     sha256,

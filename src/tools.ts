@@ -4614,11 +4614,8 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         .filter(([, v]) => v !== "nil" && v !== "undefined" && v !== "")
         .map(([k]) => k);
       const executorSaveInstancePresent = scanPresentKeys.some((k) => k.toLowerCase() === "saveinstance");
-      const execExt = format === "xml" ? ".rbxlx" : ".rbxl";
-      const partialGuess = (bytesWritten: unknown): { artifactPath: string; bytesWritten: number } | null =>
-        typeof bytesWritten === "number" && Number.isFinite(bytesWritten)
-          ? { artifactPath: `${artifactBase}${execExt}.partial`, bytesWritten }
-          : null;
+      // NOTE: on bridge timeout we have no loader result, so `partial` stays
+      // null (never synthesize a staging path); progress still reports bytes.
       const progressOf = (exportIdForProgress: string, fromLoader: unknown): Record<string, unknown> | undefined => {
         if (fromLoader !== null && typeof fromLoader === "object" && !Array.isArray(fromLoader)) return fromLoader as Record<string, unknown>;
         try {
@@ -4681,7 +4678,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
           const progress = progressOf(exportId, undefined);
           return fail({
             code: "timeout", reason: "bridge_timeout", error: msg,
-            partial: progress ? partialGuess(progress.bytesWritten) : null,
+            partial: null,
             ...(progress ? { progress } : {}),
           });
         }
@@ -4702,7 +4699,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
           const progress = progressOf(exportId, undefined);
           return fail({
             code: "timeout", reason: "bridge_timeout", error: msg,
-            partial: progress ? partialGuess(progress.bytesWritten) : null,
+            partial: null,
             ...(progress ? { progress } : {}),
           });
         }
@@ -6024,6 +6021,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       const asProfile = a.storeAsProfile === true || (typeof a.storeAsProfile === "string" && a.storeAsProfile.length > 0);
 
       let sourcePath: string;
+      let extensionHint: string | undefined;
       let correlation: "exportId" | "explicit-path" | "mtime-window";
       let found: unknown[] | undefined;
       let searchedDirs: string[] | undefined;
@@ -6033,6 +6031,11 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         record = await readSaveinstanceExportRecord(exportIdArg);
         const recordArtifactPath = record && typeof record.artifactPath === "string" && record.artifactPath.length > 0
           ? record.artifactPath : undefined;
+        if (recordArtifactPath !== undefined) {
+          // Place (.rbxl) vs model (.rbxm) hint from the loader's final artifact name.
+          const extMatch = recordArtifactPath.match(/(\.[a-z0-9]+)(?:\.partial)?$/i);
+          if (extMatch) extensionHint = extMatch[1]!.toLowerCase();
+        }
         if (recordArtifactPath !== undefined && isAbsolute(recordArtifactPath)) {
           sourcePath = recordArtifactPath;
         } else {
@@ -6088,15 +6091,21 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
           allowPartial,
           correlation,
           ...(exportIdArg !== undefined ? { exportId: exportIdArg } : {}),
+          ...(extensionHint !== undefined ? { extensionHint } : {}),
           ...(maxBytes !== undefined ? { maxBytes } : {}),
           ...(placeId !== undefined && (asProfile || a.placeId !== undefined) ? { placeId } : {}),
           // No allowedDirs re-check: locate guarantees realpath containment; explicit
           // paths and absolute record paths are host-local and caller-supplied.
         },
       );
+      // User fix: one-line server log (stderr pattern as in src/server.ts /
+      // dynDbg above — never stdout, which is the MCP stdio protocol). The
+      // wrapper's recordAudit entry for this tool call also fires.
+      console.error(`[saveinstance] saved: ${retrieved.artifactPath} (${retrieved.size} bytes, sha256 ${retrieved.sha256.slice(0, 12)})`);
       return textResult({
         ok: true,
         storedPath: retrieved.storedPath,
+        artifactPath: retrieved.artifactPath,
         sourcePath: retrieved.sourcePath ?? sourcePath,
         size: retrieved.size,
         sha256: retrieved.sha256,

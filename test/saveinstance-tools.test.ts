@@ -382,14 +382,14 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }, opts: Setu
           },
         };
       }
-      const artifactPath = path.join(candDir, `${exportId}.rbxm`);
+      const artifactPath = path.join(candDir, `${exportId}.rbxl`);
       writeFileSync(artifactPath, fixture);
       return {
         ok: true,
         value: {
           ok: true, exportId, engine: "builtin", transport: "fs", format: "binary",
           compression: "none", sstrHash: "zero", complete: true,
-          artifactPath, artifactName: `${exportId}.rbxm`, sizeBytes: fixture.length, sha256: null,
+          artifactPath, artifactName: `${exportId}.rbxl`, sizeBytes: fixture.length, sha256: null,
           instancesEnumerated: 4, instancesWritten: 4, classes: 3,
           attempts: [{ engine: "builtin", outcome: "ok" }],
         },
@@ -525,7 +525,9 @@ test("export: clamps caps, derives bridge timeout, success persists R4 record", 
   const record = JSON.parse(await s.exportsVfs.readfile(body.recordPath as string)) as Record<string, unknown>;
   assert.equal(record.exportId, body.exportId);
   assert.equal(record.engine, "builtin");
-  assert.match(String(record.artifactPath), /\.rbxm$/);
+  assert.match(String(record.artifactPath), /\.rbxl$/, "loader-final place artifact name");
+  assert.equal(body.artifactPath, record.artifactPath, "export result passes loader artifactPath verbatim");
+  assert.ok(!String(body.artifactPath).endsWith(".partial"), "export artifactPath is never a synthesized .partial");
 });
 
 test("export: unknown args (incl. legacy options) rejected typed, nothing dispatched", async (t) => {
@@ -567,9 +569,7 @@ test("export: loader typed failures and bridge timeout surface code/reason/attem
   assert.equal(toBody.code, "timeout");
   assert.equal(toBody.reason, "bridge_timeout");
   assert.equal((toBody.progress as Record<string, unknown>).instancesDone, 3);
-  const toPartial = toBody.partial as Record<string, unknown>;
-  assert.equal(toPartial.bytesWritten, 321);
-  assert.match(String(toPartial.artifactPath), /\.rbxl\.partial$/);
+  assert.equal(toBody.partial, null, "no synthesized staging path on bridge timeout");
 });
 
 test("export: engine=executor requires scan-proven saveinstance (never a blind call)", async (t) => {
@@ -633,6 +633,9 @@ test("retrieve: exportId correlation round-trips binary fixture byte-identical w
   assert.equal(got.exportId, exportId);
   assert.equal(got.format, "binary");
   assert.equal(got.complete, true);
+  assert.equal(got.artifactPath, got.storedPath, "top-level artifactPath is the final stored path");
+  assert.match(String(got.storedPath), /\.rbxl$/, "stored artifact always final .rbxl/.rbxm");
+  assert.ok(!String(got.storedPath).endsWith(".partial"), "stored artifact never .partial");
   assert.equal(got.size, s.fixture.length);
   assert.equal(got.sha256, sha256Buf(s.fixture), "sha256 over stored bytes");
   const storedBuf = await readFile(path.join(s.dir, "exports-vfs", ...(String(got.storedPath).split("/"))));
@@ -659,6 +662,16 @@ test("retrieve: explicit-path, incomplete refusal + allowPartial, and legacy mti
   const partial = textOf(await s.handlers.get("saveinstance_retrieve")!({ sourcePath: truncated, allowPartial: true }));
   assert.equal(partial.ok, true, JSON.stringify(partial));
   assert.equal(partial.complete, false);
+
+  // User fix: a `.partial`-named source stores under the final artifact name.
+  const partialNamed = path.join(s.candDir, "place8432.rbxl.partial");
+  await writeFile(partialNamed, s.fixture);
+  const namedRes = textOf(await s.handlers.get("saveinstance_retrieve")!({ sourcePath: partialNamed, allowPartial: true }));
+  assert.equal(namedRes.ok, true, JSON.stringify(namedRes));
+  assert.equal(namedRes.storedPath, "exports/place8432.rbxl");
+  assert.equal(namedRes.artifactPath, "exports/place8432.rbxl");
+  assert.equal(namedRes.complete, false);
+  assert.equal(namedRes.sha256, sha256Buf(s.fixture), "hash over stored bytes unchanged by renaming");
 
   // Legacy newest-mtime search in a clean dir (cut.rbxm above would otherwise
   // be the newest .rbxm match and is incomplete by design).

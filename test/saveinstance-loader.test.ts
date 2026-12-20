@@ -95,6 +95,21 @@ test("DB tier spot checks + frozen alias patches", () => {
 // ---------------------------------------------------------------------------
 // Binary writer (D1): header, chunks, SSTR deviation, INST/PROP/PRNT/END
 // ---------------------------------------------------------------------------
+// Urgent live-fix: END name padding (3-char "END" made a 15-byte header,
+// shifting both length fields: Studio read compressed size 0x09000000).
+test("END chunk framing: 4-byte zero-padded name, comp=0, uncomp=9, </roblox> payload", () => {
+  has(serializerBlock, 'string.sub(name .. "\\0\\0\\0\\0", 1, 4)', "chunk names zero-padded to 4 bytes");
+  has(serializerBlock, 'siEmitChunk(ctx, "END", "</roblox>")', "END emitted with </roblox> payload");
+  has(serializerBlock, "siU32LE(0) .. siU32LE(#data)", "compLen=0 then uncompLen=#data (LE)");
+});
+
+test("Terrain Color override: Color3 0x0c, not BasePart Color3uint8 0x1a", () => {
+  has(serializerBlock, 'className == "Terrain"', "Terrain class override present");
+  has(serializerBlock, 'props[posBySerial["Color"]] = { "Color", "0c" }', "Terrain Color retyped to 0x0c");
+  // BasePart alias row remains for all other BasePart subclasses.
+  has(dbBlock, '{"Color","1a","Color3uint8",1}', "BasePart Color3uint8 alias retained");
+});
+
 test("binary header and uncompressed chunk framing", () => {
   has(serializerBlock, '"<roblox!"', "file magic");
   has(serializerBlock, "0x89, 0xff, 0x0d, 0x0a, 0x1a, 0x0a", "signature bytes");
@@ -178,6 +193,15 @@ test("phantom partial guard: artifactPath only after first successful flush", ()
   has(serializerBlock, "ctx.firstWrite == false", "partial requires a flushed slice");
   has(serializerBlock, 'resolveName("isfile")', "partial existence isfile-verified");
   has(serializerBlock, "exists = exists", "partial reports exists honestly");
+  has(serializerBlock, "pcall(delfileFn, ctx.artifactPath)", "truncated final file deleted on failure");
+});
+
+test("success prints saved path to console and returns bytesWritten top-level", () => {
+  has(serializerBlock, "[roblox-mcp] saveinstance saved: ", "console saved line");
+  has(serializerBlock, 'appendConsole("info", savedMsg)', "saved line via appendConsole");
+  has(serializerBlock, "pcall(_origPrint, savedMsg)", "saved line to real console via pcall(_origPrint)");
+  has(serializerBlock, "bytesWritten = ctx.bytesFlushed or ctx.bytesEmitted", "bytesWritten top-level in success result");
+  has(serializerBlock, "artifactPath = ctx.artifactPath", "final artifactPath in success result");
 });
 
 test("legacy nested options payload merged under design fields", () => {
@@ -250,11 +274,14 @@ test("no remote decompiler egress anywhere in the serializer section", () => {
 // ---------------------------------------------------------------------------
 // Transport (D6/D7, section 5): FS slices primary, chunk fallback, /log
 // ---------------------------------------------------------------------------
-test("FS-slice transport with .partial staging; chunk fallback <= 2 MiB raw", () => {
+test("FS-slice transport writes DIRECTLY to final .rbxl/.rbxm path (user fix)", () => {
   has(serializerBlock, 'resolveName("writefile")', "writefile scan-gated");
   has(serializerBlock, 'resolveName("appendfile")', "appendfile scan-gated");
   has(serializerBlock, 'resolveName("makefolder")', "makefolder scan-gated");
-  has(serializerBlock, '".partial"', ".partial completeness marker");
+  has(serializerBlock, "ctx.artifactPath = hint .. ext", "final path is hint..ext (.rbxl/.rbxm)");
+  assert.ok(!serializerBlock.includes('".partial"'), "no .partial suffix anywhere in serializer");
+  has(serializerBlock, 'resolveName("delfile")', "failure cleanup scan-gated delfile");
+  has(serializerBlock, "if exists then", "partial path reported only when file exists");
   has(serializerBlock, "SI_JOB_CHUNK_MAX = 2097152", "2 MiB raw chunk cap");
   has(chunkBlock, "dataB64", "chunk result carries dataB64");
   has(chunkBlock, "chunkCursor", "chunk cursor returned");
