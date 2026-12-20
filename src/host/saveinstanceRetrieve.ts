@@ -33,13 +33,15 @@
 // nameHint, case-insensitive), mtime >= sinceMs, newest first, capped at 10.
 
 import { createHash } from "node:crypto";
-import { readFile, readdir, realpath, stat } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as path from "node:path";
 
 export const SAVEINSTANCE_DIRS_ENV = "ROBLOX_MCP_SAVEINSTANCE_DIRS";
-export const SAVEINSTANCE_EXTENSIONS = [".rbxm", ".rbxmx", ".txt", ".lua", ".json"] as const;
-export const DEFAULT_RETRIEVE_MAX_BYTES = 5 * 1024 * 1024;
+export const SAVEINSTANCE_EXTENSIONS = [".rbxl", ".rbxm", ".rbxlx", ".rbxmx", ".txt", ".lua", ".json"] as const;
+/** Design §6 R2: aligned with the export cap (256 MiB), still caller-clampable. */
+export const DEFAULT_RETRIEVE_MAX_BYTES = 268435456;
 export const MAX_LOCATE_RESULTS = 10;
 
 const PLACE_ID_RE = /^[A-Za-z0-9_-]+$/;
@@ -53,12 +55,23 @@ export type SaveinstanceErrorCode =
   | "not_found"
   | "io";
 
+export interface SaveinstanceRetrieveErrorExtra {
+  /** Typed failure-matrix reason (design §5.7), e.g. `incomplete_artifact`, `stored_size_mismatch`. */
+  reason?: string;
+  /** Structured details surfaced on failure results (e.g. `limit`/`actualSize`). */
+  details?: Record<string, unknown>;
+}
+
 export class SaveinstanceRetrieveError extends Error {
   readonly code: SaveinstanceErrorCode;
-  constructor(code: SaveinstanceErrorCode, message: string) {
+  readonly reason?: string;
+  readonly details?: Record<string, unknown>;
+  constructor(code: SaveinstanceErrorCode, message: string, extra?: SaveinstanceRetrieveErrorExtra) {
     super(message);
     this.name = "SaveinstanceRetrieveError";
     this.code = code;
+    if (extra?.reason !== undefined) this.reason = extra.reason;
+    if (extra?.details !== undefined) this.details = extra.details;
   }
 }
 
@@ -349,21 +362,47 @@ export async function locateSaveinstanceExport(opts: LocateOptions = {}): Promis
 // ---------------------------------------------------------------------------
 // Retrieval: copy one located export into the MCP-side VFS (source untouched)
 // ---------------------------------------------------------------------------
+//
+// Design §6 R1–R5:
+//  - R1: binary-safe VFS surface (`writeBuffer` / `appendBuffer` with Buffers,
+//        no encoding parameter) — the old UTF-8 round-trip corrupted binaries.
+//  - R2: streaming copy in 1 MiB chunks with incremental hashing; the whole
+//        file is never materialised in memory. Cap checks: pre-flight
+//        `stat.size`, per-chunk cumulative, post-write stored size.
+//  - R3: `sha256` and `size` describe exactly the bytes handed to the VFS, and
+//        the stored size must equal the source size (`io`/`stored_size_mismatch`).
+//  - R5: completeness validation (`END` chunk + `</roblox>` for binary;
+//        trailing `</roblox>` for XML; `.partial` suffix is never complete).
+//        Incomplete artifacts are refused unless `allowPartial:true`.
+
+export const RETRIEVE_CHUNK_BYTES = 1024 * 1024;
+const END_MAGIC = "</roblox>";
+const END_CHUNK_BYTES = 25;
+const XML_TAIL_BYTES = 8192;
 
 export interface WriteVfsLike {
-  writefile(filePath: string, contents: string): Promise<void>;
+  /** Text write kept for legacy callers. */
+  writefile?(filePath: string, contents: string): Promise<void>;
+  /** Binary-safe create/overwrite (R1). */
+  writeBuffer?(filePath: string, contents: Buffer): Promise<void>;
+  /** Binary-safe append (R1). */
+  appendBuffer?(filePath: string, contents: Buffer): Promise<void>;
+  /** Optional post-write stat (R2/R3); VirtualFS implements statFile. */
+  statFile?(filePath: string): Promise<{ size: number; isFile: boolean } | null>;
+  /** Optional cleanup hook used to remove a rejected/rejected-incomplete copy. */
+  delfile?(filePath: string): Promise<void>;
 }
 
 export interface RetrieveFsDeps {
   stat(filePath: string): Promise<SaveinstanceFsStat>;
-  readFile(filePath: string): Promise<Buffer | string>;
+  createReadStream(filePath: string, opts?: { highWaterMark?: number }): AsyncIterable<Buffer | string>;
   realpath(filePath: string): Promise<string>;
 }
 
 export interface RetrieveSaveinstanceOptions {
-  /** Byte cap on the source file. Default 5 MiB. */
+  /** Byte cap on the source file. Default 256 MiB (design §6 R2). */
   maxBytes?: number;
-  /** Destination VirtualFS-like sandbox (only writefile is used). */
+  /** Destination VirtualFS-like sandbox (writeBuffer/appendBuffer used). */
   vfsDest: WriteVfsLike;
   /** Optional place id namespace under exports/: exports/<placeId>/<basename>. */
   placeId?: string;
@@ -371,27 +410,93 @@ export interface RetrieveSaveinstanceOptions {
   destDir?: string;
   /** Optional containment roots: the source realpath must be inside one. */
   allowedDirs?: string[];
+  /** Accept a `.partial`/incomplete artifact (result `complete:false`). Default false. */
+  allowPartial?: boolean;
+  /** Correlation mode recorded on the result (set by the tools layer). */
+  correlation?: "exportId" | "explicit-path" | "mtime-window";
+  /** Export id when correlated by record. */
+  exportId?: string;
   /** Injectable fs functions (tests). Defaults to node:fs/promises. */
   fsDeps?: Partial<RetrieveFsDeps>;
 }
 
+export type RetrieveFormat = "binary" | "xml" | "unknown";
+
 export interface RetrieveResult {
   storedPath: string;
+  sourcePath: string;
   size: number;
   sha256: string;
+  format: RetrieveFormat;
+  complete: boolean;
+  correlation: "exportId" | "explicit-path" | "mtime-window";
+  exportId?: string;
 }
 
 const defaultRetrieveDeps: RetrieveFsDeps = {
   stat: stat as unknown as RetrieveFsDeps["stat"],
-  readFile: readFile as unknown as RetrieveFsDeps["readFile"],
+  createReadStream: createReadStream as unknown as RetrieveFsDeps["createReadStream"],
   realpath: realpath as unknown as LocateFsDeps["realpath"],
 };
 
+/** Classify a filename into binary / xml / unknown based on its extension. */
+export function formatForName(fileName: string): RetrieveFormat {
+  const lower = fileName.toLowerCase().replace(/\.partial$/, "");
+  const ext = path.extname(lower);
+  if (ext === ".rbxl" || ext === ".rbxm") return "binary";
+  if (ext === ".rbxlx" || ext === ".rbxmx") return "xml";
+  return "unknown";
+}
+
+/** True when the file name carries the `.partial` suffix (in-progress artifact). */
+export function isPartialName(fileName: string): boolean {
+  return fileName.toLowerCase().endsWith(".partial");
+}
+
 /**
- * Copy a located export into the VFS under exports/[<placeId>/]<basename>,
- * reading the source with a size cap. The source file is only read (never
- * modified, moved or deleted). Returns { storedPath, size, sha256 } where size
- * is the source byte length and sha256 is over the source bytes.
+ * R5: verify artifact completeness from the final bytes of the stream.
+ * `tail` is the end of the file (at least the last 25 bytes for binary).
+ */
+export function checkArtifactComplete(
+  format: RetrieveFormat,
+  tail: Buffer,
+  partialName: boolean,
+): { complete: boolean; reason?: string } {
+  if (partialName) return { complete: false, reason: "partial_suffix" };
+  if (format === "binary") {
+    if (tail.byteLength < END_CHUNK_BYTES) return { complete: false, reason: "missing_end_chunk" };
+    const end = tail.subarray(tail.byteLength - END_CHUNK_BYTES);
+    // 16-byte chunk header: 4-byte name "END\0", u32 compressed=0,
+    // u32 uncompressed=9, 4 reserved zero bytes; then 9-byte "</roblox>" magic.
+    const header = end.subarray(0, 16);
+    const magic = end.subarray(16);
+    const okHeader =
+      header[0] === 0x45 && header[1] === 0x4e && header[2] === 0x44 && header[3] === 0x00 &&
+      header.readUInt32LE(4) === 0 &&
+      header.readUInt32LE(8) === 9 &&
+      header[12] === 0 && header[13] === 0 && header[14] === 0 && header[15] === 0;
+    const okMagic = magic.equals(Buffer.from(END_MAGIC, "ascii"));
+    if (!okHeader || !okMagic) return { complete: false, reason: "malformed_end_chunk" };
+    return { complete: true };
+  }
+  if (format === "xml") {
+    const text = tail.toString("latin1").replace(/^\uFEFF/, "").trimEnd();
+    if (!text.endsWith(END_MAGIC)) return { complete: false, reason: "missing_xml_close" };
+    return { complete: true };
+  }
+  return { complete: true };
+}
+
+function pushTail(tail: Buffer, chunk: Buffer, max: number): Buffer {
+  if (chunk.byteLength >= max) return Buffer.from(chunk.subarray(chunk.byteLength - max));
+  const combined = Buffer.concat([tail, chunk]);
+  return combined.byteLength <= max ? combined : Buffer.from(combined.subarray(combined.byteLength - max));
+}
+
+/**
+ * Stream a located export into the VFS under exports/[<placeId>/]<basename>.
+ * The source file is only read (never modified, moved or deleted). `size` and
+ * `sha256` describe the stored bytes exactly.
  */
 export async function retrieveSaveinstanceExport(
   loc: { path: string; size?: number },
@@ -404,8 +509,11 @@ export async function retrieveSaveinstanceExport(
     throw new SaveinstanceRetrieveError("invalid_arg", "retrieve options must be an object");
   }
   const vfsDest = opts.vfsDest;
-  if (typeof vfsDest !== "object" || vfsDest === null || typeof vfsDest.writefile !== "function") {
-    throw new SaveinstanceRetrieveError("invalid_arg", "vfsDest must provide writefile(path, contents)");
+  if (
+    typeof vfsDest !== "object" || vfsDest === null ||
+    typeof vfsDest.writeBuffer !== "function" || typeof vfsDest.appendBuffer !== "function"
+  ) {
+    throw new SaveinstanceRetrieveError("invalid_arg", "vfsDest must provide writeBuffer(path, buffer) and appendBuffer(path, buffer)");
   }
   let maxBytes = DEFAULT_RETRIEVE_MAX_BYTES;
   if (opts.maxBytes !== undefined) {
@@ -425,9 +533,13 @@ export async function retrieveSaveinstanceExport(
   if (typeof destDir !== "string" || destDir.length === 0) {
     throw new SaveinstanceRetrieveError("invalid_arg", "destDir must be a non-empty string when provided");
   }
+  if (opts.allowPartial !== undefined && typeof opts.allowPartial !== "boolean") {
+    throw new SaveinstanceRetrieveError("invalid_arg", "allowPartial must be a boolean when provided");
+  }
+  const allowPartial = opts.allowPartial === true;
   const deps: RetrieveFsDeps = {
     stat: opts.fsDeps?.stat ?? defaultRetrieveDeps.stat,
-    readFile: opts.fsDeps?.readFile ?? defaultRetrieveDeps.readFile,
+    createReadStream: opts.fsDeps?.createReadStream ?? defaultRetrieveDeps.createReadStream,
     realpath: opts.fsDeps?.realpath ?? defaultRetrieveDeps.realpath,
   };
 
@@ -469,31 +581,124 @@ export async function retrieveSaveinstanceExport(
     throw new SaveinstanceRetrieveError("not_found", "source path is not a regular file");
   }
   if (st.size > maxBytes) {
-    throw new SaveinstanceRetrieveError("too_large", `source is ${st.size} bytes, exceeding maxBytes (${maxBytes})`);
+    throw new SaveinstanceRetrieveError("too_large", `source is ${st.size} bytes, exceeding maxBytes (${maxBytes})`, {
+      details: { limit: maxBytes, actualSize: st.size },
+    });
   }
-
-  let raw: Buffer | string;
-  try {
-    raw = await deps.readFile(realSource);
-  } catch (err) {
-    throw new SaveinstanceRetrieveError("io", `reading source failed: ${errMessage(err)}`);
-  }
-  const buf = typeof raw === "string" ? Buffer.from(raw, "utf8") : raw;
-  if (buf.byteLength > maxBytes) {
-    throw new SaveinstanceRetrieveError("too_large", `source read ${buf.byteLength} bytes, exceeding maxBytes (${maxBytes})`);
-  }
-  const text = typeof raw === "string" ? raw : buf.toString("utf8");
-  const sha256 = createHash("sha256").update(buf).digest("hex");
 
   const base = path.basename(realSource);
   if (base.length === 0 || base.includes(":") || /[\u0000-\u001f\u007f]/.test(base)) {
     throw new SaveinstanceRetrieveError("invalid_arg", `unsupported export filename: ${JSON.stringify(base)}`);
   }
   const storedPath = placeId === undefined ? `${destDir}/${base}` : `${destDir}/${placeId}/${base}`;
+  const format = formatForName(base);
+  const tailLimit = format === "xml" ? XML_TAIL_BYTES : END_CHUNK_BYTES;
+
+  const hash = createHash("sha256");
+  let written = 0;
+  let tail: Buffer = Buffer.alloc(0);
+  let first = true;
+  let streamErrored = false;
+  let cleanupAttempted = false;
+  const cleanup = async (): Promise<void> => {
+    if (cleanupAttempted || typeof vfsDest.delfile !== "function") return;
+    cleanupAttempted = true;
+    try { await vfsDest.delfile(storedPath); } catch { /* best-effort */ }
+  };
+
   try {
-    await vfsDest.writefile(storedPath, text);
+    const stream = deps.createReadStream(realSource, { highWaterMark: RETRIEVE_CHUNK_BYTES });
+    for await (const chunk of stream) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (buf.byteLength === 0) continue;
+      const next = written + buf.byteLength;
+      if (next > maxBytes) {
+        await cleanup();
+        throw new SaveinstanceRetrieveError("too_large", `source exceeded maxBytes (${maxBytes}) while streaming`, {
+          details: { limit: maxBytes, actualSize: next },
+        });
+      }
+      try {
+        if (first) {
+          first = false;
+          await vfsDest.writeBuffer!(storedPath, buf);
+        } else {
+          await vfsDest.appendBuffer!(storedPath, buf);
+        }
+      } catch (err) {
+        await cleanup();
+        throw new SaveinstanceRetrieveError("io", `storing ${storedPath} failed: ${errMessage(err)}`, {
+          reason: "fs_write_failed",
+        });
+      }
+      hash.update(buf);
+      written = next;
+      tail = pushTail(tail, buf, tailLimit);
+    }
   } catch (err) {
-    throw new SaveinstanceRetrieveError("io", `storing ${storedPath} failed: ${errMessage(err)}`);
+    if (err instanceof SaveinstanceRetrieveError) throw err;
+    streamErrored = true;
+    await cleanup();
+    throw new SaveinstanceRetrieveError("io", `reading source failed: ${errMessage(err)}`, { reason: "fs_read_failed" });
   }
-  return { storedPath, size: buf.byteLength, sha256 };
+  if (streamErrored) throw new SaveinstanceRetrieveError("io", "reading source failed");
+  if (first) {
+    // Empty source file: still create the destination file.
+    try {
+      await vfsDest.writeBuffer!(storedPath, Buffer.alloc(0));
+    } catch (err) {
+      throw new SaveinstanceRetrieveError("io", `storing ${storedPath} failed: ${errMessage(err)}`, {
+        reason: "fs_write_failed",
+      });
+    }
+  }
+
+  // R3: stored size must equal source size (and streamed byte count).
+  if (written !== st.size) {
+    await cleanup();
+    throw new SaveinstanceRetrieveError("io", `source size changed during retrieve (stat ${st.size} -> read ${written})`, {
+      reason: "stored_size_mismatch",
+      details: { sourceSize: st.size, storedSize: written },
+    });
+  }
+  if (typeof vfsDest.statFile === "function") {
+    let storedSt: { size: number; isFile: boolean } | null = null;
+    try {
+      storedSt = await vfsDest.statFile(storedPath);
+    } catch {
+      storedSt = null;
+    }
+    if (storedSt === null || !storedSt.isFile || storedSt.size !== st.size) {
+      await cleanup();
+      throw new SaveinstanceRetrieveError(
+        "io",
+        `stored file size mismatch: expected ${st.size}, got ${storedSt === null ? "missing" : storedSt.size}`,
+        { reason: "stored_size_mismatch", details: { sourceSize: st.size, storedSize: storedSt?.size ?? null } },
+      );
+    }
+  }
+
+  // R5: completeness validation (partial suffix / END chunk / closing tag).
+  const completion = checkArtifactComplete(format, tail, isPartialName(base));
+  if (!completion.complete && !allowPartial) {
+    await cleanup();
+    throw new SaveinstanceRetrieveError(
+      "io",
+      `artifact is incomplete (${completion.reason ?? "unknown"}); pass allowPartial:true to store it anyway`,
+      { reason: "incomplete_artifact", details: { format, check: completion.reason ?? "unknown" } },
+    );
+  }
+
+  const sha256 = hash.digest("hex");
+  const result: RetrieveResult = {
+    storedPath,
+    sourcePath: realSource,
+    size: written,
+    sha256,
+    format,
+    complete: completion.complete,
+    correlation: opts.correlation ?? "explicit-path",
+  };
+  if (opts.exportId !== undefined) result.exportId = opts.exportId;
+  return result;
 }

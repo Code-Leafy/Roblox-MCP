@@ -147,19 +147,32 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }, opts: Setu
         return { ok: true, value: { source: 'print("ok")', totalLength: 12, truncated: false, offset: 0, nextOffset: 12 } };
       }
       if (kind === "saveinstance_export") {
-        // MB-35: options.simulate drives the mock outcome (timeout / missing / success).
-        const opts = payload.options as Record<string, unknown> | undefined;
-        if (opts?.simulate === "timeout") {
+        // Design §9.2: no `options` passthrough — the mock keys off explicit
+        // payload fields (root sentinel) to simulate timeout/missing/success.
+        const root = String(payload.root ?? "");
+        if (root === "sim:timeout") {
           return { ok: false, error: 'job "saveinstance_export" (job_9) timed out after 5000ms waiting for Roblox client result (is the loader running and polling /poll?)' };
         }
-        if (opts?.simulate === "missing") {
-          return {
-            ok: false,
-            error: "saveinstance unavailable: saveinstance is not a function",
-            value: { ok: false, error: "saveinstance unavailable", fallback: { kind: "class_inventory", total: 12 } },
-          };
+        if (root === "sim:missing") {
+          return { ok: false, error: "saveinstance unavailable: saveinstance is not a function" };
         }
-        return { ok: true, value: { ok: true, invoked: true, note: "saveinstance ran under pcall" } };
+        return {
+          ok: true,
+          value: {
+            ok: true,
+            exportId: payload.exportId,
+            engine: "builtin",
+            transport: "fs",
+            format: "binary",
+            complete: true,
+            artifactPath: ".roblox-mcp/exports/fake.rbxm.partial",
+            artifactName: "fake.rbxm.partial",
+            sizeBytes: 123,
+            sha256: null,
+            capsEffective: payload.capsEffective ?? {},
+            attempts: [{ engine: "builtin", outcome: "ok" }],
+          },
+        };
       }
       if (kind === "snapshot_take") {
         const root = typeof payload.root === "string" ? payload.root : "game";
@@ -736,48 +749,64 @@ test("MB-24: reference_graph summary reports excluded local callees + caveat", a
 });
 
 // ---------------------------------------------------------------------------
-// MB-35: saveinstance_export honours timeoutMs + typed bounded-export fallback
+// MB-35 (superseded by frozen design §5.7/§9): saveinstance_export honours
+// timeoutMs, derives it from timeBudgetMs when unset, and maps failures to
+// the five-code typed taxonomy (no `options` passthrough, no bounded hint).
 // ---------------------------------------------------------------------------
 
-test("MB-35: saveinstance_export honours timeoutMs and maps timeouts to typed bounded_inventory fallback", async (t) => {
+test("MB-35: saveinstance_export honours timeoutMs now typed timeout/bridge_timeout + io/executor_failed", async (t) => {
   const s = await setup(t);
 
-  // Success: timeoutMs echoed, timeoutHit:false, timeout/client stripped from loader payload but honoured for dispatch.
-  const okRes = await s.handlers.get("saveinstance_export")!({ options: { maxNodes: 250 }, confirm: true, timeoutMs: 120000, client: "Solara#1" });
+  // Success: timeoutMs echoed (explicit, timeoutDerived:false), §9.2 payload
+  // (exportId/root/format/engine/caps/scripts) with timeout/client stripped.
+  const okRes = await s.handlers.get("saveinstance_export")!({ confirm: true, timeoutMs: 120000, client: "Solara#1" });
   assert.notEqual(okRes.isError, true);
   const ok = textOf(okRes);
   assert.equal(ok.ok, true);
   assert.equal(ok.timeoutMs, 120000);
-  assert.equal(ok.timeoutHit, false);
+  assert.equal(ok.timeoutDerived, false);
+  assert.equal(typeof ok.exportId, "string");
+  assert.equal(ok.engine, "builtin");
+  assert.equal(ok.complete, true);
+  assert.deepEqual(ok.attempts, [{ engine: "builtin", outcome: "ok" }]);
   const okCall = lastCall(s, "saveinstance_export");
-  assert.deepEqual(okCall.payload, { options: { maxNodes: 250 } }, "timeoutMs/client stripped from loader payload");
+  const okPayload = okCall.payload as Record<string, unknown>;
+  assert.equal(okPayload.root, "game");
+  assert.equal(okPayload.format, "binary");
+  assert.equal(okPayload.engine, "auto");
+  assert.equal(okPayload.maxInstances, 200000);
+  assert.equal(okPayload.maxBytes, 268435456);
+  assert.equal(okPayload.timeBudgetMs, 600000);
+  assert.equal(okPayload.options, undefined, "legacy options passthrough removed");
+  assert.equal(okPayload.timeoutMs, undefined, "timeoutMs never forwarded to the loader payload");
+  assert.equal(okPayload.client, undefined, "client never forwarded to the loader payload");
   assert.deepEqual(okCall.third, { clientKey: "Solara#1", timeoutMs: 120000 }, "timeoutMs honoured in targeted dispatch (not forced to 30s)");
 
-  // Timeout: typed code:"timeout" + bounded_inventory hint, never a generic error.
-  const timedOutRes = await s.handlers.get("saveinstance_export")!({ options: { simulate: "timeout" }, confirm: true, timeoutMs: 5000, client: "Solara#1" });
+  // Timeout: typed code:"timeout" reason:"bridge_timeout" + attempts/partial.
+  const timedOutRes = await s.handlers.get("saveinstance_export")!({ root: "sim:timeout", confirm: true, timeoutMs: 5000, client: "Solara#1" });
   assert.equal(timedOutRes.isError, true);
   const to = textOf(timedOutRes);
   assert.equal(to.ok, false);
   assert.equal(to.code, "timeout");
+  assert.equal(to.reason, "bridge_timeout");
   assert.equal(to.timeoutMs, 5000);
   assert.match(String(to.error), /timed out/i);
-  const fb = to.fallback as Record<string, unknown>;
-  assert.equal(fb.kind, "bounded_inventory");
-  assert.match(String(fb.hint), /timeoutMs/);
-  assert.match(String(fb.hint), /game_dump/);
-  assert.match(String(fb.hint), /class_histogram/);
+  assert.deepEqual(to.attempts, []);
+  assert.equal(to.partial, null);
   const toCall = lastCall(s, "saveinstance_export");
   assert.deepEqual(toCall.third, { clientKey: "Solara#1", timeoutMs: 5000 });
-  assert.equal(toCall.payload.timeoutMs, undefined, "timeoutMs never forwarded to the loader payload");
-  assert.equal(toCall.payload.client, undefined, "client never forwarded to the loader payload");
+  assert.equal((toCall.payload as Record<string, unknown>).timeoutMs, undefined, "timeoutMs never forwarded to the loader payload");
+  assert.equal((toCall.payload as Record<string, unknown>).client, undefined, "client never forwarded to the loader payload");
 
-  // Non-timeout failure (saveinstance missing): error preserved, NOT relabelled timeout, no timeoutHit verdict.
-  const missingRes = await s.handlers.get("saveinstance_export")!({ options: { simulate: "missing" }, confirm: true, timeoutMs: 10000 });
+  // Non-timeout failure: error preserved as typed io/executor_failed, NOT
+  // relabelled timeout; timeoutMs still echoed on failures.
+  const missingRes = await s.handlers.get("saveinstance_export")!({ root: "sim:missing", confirm: true, timeoutMs: 10000 });
   assert.equal(missingRes.isError, true);
   const m = textOf(missingRes);
   assert.equal(m.ok, false);
+  assert.equal(m.code, "io");
+  assert.equal(m.reason, "executor_failed");
   assert.notEqual(m.code, "timeout");
-  assert.equal(m.timeoutHit, undefined);
   assert.equal(m.timeoutMs, 10000, "timeoutMs still echoed on non-timeout failures");
   assert.match(String(m.error), /saveinstance unavailable/);
   assert.equal(lastCall(s, "saveinstance_export").third, 10000, "default targeted dispatch passes timeoutMs numerically");

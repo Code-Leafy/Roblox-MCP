@@ -250,7 +250,9 @@ test("fix18 static: getconnections gated, read-only descriptors, connection.Func
 });
 
 test("fix18 static: gc_scan/search_gc gated on getgc, histogram + capped sample, closures never called", () => {
-  const block: string = slice("local function gcScanHandler(payload)", "HANDLERS.saveinstance_export = function");
+  // End at the serializer section header: the built-in serializer (which
+  // legitimately writes via scan-gated writefile/appendfile) follows gcScanHandler.
+  const block: string = slice("local function gcScanHandler(payload)", "-- saveinstance_export: built-in pure-Luau serializer");
   assert.match(block, /resolveName\("getgc"\)/);
   assert.match(block, /isFunctionValue\(getgcFn\)/);
   assert.match(block, /error\("missing capability: getgc", 0\)/);
@@ -265,19 +267,34 @@ test("fix18 static: gc_scan/search_gc gated on getgc, histogram + capped sample,
   assert.ok(!/writefile/.test(block), "gc scan never writes");
 });
 
-test("fix18 static: saveinstance_export gated, fallback inventory summary, never writes files client-side", () => {
+test("fix18 static: saveinstance_export is the built-in serializer (design D1/D4/D6), executor only as scan-gated fallback", () => {
   const block: string = slice("HANDLERS.saveinstance_export = function", "-- telemetry:");
-  assert.match(block, /resolveName\("saveinstance"\)/);
-  assert.match(block, /isFunctionValue\(saveFn\)/);
-  assert.match(block, /error\("missing capability: saveinstance/, "structured missing-capability error");
-  assert.match(block, /buildInventorySummary\(\)/, "fallback inventory built when absent");
-  assert.match(block, /fallback=/, "fallback summary carried in the error text");
-  assert.match(block, /pcall\(saveFn/, "saveinstance called only under pcall after gate");
-  assert.match(block, /never writes files/, "loader never writes files client-side");
-  assert.ok(!/writefile|appendfile\s*\(/.test(block), "no file-writing call in handler");
+  // Built-in pure-Luau serializer runs under pcall; executor saveinstance()
+  // is only the scan-gated arg-free fallback inside siRunExecutor.
+  assert.match(block, /pcall\(siRunBuiltin, ctx\)/, "built-in serializer runs under pcall");
+  assert.match(block, /siRunExecutor\(ctx, attempts\)/, "executor fallback exists");
+  assert.match(src, /resolveName\("saveinstance"\)/, "executor detection is scan-gated (siRunExecutor)");
+  assert.match(src, /pcall\(saveFn\)/, "executor called arg-free under pcall");
+  assert.match(block, /serializer_unavailable/, "typed serializer_unavailable failure");
+  assert.match(block, /export_in_progress/, "single-flight export guard");
+  assert.match(block, /siFailureResult\(/, "typed failure result (five-code taxonomy)");
+  assert.match(block, /siProgress\(/, "progress rides existing /log");
+  // FS-slice transport (D6): the handler itself never calls writefile(
+  // directly — slices go through siSinkEmit/siSinkFlush — but scan-gated
+  // writefile/appendfile prove the primary transport in the serializer.
+  assert.ok(!/writefile\s*\(/.test(block), "handler does not call writefile( directly (sink does)");
+  assert.match(src, /resolveName\("writefile"\)/, "writefile scan-gated for FS slices");
+  assert.match(src, /resolveName\("appendfile"\)/, "appendfile scan-gated for FS slices");
+  assert.match(src, /pcall\(ctx\.writeFn, ctx\.artifactPath, chunk\)/, "first slice via writefile");
+  assert.match(src, /pcall\(ctx\.appendFn, ctx\.artifactPath, chunk\)/, "later slices via appendfile");
+  assert.match(src, /siEmitChunk\(ctx, "END", "<\/roblox>"\)/, "binary END chunk written");
+  // Legacy bounded-inventory helper retained for older static consumers, but
+  // the serializer histogram now respects maxInstances (no fixed 50k cap).
   assert.match(src, /local function buildInventorySummary\(\)/);
-  assert.match(src, /INVENTORY_SUMMARY_CAP = 50000/, "fallback histogram capped");
-  assert.match(src, /byClass = counts/, "fallback is counts-only histogram");
+  assert.match(src, /INVENTORY_SUMMARY_CAP = 50000/, "legacy fallback histogram cap retained");
+  assert.match(src, /byClass = counts/, "legacy fallback is counts-only histogram");
+  assert.match(src, /local function siHistogram\(ctx\)/, "serializer histogram exists");
+  assert.match(src, /counted >= ctx\.maxInstances/, "serializer histogram capped by maxInstances, not 50k");
 });
 
 test("fix18 static: gethui_tree gated on gethui, Instance-checked, root mode supported in jobInstanceTree", () => {

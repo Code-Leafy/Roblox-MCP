@@ -1,0 +1,672 @@
+// saveinstance_export / saveinstance_retrieve host-side wiring tests
+// (frozen design docs/research/saveinstance/serializer-design.md §5/§6/§9,
+// D4/D11). Mocked bridge jobs drive the real tool handlers from dist/; the
+// ACCURACY GATE is the independent spec parser below: it is written from the
+// MIT rbx-dom binary-format facts (32-byte header, chunk framing, INST/PROP/
+// PRNT/END, referent delta+transform+byte-interleave) and shares no code with
+// roblox/loader.lua. A fixture the parser rejects fails the suite.
+// Run: npm run build && node --experimental-strip-types --test test/saveinstance-tools.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createServer } from "node:net";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import { registerTools } from "../dist/tools.js";
+import { VirtualFS } from "../dist/host/vfs.js";
+import { createBridge } from "../dist/bridge.js";
+import { ScriptLibrary } from "../dist/multi/scriptLibrary.js";
+import { ResultCache } from "../dist/perf/cache.js";
+import { GameProfileStore } from "../dist/analyze/profile.js";
+import { RemoteShadowStore } from "../dist/multi/remoteShadow.js";
+import { ScriptCorpus } from "../dist/multi/corpus.js";
+import { TOOL_REQUIREMENTS, evaluateTool } from "../dist/probe/requirements.js";
+
+interface ToolResultLike {
+  content: { type: string; text?: string; data?: string; mimeType?: string }[];
+  isError?: boolean;
+}
+type Handler = (args: Record<string, unknown>) => Promise<ToolResultLike>;
+interface Call { kind: string; payload: Record<string, unknown>; third?: unknown }
+
+function textOf(result: ToolResultLike): Record<string, unknown> {
+  return JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
+}
+function sha256Buf(buf: Buffer): string {
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+// ---------------------------------------------------------------------------
+// Independent spec fixture ENCODER (rbx-dom binary.md facts, written for this
+// test — NOT derived from the loader's Luau). Layout asserted by the parser:
+//   header: "<roblox!" + 89 FF 0D 0A 1A 0A, u16 version 0,
+//           i32 class count, i32 instance count, 8 reserved zero bytes
+//   chunk:  4-byte name (NUL-padded), u32 LE compressed len = 0 (v1
+//           uncompressed), u32 LE uncompressed len, u32 LE reserved 0, data
+//   SSTR:   u32 version 0, u32 count, per entry 16-byte hash + u32 len + bytes
+//   INST:   u32 class id, str class name, u8 service flag, u32 instance
+//           count, referent array; service form appends one 0x01 per instance
+//   PROP:   u32 class id, str name, u8 type id, value column (count MUST
+//           equal the INST instance count for that class)
+//   PRNT:   u8 version 0, u32 pair count, child referents, parent referents
+//   END:    "</roblox>" (9 bytes) — final 25 bytes of the file
+// Referents: delta accumulation from 0, transform x>=0 ? 2x : 2|x|-1,
+// written big-endian u32 then byte-interleaved across the array.
+// ---------------------------------------------------------------------------
+function u32le(n: number): Buffer {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n >>> 0, 0);
+  return b;
+}
+function strBytes(s: string): Buffer {
+  const body = Buffer.from(s, "latin1");
+  return Buffer.concat([u32le(body.length), body]);
+}
+function encodeReferents(refs: number[]): Buffer {
+  const count = refs.length;
+  const be: Buffer[] = [];
+  let prev = 0;
+  for (const r of refs) {
+    const delta = r - prev;
+    prev = r;
+    const t = delta >= 0 ? 2 * delta : -2 * delta - 1;
+    const b = Buffer.alloc(4);
+    b.writeUInt32BE(t >>> 0, 0);
+    be.push(b);
+  }
+  const out = Buffer.alloc(count * 4);
+  for (let byteIdx = 0; byteIdx < 4; byteIdx++) {
+    for (let i = 0; i < count; i++) out[byteIdx * count + i] = be[i]![byteIdx]!;
+  }
+  return out;
+}
+function chunk(name: string, data: Buffer): Buffer {
+  const nameBuf = Buffer.alloc(4);
+  nameBuf.write(name, 0, "latin1");
+  return Buffer.concat([nameBuf, u32le(0), u32le(data.length), u32le(0), data]);
+}
+
+const ALL_BYTES = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+
+interface SpecClass { id: number; name: string; service: boolean; refs: number[] }
+const SPEC_CLASSES: SpecClass[] = [
+  { id: 0, name: "Folder", service: false, refs: [0] },
+  { id: 1, name: "Part", service: false, refs: [1, 2] },
+  { id: 2, name: "Attachment", service: false, refs: [3] },
+];
+const SPEC_PARENTS: Record<number, number> = { 0: -1, 1: 0, 2: 0, 3: 1 };
+const SPEC_PRNT_ORDER = [3, 1, 2, 0]; // depth-first post-order
+
+function buildSpecFixture(): Buffer {
+  const parts: Buffer[] = [];
+  const header = Buffer.concat([
+    Buffer.from("<roblox!", "latin1"),
+    Buffer.from([0x89, 0xff, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from([0, 0]), // u16 version 0
+    u32le(SPEC_CLASSES.length),
+    u32le(4),
+    Buffer.alloc(8),
+  ]);
+  parts.push(header);
+  // SSTR: "" at index 0 plus one shared string; zero hash fields (v1 deviation).
+  const sstrParts: Buffer[] = [u32le(0), u32le(2)];
+  for (const s of ["", "RootFolder"]) {
+    sstrParts.push(Buffer.alloc(16), strBytes(s));
+  }
+  parts.push(chunk("SSTR", Buffer.concat(sstrParts)));
+  // Per class: INST then its PROP chunks.
+  const propsByClass: Record<number, Array<{ name: string; typeId: number; data: Buffer }>> = {
+    0: [
+      { name: "Name", typeId: 0x01, data: strBytes("RootFolder") },
+      { name: "Archivable", typeId: 0x02, data: Buffer.from([1]) },
+    ],
+    1: [
+      // Name column: plain ASCII + a string holding every byte 0x00-0xFF.
+      { name: "Name", typeId: 0x01, data: Buffer.concat([strBytes("BlockA"), strBytes(ALL_BYTES.toString("latin1"))]) },
+      { name: "Anchored", typeId: 0x02, data: Buffer.from([1, 0]) },
+    ],
+    2: [
+      { name: "Name", typeId: 0x01, data: strBytes("Joint") },
+    ],
+  };
+  for (const cls of SPEC_CLASSES) {
+    const instParts: Buffer[] = [
+      u32le(cls.id), strBytes(cls.name), Buffer.from([cls.service ? 1 : 0]),
+      u32le(cls.refs.length), encodeReferents(cls.refs),
+    ];
+    if (cls.service) instParts.push(Buffer.alloc(cls.refs.length, 1));
+    parts.push(chunk("INST", Buffer.concat(instParts)));
+    for (const prop of propsByClass[cls.id] ?? []) {
+      parts.push(chunk("PROP", Buffer.concat([u32le(cls.id), strBytes(prop.name), Buffer.from([prop.typeId]), prop.data])));
+    }
+  }
+  const prntData = Buffer.concat([
+    Buffer.from([0]),
+    u32le(SPEC_PRNT_ORDER.length),
+    encodeReferents(SPEC_PRNT_ORDER),
+    encodeReferents(SPEC_PRNT_ORDER.map((r) => SPEC_PARENTS[r]!)),
+  ]);
+  parts.push(chunk("PRNT", prntData));
+  parts.push(chunk("END", Buffer.from("</roblox>", "latin1")));
+  return Buffer.concat(parts);
+}
+
+// ---------------------------------------------------------------------------
+// Independent spec PARSER (shares no code with the fixture encoder above
+// beyond the spec facts: it re-derives counts, referents, PROP column sizes
+// and PRNT pairing purely by walking the bytes).
+// ---------------------------------------------------------------------------
+interface ParsedProp { classId: number; name: string; typeId: number; count: number; stringValues?: Buffer[] }
+interface ParsedFile {
+  classCount: number; instanceCount: number;
+  classes: Map<number, { name: string; service: boolean; refs: number[] }>;
+  props: ParsedProp[]; prnt: Array<readonly [number, number]>;
+  sstr: Buffer[]; chunkNames: string[];
+}
+class SpecParseError extends Error {}
+function fail(msg: string): never { throw new SpecParseError(msg); }
+
+function decodeReferents(data: Buffer, pos: number, count: number): { refs: number[]; next: number } {
+  if (pos + count * 4 > data.length) fail(`referent array overruns chunk (${count} refs at ${pos})`);
+  const refs: number[] = [];
+  let prev = 0;
+  for (let i = 0; i < count; i++) {
+    const be = (data[pos + i]! << 24) | (data[pos + count + i]! << 16) | (data[pos + 2 * count + i]! << 8) | data[pos + 3 * count + i]!;
+    const t = be >>> 0;
+    const delta = t % 2 === 0 ? t / 2 : -(t + 1) / 2;
+    prev += delta;
+    refs.push(prev);
+  }
+  return { refs, next: pos + count * 4 };
+}
+function readStr(data: Buffer, pos: number): { value: Buffer; next: number } {
+  if (pos + 4 > data.length) fail("string length overruns chunk");
+  const len = data.readUInt32LE(pos);
+  if (pos + 4 + len > data.length) fail("string body overruns chunk");
+  return { value: Buffer.from(data.subarray(pos + 4, pos + 4 + len)), next: pos + 4 + len };
+}
+
+function parseSpecBinary(buf: Buffer): ParsedFile {
+  if (buf.length < 32) fail("file shorter than 32-byte header");
+  const magic = Buffer.from("<roblox!", "latin1");
+  if (!buf.subarray(0, 8).equals(magic)) fail("bad <roblox! magic");
+  const sig = [0x89, 0xff, 0x0d, 0x0a, 0x1a, 0x0a];
+  for (let i = 0; i < 6; i++) if (buf[8 + i] !== sig[i]) fail(`bad signature byte ${i}`);
+  if (buf.readUInt16LE(14) !== 0) fail("header version must be 0");
+  const classCount = buf.readInt32LE(16);
+  const instanceCount = buf.readInt32LE(20);
+  for (let i = 24; i < 32; i++) if (buf[i] !== 0) fail(`reserved header byte ${i} must be zero`);
+  if (classCount < 0 || instanceCount < 0) fail("negative header counts");
+
+  const classes = new Map<number, { name: string; service: boolean; refs: number[] }>();
+  const props: ParsedProp[] = [];
+  const sstr: Buffer[] = [];
+  const chunkNames: string[] = [];
+  let prnt: Array<readonly [number, number]> = [];
+  let sawPrnt = false;
+  let pos = 32;
+  let ended = false;
+  while (pos < buf.length) {
+    if (ended) fail("trailing bytes after END chunk");
+    if (pos + 16 > buf.length) fail(`chunk header overruns file at ${pos}`);
+    const name = buf.subarray(pos, pos + 4).toString("latin1").replace(/\0+$/, "");
+    const compLen = buf.readUInt32LE(pos + 4);
+    const uncompLen = buf.readUInt32LE(pos + 8);
+    const reserved = buf.readUInt32LE(pos + 12);
+    if (reserved !== 0) fail(`${name}: chunk reserved field must be 0`);
+    if (compLen !== 0) fail(`${name}: compressed chunks are not the v1 uncompressed form`);
+    if (pos + 16 + uncompLen > buf.length) fail(`${name}: chunk body overruns file`);
+    const data = buf.subarray(pos + 16, pos + 16 + uncompLen);
+    chunkNames.push(name);
+    if (name === "SSTR") {
+      if (data.readUInt32LE(0) !== 0) fail("SSTR version must be 0");
+      const count = data.readUInt32LE(4);
+      let p = 8;
+      for (let i = 0; i < count; i++) {
+        p += 16; // hash field (unused by readers)
+        const s = readStr(data, p);
+        sstr.push(s.value);
+        p = s.next;
+      }
+      if (p !== data.length) fail("SSTR has trailing bytes");
+    } else if (name === "INST") {
+      const classId = data.readUInt32LE(0);
+      const nm = readStr(data, 4);
+      let p = nm.next;
+      if (p >= data.length) fail("INST missing service flag");
+      const service = data[p] === 1;
+      if (data[p] !== 0 && data[p] !== 1) fail("INST service flag must be 0 or 1");
+      p += 1;
+      if (p + 4 > data.length) fail("INST missing instance count");
+      const count = data.readUInt32LE(p);
+      p += 4;
+      const dec = decodeReferents(data, p, count);
+      p = dec.next;
+      if (service) {
+        if (p + count > data.length) fail("INST service markers overrun chunk");
+        for (let i = 0; i < count; i++) if (data[p + i] !== 1) fail("INST service marker must be 0x01");
+        p += count;
+      }
+      if (p !== data.length) fail("INST has trailing bytes");
+      if (classes.has(classId)) fail(`duplicate INST for class ${classId}`);
+      classes.set(classId, { name: nm.value.toString("latin1"), service, refs: dec.refs });
+    } else if (name === "PROP") {
+      const classId = data.readUInt32LE(0);
+      const nm = readStr(data, 4);
+      let p = nm.next;
+      if (p >= data.length) fail("PROP missing type id");
+      const typeId = data[p]!;
+      p += 1;
+      let count = 0;
+      let stringValues: Buffer[] | undefined;
+      if (typeId === 0x01) {
+        stringValues = [];
+        while (p < data.length) {
+          const s = readStr(data, p);
+          stringValues.push(s.value);
+          p = s.next;
+          count++;
+        }
+      } else if (typeId === 0x02) {
+        count = data.length - p;
+        p = data.length;
+      } else if (typeId === 0x03) {
+        const rest = data.length - p;
+        if (rest % 4 !== 0) fail("PROP Int32 column byte count not divisible by 4");
+        count = rest / 4;
+        p = data.length;
+      } else {
+        fail(`PROP type id 0x${typeId.toString(16)} unsupported by this spec parser (fixture types only)`);
+      }
+      props.push({ classId, name: nm.value.toString("latin1"), typeId, count, stringValues });
+    } else if (name === "PRNT") {
+      if (sawPrnt) fail("duplicate PRNT chunk");
+      sawPrnt = true;
+      if (data[0] !== 0) fail("PRNT version must be 0");
+      const count = data.readUInt32LE(1);
+      const children = decodeReferents(data, 5, count);
+      const parents = decodeReferents(data, children.next, count);
+      if (parents.next !== data.length) fail("PRNT has trailing bytes");
+      prnt = children.refs.map((c, i) => [c, parents.refs[i]!] as const);
+    } else if (name === "END") {
+      if (!data.equals(Buffer.from("</roblox>", "latin1"))) fail("END payload must be </roblox>");
+      ended = true;
+    } else {
+      fail(`unknown chunk "${name}"`);
+    }
+    pos += 16 + uncompLen;
+  }
+  if (!ended) fail("missing END terminator");
+  if (!sawPrnt) fail("missing PRNT chunk");
+  if (pos !== buf.length) fail("file length mismatch after walk");
+  return { classCount, instanceCount, classes, props, prnt, sstr, chunkNames };
+}
+
+function assertSpecInvariants(parsed: ParsedFile): void {
+  assert.equal(parsed.classes.size, parsed.classCount, "INST class count == header class count");
+  let total = 0;
+  const allRefs = new Set<number>();
+  for (const cls of parsed.classes.values()) {
+    total += cls.refs.length;
+    for (const r of cls.refs) {
+      assert.ok(!allRefs.has(r), `referent ${r} declared twice`);
+      allRefs.add(r);
+    }
+  }
+  assert.equal(total, parsed.instanceCount, "sum of INST counts == header instance count");
+  for (const prop of parsed.props) {
+    const cls = parsed.classes.get(prop.classId);
+    assert.ok(cls, `PROP ${prop.name} references unknown class ${prop.classId}`);
+    assert.equal(prop.count, cls.refs.length, `PROP ${prop.name} count must equal INST count for class ${cls.name}`);
+  }
+  assert.equal(parsed.prnt.length, parsed.instanceCount, "PRNT pairs == instance count");
+  const childSeen = new Set<number>();
+  for (const [child, parent] of parsed.prnt) {
+    assert.ok(allRefs.has(child), `PRNT child ${child} is a declared referent`);
+    assert.ok(parent === -1 || allRefs.has(parent), `PRNT parent ${parent} is -1 or a declared referent`);
+    assert.ok(!childSeen.has(child), `PRNT child ${child} appears twice`);
+    childSeen.add(child);
+  }
+  assert.deepEqual([...childSeen].sort((a, b) => a - b), [...allRefs].sort((a, b) => a - b), "PRNT covers every referent exactly once");
+}
+
+// ---------------------------------------------------------------------------
+// Tool harness (fake bridge/server in the pattern of tools-wiring.test.ts)
+// ---------------------------------------------------------------------------
+interface SetupOpts { present?: Record<string, string> }
+async function setup(t: { after: (fn: () => Promise<void>) => void }, opts: SetupOpts = {}) {
+  const dir = await mkdtemp(path.join(tmpdir(), "rblx-si-tools-"));
+  const candDir = path.join(dir, "cand");
+  await mkdir(candDir, { recursive: true });
+  t.after(async () => { await rm(dir, { recursive: true, force: true }); });
+
+  const calls: Call[] = [];
+  const progressById = new Map<string, Record<string, unknown>>();
+  let caps: Record<string, unknown> | null = {
+    executor: "fake-executor", scannedAt: "2026-12-20T00:00:00.000Z",
+    present: opts.present ?? { saveinstance: "function", decompile: "function" },
+    missing: [],
+  };
+  const fixture = buildSpecFixture();
+  const bridge = {
+    async submitJob(kind: string, payload: Record<string, unknown> = {}, third?: unknown) {
+      calls.push({ kind, payload, third });
+      if (kind !== "saveinstance_export") return { ok: true, value: { kind, payloadEcho: payload } };
+      const root = String(payload.root ?? "");
+      const exportId = String(payload.exportId ?? "");
+      if (root === "sim:timeout") {
+        progressById.set(exportId, { exportId, phase: "serialize", instancesDone: 3, instancesTotal: 4, bytesWritten: 321, elapsedMs: 40 });
+        return { ok: false, error: 'job "saveinstance_export" (job_9) timed out after 5000ms waiting for Roblox client result' };
+      }
+      if (root === "sim:loader-fail") {
+        return {
+          ok: true,
+          value: {
+            ok: false, code: "too_large", reason: "max_instances", exportId, engine: "builtin",
+            attempts: [{ engine: "builtin", outcome: "failed", detail: "max_instances" }],
+            partial: { artifactPath: ".roblox-mcp/exports/x.rbxm.partial", bytesWritten: 42 },
+            histogram: { total: 10, counted: 10, capped: false, byClass: { Folder: 1 } },
+            progress: { phase: "enumerate", instancesDone: 10, instancesTotal: null, bytesWritten: 42, elapsedMs: 5 },
+          },
+        };
+      }
+      if (payload.engine === "executor") {
+        return {
+          ok: true,
+          value: {
+            ok: true, exportId, engine: "executor", transport: "executor-fs", format: payload.format,
+            correlation: "mtime-window", complete: true,
+            attempts: [{ engine: "executor", outcome: "ok" }],
+          },
+        };
+      }
+      const artifactPath = path.join(candDir, `${exportId}.rbxm`);
+      writeFileSync(artifactPath, fixture);
+      return {
+        ok: true,
+        value: {
+          ok: true, exportId, engine: "builtin", transport: "fs", format: "binary",
+          compression: "none", sstrHash: "zero", complete: true,
+          artifactPath, artifactName: `${exportId}.rbxm`, sizeBytes: fixture.length, sha256: null,
+          instancesEnumerated: 4, instancesWritten: 4, classes: 3,
+          attempts: [{ engine: "builtin", outcome: "ok" }],
+        },
+      };
+    },
+    async submitJobMulti(kind: string, payload: unknown = {}) {
+      calls.push({ kind, payload: payload as Record<string, unknown> });
+      return [{ key: "Solara#1", ok: true, result: { ok: true, value: "multi" } }];
+    },
+    getCapabilities() { return caps; },
+    setCapabilities(r: unknown) { caps = r as Record<string, unknown>; return caps; },
+    clientStatus() {
+      return {
+        clientKey: "Solara#1", executor: "fake-executor", connected: true,
+        clients: [{ clientKey: "Solara#1", executor: "fake-executor", selected: true }],
+      };
+    },
+    listClients() { return [{ clientKey: "Solara#1", executor: "fake-executor", selected: true }]; },
+    getLogs() { return []; },
+    metrics() { return { startedAt: 1, uptimeMs: 1, jobs: { submitted: 1, completed: 1, failed: 0, timedOut: 0 }, polls: 1, delivery: {}, bytes: { inApprox: 0, outApprox: 0 }, sessions: 1 }; },
+    getSaveinstanceProgress(id: string) { return progressById.get(id); },
+  };
+
+  const exportsVfs = new VirtualFS(path.join(dir, "exports-vfs"));
+  const handlers = new Map<string, Handler>();
+  const fakeServer = {
+    registerTool(name: string, cfg: { inputSchema: Record<string, unknown> }, handler: Handler) {
+      handlers.set(name, handler);
+      void cfg;
+      return { enabled: true, enable() { this.enabled = true; }, disable() { this.enabled = false; } };
+    },
+    registerResource() {
+      return { enabled: true, enable() { this.enabled = true; }, disable() { this.enabled = false; } };
+    },
+  };
+  registerTools(fakeServer as unknown as never, bridge as unknown as never, {
+    platform: "win32",
+    library: new ScriptLibrary({ bridge: bridge as never, storeDir: dir, env: {} }) as never,
+    cache: new ResultCache<unknown>() as never,
+    gameProfileStore: new GameProfileStore({ dir: path.join(dir, "profiles") }) as never,
+    remoteShadowStore: new RemoteShadowStore() as never,
+    corpus: new ScriptCorpus({ vfs: new VirtualFS(path.join(dir, "corpus")) }) as never,
+    exportsVfs: exportsVfs as never,
+  });
+  return { handlers, calls, dir, candDir, exportsVfs, bridge, fixture };
+}
+
+function lastSiCall(calls: Call[]): Call {
+  const c = [...calls].reverse().find((x) => x.kind === "saveinstance_export");
+  assert.ok(c, "expected a saveinstance_export dispatch");
+  return c;
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+test("D11: saveinstance_export always listed pre-connect, no caps/probes gate", () => {
+  const req = TOOL_REQUIREMENTS.saveinstance_export;
+  assert.equal(req.kind, "client-job");
+  assert.equal(req.alwaysListed, true);
+  assert.equal(req.capabilities, undefined);
+  assert.equal(req.probes, undefined);
+  const ev = evaluateTool(req, { platform: "win32", clientPresent: false, present: null });
+  assert.equal(ev.enabled, true, ev.reasons.join("; "));
+});
+
+test("independent spec parser: fixture header/framing/INST/PROP/PRNT/END invariants", () => {
+  const buf = buildSpecFixture();
+  // Hand-computed referent encoding anchor (independent of both implementations):
+  // refs [0,1,2,3] -> deltas 0,1,1,1 -> transforms 0,2,2,2 -> u32BE -> interleave.
+  assert.deepEqual(
+    [...encodeReferents([0, 1, 2, 3])],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2],
+    "referent interleave matches hand-computed spec bytes",
+  );
+  const parsed = parseSpecBinary(buf);
+  assertSpecInvariants(parsed);
+  assert.equal(parsed.classCount, 3);
+  assert.equal(parsed.instanceCount, 4);
+  assert.deepEqual(parsed.chunkNames, ["SSTR", "INST", "PROP", "PROP", "INST", "PROP", "PROP", "INST", "PROP", "PRNT", "END"]);
+  assert.deepEqual(parsed.classes.get(1)?.refs, [1, 2], "Part referents decoded by accumulation");
+  const partName = parsed.props.find((p) => p.classId === 1 && p.name === "Name");
+  assert.ok(partName?.stringValues, "string column values decoded");
+  assert.ok(partName.stringValues[1]!.equals(ALL_BYTES), "0x00-0xFF string value survives byte-identical");
+  const parenting = new Map(parsed.prnt);
+  assert.deepEqual(
+    Object.fromEntries([...parenting.entries()].sort((a, b) => a[0] - b[0])),
+    SPEC_PARENTS,
+    "PRNT child->parent pairing matches the spec tree",
+  );
+  // Final 25 bytes are the well-formed END chunk (what retrieve R5 checks).
+  const tail = buf.subarray(buf.length - 25);
+  assert.equal(tail.subarray(0, 4).toString("latin1"), "END\0");
+  assert.equal(tail.readUInt32LE(4), 0);
+  assert.equal(tail.readUInt32LE(8), 9);
+  assert.equal(tail.subarray(16).toString("latin1"), "</roblox>");
+  // The parser must REJECT corrupt variants (not just accept our own bytes).
+  assert.throws(() => parseSpecBinary(buf.subarray(0, buf.length - 1)), SpecParseError, "truncated END rejected");
+  const badPropCount = buildSpecFixture();
+  assert.throws(() => {
+    const p = parseSpecBinary(badPropCount);
+    // Corrupt one Bool PROP by rebuilding it with a short column would change
+    // offsets; instead assert the invariant checker catches a count mismatch
+    // directly on a mutated parse result.
+    p.props[0]!.count = 99;
+    assertSpecInvariants(p);
+  }, /count must equal INST count/, "PROP/INST count mismatch rejected");
+});
+
+test("export: clamps caps, derives bridge timeout, success persists R4 record", async (t) => {
+  const s = await setup(t);
+  const res = await s.handlers.get("saveinstance_export")!({
+    confirm: true, maxInstances: 99999999, timeBudgetMs: 100,
+    scripts: { perScriptTimeoutMs: 999999 },
+  });
+  assert.notEqual(res.isError, true, JSON.stringify(res));
+  const body = textOf(res);
+  assert.equal(body.ok, true);
+  assert.equal(typeof body.exportId, "string");
+  assert.equal(body.engine, "builtin");
+  assert.equal(body.complete, true);
+  assert.equal(body.timeoutMs, 60000, "derived timeout clamps to the 60s floor: clamp(100+30000, 60000, 1860000)");
+  assert.equal(body.timeoutDerived, true);
+  const capsEff = body.capsEffective as Record<string, unknown>;
+  assert.equal(capsEff.maxInstances, 1000000, "maxInstances hard-clamped");
+  assert.ok((capsEff.clamped as string[]).includes("maxInstances"), "clamp reported in capsEffective");
+  assert.equal(capsEff.scriptsClamped, true);
+  const call = lastSiCall(s.calls);
+  assert.equal((call.payload as Record<string, unknown>).maxInstances, 1000000);
+  assert.equal(((call.payload as Record<string, unknown>).scripts as Record<string, unknown>).perScriptTimeoutMs, 30000);
+  assert.equal(call.third, 60000, "derived timeout passed numerically (no client)");
+  assert.equal(typeof body.recordPath, "string");
+  const record = JSON.parse(await s.exportsVfs.readfile(body.recordPath as string)) as Record<string, unknown>;
+  assert.equal(record.exportId, body.exportId);
+  assert.equal(record.engine, "builtin");
+  assert.match(String(record.artifactPath), /\.rbxm$/);
+});
+
+test("export: unknown args (incl. legacy options) rejected typed, nothing dispatched", async (t) => {
+  const s = await setup(t);
+  for (const args of [
+    { options: { maxNodes: 5 }, confirm: true },
+    { format: "yaml", confirm: true },
+    { scripts: { bogus: true }, confirm: true },
+    { root: "", confirm: true },
+  ]) {
+    const before = s.calls.length;
+    const res = await s.handlers.get("saveinstance_export")!(args);
+    assert.equal(res.isError, true, JSON.stringify(args));
+    const body = textOf(res);
+    assert.equal(body.ok, false);
+    assert.equal(body.code, "invalid_argument", JSON.stringify(args));
+    assert.equal(s.calls.length, before, "no dispatch on invalid args");
+  }
+});
+
+test("export: loader typed failures and bridge timeout surface code/reason/attempts/progress", async (t) => {
+  const s = await setup(t);
+  // Loader failure table (bridge job ok:true, value ok:false).
+  const failRes = await s.handlers.get("saveinstance_export")!({ root: "sim:loader-fail", confirm: true });
+  assert.equal(failRes.isError, true);
+  const failBody = textOf(failRes);
+  assert.equal(failBody.ok, false);
+  assert.equal(failBody.code, "too_large");
+  assert.equal(failBody.reason, "max_instances");
+  assert.deepEqual(failBody.attempts, [{ engine: "builtin", outcome: "failed", detail: "max_instances" }]);
+  assert.deepEqual(failBody.partial, { artifactPath: ".roblox-mcp/exports/x.rbxm.partial", bytesWritten: 42 });
+  assert.equal((failBody.histogram as Record<string, unknown>).total, 10);
+  assert.equal((failBody.progress as Record<string, unknown>).bytesWritten, 42);
+
+  // Bridge timeout: progress snapshot from the bridge store is surfaced.
+  const toRes = await s.handlers.get("saveinstance_export")!({ root: "sim:timeout", confirm: true, timeoutMs: 5000 });
+  assert.equal(toRes.isError, true);
+  const toBody = textOf(toRes);
+  assert.equal(toBody.code, "timeout");
+  assert.equal(toBody.reason, "bridge_timeout");
+  assert.equal((toBody.progress as Record<string, unknown>).instancesDone, 3);
+  const toPartial = toBody.partial as Record<string, unknown>;
+  assert.equal(toPartial.bytesWritten, 321);
+  assert.match(String(toPartial.artifactPath), /\.rbxl\.partial$/);
+});
+
+test("export: engine=executor requires scan-proven saveinstance (never a blind call)", async (t) => {
+  const noScan = await setup(t, { present: {} });
+  const refused = await noScan.handlers.get("saveinstance_export")!({ engine: "executor", confirm: true });
+  assert.equal(refused.isError, true);
+  const rb = textOf(refused);
+  assert.equal(rb.code, "io");
+  assert.equal(rb.reason, "serializer_unavailable");
+  assert.equal((rb.attempts as Array<Record<string, unknown>>)[0].outcome, "unavailable");
+  assert.equal(noScan.calls.filter((c) => c.kind === "saveinstance_export").length, 0, "no dispatch without scan proof");
+
+  const s = await setup(t); // default mock caps carry saveinstance:function
+  const ok = textOf(await s.handlers.get("saveinstance_export")!({ engine: "executor", confirm: true }));
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.equal(ok.engine, "executor");
+  assert.equal(ok.transport, "executor-fs");
+});
+
+test("bridge: /log saveinstance_progress messages are captured (existing endpoint, no new route)", async (t) => {
+  const port: number = await new Promise((resolveP, rejectP) => {
+    const srv = createServer();
+    srv.once("error", rejectP);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address() as { port: number };
+      srv.close(() => resolveP(addr.port));
+    });
+  });
+  process.env.ROBLOX_MCP_TOKEN = "si-tools-test-token";
+  const bridge = createBridge(port);
+  await bridge.start();
+  t.after(async () => { await bridge.stop(); delete process.env.ROBLOX_MCP_TOKEN; });
+  const base = `http://127.0.0.1:${port}`;
+  const post = (message: string): Promise<Response> => fetch(`${base}/log`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-roblox-mcp-token": "si-tools-test-token" },
+    body: JSON.stringify({ level: "info", client_key: "Solara#1", message }),
+  });
+  const good = await post(JSON.stringify({
+    kind: "saveinstance_progress", exportId: "si-test-1", phase: "serialize",
+    instancesDone: 5, instancesTotal: 10, bytesWritten: 123, elapsedMs: 7,
+  }));
+  assert.equal(good.status, 200);
+  assert.deepEqual(bridge.getSaveinstanceProgress("si-test-1"), {
+    exportId: "si-test-1", phase: "serialize", instancesDone: 5, instancesTotal: 10, bytesWritten: 123, elapsedMs: 7,
+  });
+  const bad = await post("saveinstance_progress but not json");
+  assert.equal(bad.status, 200);
+  assert.equal(bridge.getSaveinstanceProgress("si-test-2"), undefined, "malformed progress ignored");
+});
+
+test("retrieve: exportId correlation round-trips binary fixture byte-identical with stored-bytes sha", async (t) => {
+  const s = await setup(t);
+  const exported = textOf(await s.handlers.get("saveinstance_export")!({ confirm: true }));
+  assert.equal(exported.ok, true, JSON.stringify(exported));
+  const exportId = exported.exportId as string;
+
+  const got = textOf(await s.handlers.get("saveinstance_retrieve")!({ exportId }));
+  assert.equal(got.ok, true, JSON.stringify(got));
+  assert.equal(got.correlation, "exportId");
+  assert.equal(got.exportId, exportId);
+  assert.equal(got.format, "binary");
+  assert.equal(got.complete, true);
+  assert.equal(got.size, s.fixture.length);
+  assert.equal(got.sha256, sha256Buf(s.fixture), "sha256 over stored bytes");
+  const storedBuf = await readFile(path.join(s.dir, "exports-vfs", ...(String(got.storedPath).split("/"))));
+  assert.ok(storedBuf.equals(s.fixture), "stored bytes identical incl. all 256 byte values");
+  // Independent parser also accepts the stored artifact.
+  assertSpecInvariants(parseSpecBinary(storedBuf));
+});
+
+test("retrieve: explicit-path, incomplete refusal + allowPartial, and legacy mtime correlation", async (t) => {
+  const s = await setup(t);
+  const srcPath = path.join(s.candDir, "place.rbxm");
+  await writeFile(srcPath, s.fixture);
+  const explicit = textOf(await s.handlers.get("saveinstance_retrieve")!({ sourcePath: srcPath }));
+  assert.equal(explicit.ok, true, JSON.stringify(explicit));
+  assert.equal(explicit.correlation, "explicit-path");
+  assert.equal(explicit.sha256, sha256Buf(s.fixture));
+
+  const truncated = path.join(s.candDir, "cut.rbxm");
+  await writeFile(truncated, s.fixture.subarray(0, s.fixture.length - 10));
+  const refused = textOf(await s.handlers.get("saveinstance_retrieve")!({ sourcePath: truncated }));
+  assert.equal(refused.ok, false, JSON.stringify(refused));
+  assert.equal(refused.code, "io");
+  assert.equal(refused.reason, "incomplete_artifact");
+  const partial = textOf(await s.handlers.get("saveinstance_retrieve")!({ sourcePath: truncated, allowPartial: true }));
+  assert.equal(partial.ok, true, JSON.stringify(partial));
+  assert.equal(partial.complete, false);
+
+  // Legacy newest-mtime search in a clean dir (cut.rbxm above would otherwise
+  // be the newest .rbxm match and is incomplete by design).
+  const legacyDir = path.join(s.dir, "legacy-cand");
+  await mkdir(legacyDir, { recursive: true });
+  await writeFile(path.join(legacyDir, "legacy.rbxm"), s.fixture);
+  const legacy = textOf(await s.handlers.get("saveinstance_retrieve")!({ candidateDirs: [legacyDir] }));
+  assert.equal(legacy.ok, true, JSON.stringify(legacy));
+  assert.equal(legacy.correlation, "mtime-window");
+  assert.equal(legacy.confidence, "low");
+});

@@ -162,11 +162,12 @@ async function makeEnv(opts: { dynamicTools?: boolean } = {}) {
 test("dynamic tools: pessimistic startup -> Solara caps+probes enable decompile -> behavioral failure disables", { timeout: 40000 }, async () => {
   const env = await makeEnv();
   try {
-    // Startup: 139 registered - 64 gated = 75 listed on win32. FIX-15 adds
+    // Startup: 139 registered - 63 gated = 76 listed on win32 (D11 ungates
+    // saveinstance_export: pure-Luau builtin, always listed). FIX-15 adds
     // four server-side tools (bridge_attach/wait_for_client/remote_watch/
     // job_poll) and six hidden client jobs.
     const start = await env.listNames();
-    assert.equal(start.length, 75, `startup listed=${start.join(",")}`);
+    assert.equal(start.length, 76, `startup listed=${start.join(",")}`);
     assert.ok(start.includes("bridge_attach") && start.includes("wait_for_client") && start.includes("remote_watch") && start.includes("job_poll"));
     assert.ok(!start.includes("network_list") && !start.includes("network_fire") && !start.includes("script_grep"), "FIX-15 loader jobs hidden at startup");
     assert.ok(start.includes("remote_template") && !start.includes("heap_strings"), "remote_template listed / heap_strings hidden at startup");
@@ -183,6 +184,7 @@ test("dynamic tools: pessimistic startup -> Solara caps+probes enable decompile 
     assert.ok(start.includes("game_explorer_report"), "server-side explorer report always listed");
     assert.ok(start.includes("game_profile_report"), "server-side profile report always listed");
     assert.ok(start.includes("game_profile"), "server-side game_profile always listed");
+    assert.ok(start.includes("saveinstance_export"), "D11: saveinstance_export always listed pre-connect (pure-Luau builtin)");
     for (const gated of ["script_decompile", "remote_spy_start", "remote_spy_stop", "remote_events", "click", "key_press", "type_text", "instance_properties", "instance_find", "class_histogram", "services_inventory", "game_tree_render", "script_beautify", "script_outline", "remote_inventory", "script_analyze", "bytecode_constants", "bytecode_disasm", "remote_shadow_start", "remote_shadow_stop", "remote_shadow_events", "scripts_harvest"]) {
       assert.ok(!start.includes(gated), `${gated} absent at startup`);
     }

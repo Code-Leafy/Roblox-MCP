@@ -723,12 +723,12 @@ test("decompile wiring: bytecode_disasm dispatches script_bytecode job and disas
   assert.equal(blocked.calls.filter((c) => c.kind === "script_bytecode").length, 0, "no job dispatched when gated");
 });
 
-test("decompile wiring: tools_status includes bytecode_disasm gated pre-connect; startup-listed derives to 75 (FIX-15 server-side tools listed)", async (t) => {
+test("decompile wiring: tools_status includes bytecode_disasm gated pre-connect; startup-listed derives to 76 (FIX-15 server-side tools listed; D11 saveinstance_export always listed)", async (t) => {
   const s = await setup(t);
   const ev = computeEnabled({ platform: "win32", clients: [], dynamicTools: true });
   assert.ok(!ev.enabled.includes("bytecode_disasm"), "bytecode_disasm hidden pre-connect (client-job gated)");
   assert.ok(ev.disabled.some((d) => d.name === "bytecode_disasm"), "bytecode_disasm listed as disabled pre-connect");
-  assert.equal(ev.enabled.length, 75, "startup-listed is 75 (139 registered - 64 gated; FIX-15 bridge/job/watch tools listed server-side; loader-backed tools hidden like other client jobs)");
+  assert.equal(ev.enabled.length, 76, "startup-listed is 76 (139 registered - 63 gated; FIX-15 bridge/job/watch tools listed server-side; D11 saveinstance_export always listed)");
   assert.ok(ev.enabled.includes("api_lookup"), "api_lookup listed pre-connect (server-side)");
   assert.ok(!ev.enabled.includes("flow_recorder") && !ev.enabled.includes("bookmark"), "flow_recorder/bookmark hidden pre-connect (status_pill mirror)");
   assert.ok(ev.enabled.includes("reference_graph") && ev.enabled.includes("game_brief"), "reference_graph/game_brief server-side listed pre-connect");
@@ -896,6 +896,20 @@ test("fix18: drawing/ws/getconnections/gc/save/telemetry dispatch loader kinds w
   const wsSend = s.calls.find((c) => c.kind === "ws_send")!;
   assert.equal((wsSend.payload as Record<string, unknown>).data, "hello", "message alias mapped to data");
   assert.equal((wsSend.payload as Record<string, unknown>).message, undefined);
+  // D11: saveinstance_export dispatches the frozen §9.2 payload (exportId +
+  // clamped caps + artifact hint), ungated; timeout/client never forwarded.
+  const siCall = s.calls.find((c) => c.kind === "saveinstance_export")!;
+  const siPayload = siCall.payload as Record<string, unknown>;
+  assert.equal(typeof siPayload.exportId, "string", "exportId generated host-side");
+  assert.equal(siPayload.root, "game");
+  assert.equal(siPayload.format, "binary");
+  assert.equal(siPayload.engine, "auto");
+  assert.equal(siPayload.maxInstances, 200000);
+  assert.equal(siPayload.maxBytes, 268435456);
+  assert.equal(siPayload.timeBudgetMs, 600000);
+  assert.equal(siPayload.timeoutMs, undefined);
+  assert.equal(siPayload.client, undefined);
+  assert.equal(siPayload.options, undefined);
 });
 
 test("fix18: drawing gates when Drawing.new absent (structured capability_gate_blocked code)", async (t) => {
@@ -1102,15 +1116,28 @@ test("fix8: saveinstance_retrieve honest not-found lists searchedDirs; found fil
 
   const candDir = path.join(s.dir, "cand");
   await mkdir(candDir, { recursive: true });
-  await writeFile(path.join(candDir, "dump.rbxm"), "FAKE-RBXMX", "utf8");
+  // R5: a .rbxm retrieve must be structurally complete; use a minimal binary
+  // artifact (arbitrary payload bytes + well-formed END chunk) instead of the
+  // legacy "FAKE-RBXMX" text stub, which the completeness check now refuses.
+  const endChunk = Buffer.concat([
+    Buffer.from("END\0", "latin1"),
+    (() => { const b = Buffer.alloc(4); b.writeUInt32LE(0, 0); return b; })(),
+    (() => { const b = Buffer.alloc(4); b.writeUInt32LE(9, 0); return b; })(),
+    Buffer.alloc(4),
+    Buffer.from("</roblox>", "latin1"),
+  ]);
+  const fakeBinary = Buffer.concat([Buffer.from("FAKE-RBXMX", "latin1"), endChunk]);
+  await writeFile(path.join(candDir, "dump.rbxm"), fakeBinary);
   const got = textOf(await s.handlers.get("saveinstance_retrieve")!({ candidateDirs: [candDir] }));
   assert.equal(got.ok, true, JSON.stringify(got));
   assert.equal(got.storedPath, "exports/dump.rbxm");
-  assert.equal(got.size, 10);
+  assert.equal(got.size, fakeBinary.length);
+  assert.equal(got.complete, true);
+  assert.equal(got.correlation, "mtime-window");
   assert.equal(typeof got.sha256, "string");
   assert.equal((got.sha256 as string).length, 64);
   const storedText = await s.exportsVfs.readfile("exports/dump.rbxm");
-  assert.equal(storedText, "FAKE-RBXMX");
+  assert.equal(storedText, fakeBinary.toString("utf8"));
 });
 
 // --- Round2 wiring: remote_schema, game_dump, autoexec_install,

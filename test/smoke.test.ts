@@ -143,7 +143,7 @@ const GATED_TOOLS: string[] = [
   "remote_shadow_start", "remote_shadow_stop", "remote_shadow_events", "scripts_harvest",
   "drawing_create", "drawing_update", "drawing_remove", "drawing_list",
   "ws_connect", "ws_send", "ws_poll", "ws_close",
-  "getconnections", "search_gc", "saveinstance_export", "telemetry",
+  "getconnections", "search_gc", "telemetry",
   "instance_set_properties", "instance_create", "instance_destroy", "instance_undo",
   "heap_strings", "registry_find",
   "remote_fire", "executor_compile",
@@ -342,7 +342,7 @@ async function listToolsViaStdio(extraEnv: Record<string, string>): Promise<stri
   }
 }
 
-test("stdio tools/list at startup (dynamic, no client) returns exactly the requirements-derived always-on set (75 on win32)", { timeout: 30000 }, async () => {
+test("stdio tools/list at startup (dynamic, no client) returns exactly the requirements-derived always-on set (76 on win32)", { timeout: 30000 }, async () => {
   const mod = (await import("../dist/probe/requirements.js")) as {
     TOOL_REQUIREMENTS: Record<string, { tool: string }>;
     evaluateTool: (req: never, ctx: { platform: string; clientPresent: boolean }) => { enabled: boolean };
@@ -362,7 +362,7 @@ test("stdio tools/list at startup (dynamic, no client) returns exactly the requi
   assert.ok(expected.includes("game_profile"), "game_profile listed pre-connect (server-side)");
   assert.ok(expected.includes("remote_shadow_query"), "remote_shadow_query listed pre-connect (server-side)");
   assert.ok(expected.includes("coverage_report"), "coverage_report listed pre-connect (server-side)");
-  if (process.platform === "win32") assert.equal(expected.length, 75, `expected 75 startup tools, derived ${expected.length}`);
+  if (process.platform === "win32") assert.equal(expected.length, 76, `expected 76 startup tools, derived ${expected.length}`);
   assert.ok(expected.includes("remote_template"), "remote_template listed pre-connect (server-side)");
   const names: string[] = await listToolsViaStdio({});
   assert.equal(names.length, expected.length, `expected ${expected.length} tools, got ${names.length}: ${names.join(",")}`);

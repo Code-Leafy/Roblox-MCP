@@ -383,9 +383,11 @@ export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
     tool: "registry_find", kind: "client-job",
     capabilities: [["getreg", "debug.getregistry"]], probes: [],
   },
+  // D11: saveinstance_export is ungated. The built-in serializer is pure Luau
+  // (no executor capability required); executor fallback is detected at
+  // call time from the cached scan (`present.saveinstance`), not listing.
   saveinstance_export: {
-    tool: "saveinstance_export", kind: "client-job",
-    capabilities: [["saveinstance"]], probes: ["probe.saveinstance_typeof"],
+    tool: "saveinstance_export", kind: "client-job", alwaysListed: true,
   },
   telemetry: {
     tool: "telemetry", kind: "client-job",

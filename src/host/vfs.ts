@@ -269,6 +269,16 @@ export class VirtualFS {
     return contents;
   }
 
+  private requireBuffer(contents: unknown, op: string): Buffer {
+    if (!Buffer.isBuffer(contents)) {
+      throw new VfsError("invalid_path", `${op}: contents must be a Buffer`);
+    }
+    if (contents.byteLength > this.maxFileBytes) {
+      throw new VfsError("too_large", `${op}: contents are ${contents.byteLength} bytes, exceeding maxFileBytes (${this.maxFileBytes})`);
+    }
+    return contents;
+  }
+
   /** Create parent folders of `abs` inside the sandbox, then re-verify containment. */
   private async ensureParents(abs: string, rel: string, op: string): Promise<void> {
     const parent = path.dirname(abs);
@@ -347,6 +357,73 @@ export class VirtualFS {
       try { await truncate(abs, priorSize); } catch { /* best-effort rollback */ }
       throw new VfsError("too_large", `appendfile: resulting file exceeds maxFileBytes (${this.maxFileBytes})`);
     }
+  }
+
+  /**
+   * Binary-safe write (design §6 R1): stores the exact Buffer bytes with no
+   * encoding parameter (writefile stays for text callers). Same containment,
+   * parent-creation and maxFileBytes rollback rules as writefile.
+   */
+  async writeBuffer(filePath: string, contents: Buffer): Promise<void> {
+    const rel = this.normalize(filePath, false, "writeBuffer");
+    const data = this.requireBuffer(contents, "writeBuffer");
+    const abs = await this.resolveTarget(rel, "writeBuffer");
+    const existing = await this.statOrNull(abs, "writeBuffer");
+    if (existing?.isDirectory) {
+      throw new VfsError("is_dir", `writeBuffer: is a directory: ${JSON.stringify(rel)}`);
+    }
+    await this.ensureParents(abs, rel, "writeBuffer");
+    try {
+      await writeFile(abs, data);
+    } catch (err) {
+      throw mapFsError(err, "writeBuffer");
+    }
+    const after = await this.statOrNull(abs, "writeBuffer");
+    if (after && after.size > this.maxFileBytes) {
+      try { await unlink(abs); } catch { /* best-effort rollback */ }
+      throw new VfsError("too_large", `writeBuffer: written file exceeds maxFileBytes (${this.maxFileBytes})`);
+    }
+  }
+
+  /** Binary-safe append (design §6 R1): appends the exact Buffer bytes, no encoding parameter. */
+  async appendBuffer(filePath: string, contents: Buffer): Promise<void> {
+    const rel = this.normalize(filePath, false, "appendBuffer");
+    const data = this.requireBuffer(contents, "appendBuffer");
+    const abs = await this.resolveTarget(rel, "appendBuffer");
+    const existing = await this.statOrNull(abs, "appendBuffer");
+    if (existing?.isDirectory) {
+      throw new VfsError("is_dir", `appendBuffer: is a directory: ${JSON.stringify(rel)}`);
+    }
+    const priorSize = existing?.isFile ? existing.size : 0;
+    if (priorSize + data.byteLength > this.maxFileBytes) {
+      throw new VfsError(
+        "too_large",
+        `appendBuffer: result would exceed maxFileBytes (${this.maxFileBytes})`,
+      );
+    }
+    await this.ensureParents(abs, rel, "appendBuffer");
+    try {
+      await appendFile(abs, data);
+    } catch (err) {
+      throw mapFsError(err, "appendBuffer");
+    }
+    const after = await this.statOrNull(abs, "appendBuffer");
+    if (after && after.size > this.maxFileBytes) {
+      try { await truncate(abs, priorSize); } catch { /* best-effort rollback */ }
+      throw new VfsError("too_large", `appendBuffer: resulting file exceeds maxFileBytes (${this.maxFileBytes})`);
+    }
+  }
+
+  /**
+   * Stat a path inside the sandbox (design §6 R2/R3 post-write size check).
+   * Returns null when the path does not exist; throws on invalid/escaping paths.
+   */
+  async statFile(filePath: string): Promise<{ size: number; isFile: boolean } | null> {
+    const rel = this.normalize(filePath, false, "statFile");
+    const abs = await this.resolveTarget(rel, "statFile");
+    const st = await this.statOrNull(abs, "statFile");
+    if (st === null) return null;
+    return { size: st.size, isFile: st.isFile };
   }
 
   async isfile(filePath: string): Promise<boolean> {
