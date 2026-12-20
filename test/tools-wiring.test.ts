@@ -1976,8 +1976,11 @@ test("wiring: dead_remotes fake-store join (profile remotes vs corpus refs vs sh
   assert.equal(summary.trafficChecked, true);
   const dead = r.dead as Array<Record<string, unknown>>;
   assert.deepEqual(dead.map((d) => d.name), ["GhostItem", "SellItem"]);
-  const missing = textOf(await s.handlers.get("dead_remotes")!({ placeId: "999" }));
-  assert.equal(missing.ok, true);
+  const missingRes = await s.handlers.get("dead_remotes")!({ placeId: "999" });
+  assert.equal(missingRes.isError, true, "missing profile is a typed prerequisite error");
+  const missing = textOf(missingRes);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.code, "not_found");
   assert.equal(((missing.summary as Record<string, unknown>).total), 0);
 });
 
@@ -2567,4 +2570,285 @@ test("safety: tier metadata + warnings additive; conditional destructive tools r
   assert.equal(regInvoke.isError, true);
   assert.equal(textOf(regInvoke).code, "confirmation_required");
   assert.equal(s.calls.length, beforeRefused, "refused destructive calls dispatch nothing");
+});
+
+// ---------------------------------------------------------------------------
+// Tier-A / Tier-BC validation tests (A-P1, A-P2, A-P3, A-E1, A-M1, A-L1, A-L6)
+// ---------------------------------------------------------------------------
+
+test("tier-A A-P1: game_explorer_report surfaces partial status + coverage/tree/property caveats", async (t) => {
+  const s = await setup(t);
+  const body = textOf(await s.handlers.get("game_explorer_report")!({
+    histogram: { total: 10, byClass: { DataModel: 1, Part: 9 } },
+    tree: { name: "game", class: "DataModel", path: "game", children: [{ name: "A", class: "Part", path: "game.A" }] },
+    propertiesByPath: { "game.A": { Size: { error: "not accessible" }, Name: { value: "A" } } },
+  }));
+  assert.equal(body.ok, true, JSON.stringify(body));
+  const report = body.report as Record<string, unknown>;
+  assert.equal(report.status, "partial", "honest partial status when tree observed < histogram total");
+  assert.equal(report.coverageBasis, "tree-observed/histogram-total");
+  assert.match(String(report.coverageLabel), /NOT a game-completeness proof/);
+  const caveats = (report.caveats as string[]).join(" ");
+  assert.match(caveats, /lower bound|tree-observed\/histogram-total/i, "coverage caveat explains bounded tree");
+  assert.match(caveats, /property errors/i, "property error caveat present");
+  assert.match(String(body.summary), /Explorer completeness: partial/);
+  assert.match(String(body.summary), /Coverage basis:/);
+  assert.equal(s.calls.length, 0, "payload-only report dispatches no jobs");
+});
+
+test("tier-A A-P2: game_brief missing-profile/lookup/corpus caveats are explicit, title never fabricated", async (t) => {
+  const s = await setup(t);
+  const missing = textOf(await s.handlers.get("game_brief")!({ placeId: "999" }));
+  assert.equal(missing.ok, true, JSON.stringify(missing));
+  const caveats = (missing.caveats as string[]).join(" ");
+  assert.match(caveats, /no stored profile for place 999/);
+  assert.match(caveats, /place title lookup failed \(place_lookup_failed\)/);
+  assert.match(caveats, /title left unresolved \(not fabricated from the id\)/);
+  assert.match(caveats, /no corpus sources/);
+  const brief = missing.brief as Record<string, unknown>;
+  assert.equal(brief.title, "Unknown place", "no fabricated Place <id> title");
+  assert.equal((brief.caveats as string[]).join(" "), caveats, "brief carries the combined caveats");
+
+  const invalid = await s.handlers.get("game_brief")!({ placeId: "not-a-place" });
+  assert.equal(invalid.isError, true);
+  assert.equal(textOf(invalid).code, "invalid_argument");
+  assert.equal(s.calls.length, 0, "game_brief dispatches no client jobs");
+});
+
+test("tier-A A-P3: game_dump summaryOnly is a declared reduction (caveat + no silent drop)", async (t) => {
+  const s = await setup(t);
+  const summary = textOf(await s.handlers.get("game_dump")!({ summaryOnly: true, client: "Solara#1" }));
+  assert.equal(summary.ok, true, JSON.stringify(summary));
+  const caveats = (summary.caveats as string[]).join(" ");
+  assert.match(caveats, /summaryOnly: collapsed bulk sections/);
+  const remotes = summary.remotes as Record<string, unknown>;
+  assert.equal(typeof remotes.count, "number");
+  assert.equal(remotes.summaryOnly, true, "collapsed section is marked summaryOnly");
+});
+
+test("tier-A A-E1: empty search/list results are honest ok:true empties", async (t) => {
+  const s = await setup(t);
+  const notes = textOf(await s.handlers.get("game_notes_search")!({ query: "zzz-no-such-note-zzz" }));
+  assert.deepEqual(notes, { ok: true, count: 0, notes: [] });
+  const profSearch = textOf(await s.handlers.get("game_profile")!({ action: "search", query: "zzz-no-such-profile-zzz" }));
+  assert.equal(profSearch.ok, true);
+  assert.equal(profSearch.action, "search");
+  assert.deepEqual(profSearch.results, []);
+  const lib = textOf(await s.handlers.get("script_library_list")!({}));
+  assert.equal(lib.ok, true);
+  assert.equal(lib.count, 0);
+  assert.deepEqual(lib.scripts, []);
+  const watchers = textOf(await s.handlers.get("watch_list")!({}));
+  assert.equal(watchers.ok, true);
+  assert.deepEqual(watchers.watchers, []);
+  assert.equal(watchers.count, 0);
+});
+
+test("tier-A A-M1: missing profile/note errors are typed (not_found / invalid_argument) with unchanged prose", async (t) => {
+  const s = await setup(t);
+  const report = await s.handlers.get("game_profile_report")!({ placeId: "999" });
+  assert.equal(report.isError, true);
+  const reportBody = textOf(report);
+  assert.equal(reportBody.ok, false);
+  assert.equal(reportBody.code, "not_found");
+  assert.match(String(reportBody.error), /no profile for place 999 - run harvest\/profile ingest first/);
+
+  const reportMissing = await s.handlers.get("game_profile_report")!({});
+  assert.equal(reportMissing.isError, true);
+  assert.equal(textOf(reportMissing).code, "invalid_argument");
+
+  const getMissingProfile = await s.handlers.get("game_profile")!({ action: "get", placeId: 999 });
+  assert.equal(getMissingProfile.isError, true);
+  const gmp = textOf(getMissingProfile);
+  assert.equal(gmp.code, "not_found");
+  assert.match(String(gmp.error), /no profile for place 999 - run game_profile ingest first/);
+
+  const getMissingArg = await s.handlers.get("game_profile")!({ action: "get" });
+  assert.equal(getMissingArg.isError, true);
+  assert.equal(textOf(getMissingArg).code, "invalid_argument");
+
+  const searchMissingArg = await s.handlers.get("game_profile")!({ action: "search" });
+  assert.equal(searchMissingArg.isError, true);
+  assert.equal(textOf(searchMissingArg).code, "invalid_argument");
+
+  const noteMissing = await s.handlers.get("game_notes_get")!({ placeId: 987654321 });
+  assert.equal(noteMissing.isError, true);
+  const nm = textOf(noteMissing);
+  assert.equal(nm.code, "not_found");
+  assert.match(String(nm.error), /no note for placeId 987654321/);
+
+  const noteMissingArg = await s.handlers.get("game_notes_get")!({});
+  assert.equal(noteMissingArg.isError, true);
+  assert.equal(textOf(noteMissingArg).code, "invalid_argument");
+  assert.equal(s.calls.length, 0, "missing-data paths dispatch no jobs");
+});
+
+test("tier-A A-L1: executor_selftest shallow scope caveat; executor_compat catalog-not-certification scope", async (t) => {
+  const runOpts: Array<{ deep?: boolean } | undefined> = [];
+  const fakeRunner = {
+    async runForClient(_clientKey: string, _scanVersion: string, opts?: { deep?: boolean }) {
+      runOpts.push(opts);
+      return {
+        clientKey: "Solara#1", scanVersion: "v1", ranAt: "2026-12-20T00:00:00.000Z",
+        probes: [{ name: "probe.x", tier: "presence" as const, status: "pass" as const, durationMs: 1 }],
+        summary: { pass: 1, fail: 0, skipped: 0 },
+      };
+    },
+  };
+  const s = await setup(t, { probeRunner: fakeRunner, probeReports: new Map<string, unknown>() });
+  const shallow = textOf(await s.handlers.get("executor_selftest")!({ client: "Solara#1" }));
+  assert.equal(shallow.ok, true, JSON.stringify(shallow));
+  assert.equal(shallow.deep, false);
+  assert.equal(shallow.scope, "presence");
+  assert.match((shallow.caveats as string[]).join(" "), /shallow run \(deep:false\): behavioral-tier probes .* were not run/);
+  const deep = textOf(await s.handlers.get("executor_selftest")!({ client: "Solara#1", deep: true }));
+  assert.equal(deep.ok, true, JSON.stringify(deep));
+  assert.equal(deep.deep, true);
+  assert.equal(deep.scope, "presence+behavioral");
+  assert.equal(deep.caveats, undefined, "deep run has no shallow-scope caveat");
+  assert.deepEqual(runOpts.map((o) => o?.deep), [false, true], "runner receives deep flag honestly");
+
+  const compatAll = textOf(await s.handlers.get("executor_compat")!({}));
+  assert.equal(compatAll.ok, true);
+  assert.match(String(compatAll.scope), /local researched dataset/i);
+  assert.match(String(compatAll.caveat), /not a live certification/i);
+  const compatCap = textOf(await s.handlers.get("executor_compat")!({ capability: "Drawing" }));
+  assert.equal(compatCap.ok, true);
+  assert.match(String(compatCap.caveat), /not a live certification/i);
+  const compatOne = textOf(await s.handlers.get("executor_compat")!({ name: "solara" }));
+  assert.equal(compatOne.ok, true);
+  assert.match(String(compatOne.caveat), /not a live certification/i);
+  const compatMiss = textOf(await s.handlers.get("executor_compat")!({ name: "NoSuchExecutorXYZ" }));
+  assert.equal(compatMiss.ok, false);
+  assert.equal(compatMiss.code, "not_found");
+  assert.match(String(compatMiss.caveat), /not a live certification/i);
+  assert.equal(s.calls.length, 0, "selftest/compat dispatch no loader jobs");
+});
+
+test("tier-A A-L6: telemetry passes loader per-field source body through; api_lookup miss keeps result:null + suggestions", async (t) => {
+  const s = await setup(t, { present: FIX18_PRESENT });
+  const before = s.calls.length;
+  const telemetry = textOf(await s.handlers.get("telemetry")!({ client: "Solara#1" }));
+  assert.equal(telemetry.ok, true, JSON.stringify(telemetry));
+  assert.equal(s.calls[before].kind, "telemetry");
+  const value = unwrapDeep(telemetry.value as Record<string, unknown>) as Record<string, unknown>;
+  assert.equal(value.kind, "telemetry", "loader body is passed through, not rewritten");
+  assert.equal("sources" in (s.calls[before].payload as Record<string, unknown>), false, "handler injects no fabricated sources");
+
+  const miss = textOf(await s.handlers.get("api_lookup")!({ action: "class", className: "NoSuchClassXYZ" }));
+  assert.equal(miss.ok, true, "api_lookup miss stays ok:true (documented contract)");
+  assert.equal(miss.result, null);
+  assert.ok(Array.isArray(miss.suggestions));
+  const badAction = await s.handlers.get("api_lookup")!({ action: "list" });
+  assert.equal(badAction.isError, true);
+  assert.equal(textOf(badAction).action, undefined);
+  assert.equal(s.calls.length, before + 1, "api_lookup dispatches no jobs");
+});
+
+// ---------------------------------------------------------------------------
+// Empty-semantics consistency (remote_shadow_query, scripts_search_corpus,
+// dead_remotes, remote_schema) — validated against sibling typed no-data codes
+// ---------------------------------------------------------------------------
+
+test("tier-A empty-semantics 1: remote_shadow_query on empty store is typed no_traffic; filter miss on non-empty store stays ok:true count:0", async (t) => {
+  const s = await setup(t);
+  const empty = await s.handlers.get("remote_shadow_query")!({});
+  assert.equal(empty.isError, true);
+  const e = textOf(empty);
+  assert.equal(e.ok, false);
+  assert.equal(e.code, "no_traffic");
+  assert.deepEqual(e.events, []);
+  assert.equal(e.count, 0);
+  assert.equal((e.stats as Record<string, unknown>).total, 0);
+  assert.match(String(e.error), /remote_shadow_start/);
+  assert.match(String(e.guidance), /remote_shadow_events/);
+
+  s.shadowStore.record({ remotePath: "game.ReplicatedStorage.Ping", remoteClass: "RemoteEvent", args: ["x"] } as never);
+  const filteredOut = textOf(await s.handlers.get("remote_shadow_query")!({ remotePath: "game.ReplicatedStorage.NoSuch" }));
+  assert.equal(filteredOut.ok, true, "non-empty store filter miss is a meaningful empty result");
+  assert.equal(filteredOut.count, 0);
+  assert.deepEqual(filteredOut.events, []);
+});
+
+test("tier-A empty-semantics 2: scripts_search_corpus semantic/constants on empty corpus are typed no_corpus (MB-31 parity)", async (t) => {
+  const s = await setup(t);
+  for (const mode of ["semantic", "constants"]) {
+    const res = await s.handlers.get("scripts_search_corpus")!({ query: "Something", placeId: "404", mode });
+    assert.equal(res.isError, true, `${mode} empty corpus must error`);
+    const body = textOf(res);
+    assert.equal(body.ok, false);
+    assert.equal(body.code, "no_corpus");
+    assert.equal(body.mode, mode);
+    assert.equal(body.placeId, "404");
+    assert.match(String(body.error), /no corpus entries for place 404/);
+  }
+  const blank = await s.handlers.get("scripts_search_corpus")!({ query: "   ", mode: "semantic" });
+  assert.equal(blank.isError, true);
+  const b = textOf(blank);
+  assert.equal(b.code, "invalid_argument");
+  assert.equal(b.mode, "semantic");
+
+  await s.corpus.put("123", "game.Workspace.A", "local s = \"NeedleValue\"\nreturn s\n");
+  const ok = textOf(await s.handlers.get("scripts_search_corpus")!({ query: "Needle", placeId: "123", mode: "semantic" }));
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.ok((ok.hits as unknown[]).length >= 1, "populated corpus semantic mode still works");
+});
+
+test("tier-A empty-semantics 3: dead_remotes types missing profile (not_found) / missing corpus (no_corpus); ok:true only when genuinely computed", async (t) => {
+  const s = await setup(t);
+  const noProfile = await s.handlers.get("dead_remotes")!({ placeId: "999" });
+  assert.equal(noProfile.isError, true);
+  const np = textOf(noProfile);
+  assert.equal(np.ok, false);
+  assert.equal(np.code, "not_found");
+  assert.deepEqual(np.dead, []);
+  assert.match(String(np.error), /no stored profile for place 999/);
+  assert.match((np.caveats as string[]).join(" "), /no stored profile for place 999/);
+  assert.match((np.caveats as string[]).join(" "), /no corpus sources/);
+
+  const fakeProfile = {
+    placeId: "123",
+    inventories: {
+      remotes: ["game.ReplicatedStorage.Ghost"], scripts: [], urls: [], services: [], tags: [], gui: [], modules: [],
+      constants: { strings: [], numbers: [] },
+    },
+  };
+  const fakeStore = { async get(id: string | number) { return String(id) === "123" ? fakeProfile : null; } };
+  const s2 = await setup(t, { gameProfileStore: fakeStore });
+  const noCorpus = await s2.handlers.get("dead_remotes")!({ placeId: "123" });
+  assert.equal(noCorpus.isError, true);
+  const nc = textOf(noCorpus);
+  assert.equal(nc.ok, false);
+  assert.equal(nc.code, "no_corpus");
+  assert.match(String(nc.error), /run scripts_harvest first/);
+  assert.match((nc.caveats as string[]).join(" "), /no corpus sources/);
+
+  await s2.corpus.put("123", "game.Workspace.Shop", "rs.Ghost:FireServer(1)\n");
+  const computed = await s2.handlers.get("dead_remotes")!({ placeId: "123" });
+  assert.notEqual(computed.isError, true);
+  const c = textOf(computed);
+  assert.equal(c.ok, true);
+  assert.deepEqual(c.dead, [], "profile + corpus present and every remote referenced -> genuinely computed empty");
+  assert.equal((c.summary as Record<string, unknown>).total, 1);
+});
+
+test("tier-A empty-semantics 4: remote_schema zero-traffic typed no_traffic; traffic-but-no-schemas ok:true empty + caveat; path miss typed", async (t) => {
+  const s = await setup(t);
+  const empty = await s.handlers.get("remote_schema")!({});
+  assert.equal(empty.isError, true);
+  const e = textOf(empty);
+  assert.equal(e.ok, false);
+  assert.equal(e.code, "no_traffic");
+  assert.match(String(e.error), /remote_shadow_start/);
+
+  s.shadowStore.record({ remotePath: "game.ReplicatedStorage.Ping", remoteClass: "RemoteEvent", args: ["x"], clientKey: "Solara#1" } as never);
+  const filteredOut = textOf(await s.handlers.get("remote_schema")!({ client: "Frost#1" }));
+  assert.equal(filteredOut.ok, true, "traffic exists but filter matches none -> ok:true empty");
+  assert.deepEqual(filteredOut.schemas, []);
+  assert.equal(filteredOut.count, 0);
+  assert.match(String(filteredOut.caveat), /no shadow events matched; schemas is empty/);
+
+  const miss = await s.handlers.get("remote_schema")!({ remotePath: "game.Workspace.NoSuchRemote" });
+  assert.equal(miss.isError, true);
+  assert.equal(textOf(miss).code, "remote_path_not_found");
 });
