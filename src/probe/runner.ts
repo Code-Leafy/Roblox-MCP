@@ -115,7 +115,7 @@ export function interpretProbeResult(result: JobResult): { status: ProbeStatus; 
   if (value === true || value === "ok") return { status: "pass", detail: "ok" };
   if (value && typeof value === "object" && "ok" in value) {
     const detail = stringifyDetail(value.detail);
-    if (detail === "skipped_no_script_instance") return { status: "skipped", detail };
+    if (detail === "skipped_no_script_instance" || detail === "skipped_no_api") return { status: "skipped", detail };
     return value.ok === true ? { status: "pass", detail } : { status: "fail", detail: detail ?? "probe_failed" };
   }
   return { status: "fail", detail: "malformed_result" };

@@ -182,7 +182,7 @@ return { ok = okc and cn == "VirtualInputManager", detail = okc and __str(cn) or
     250, `
 local names = {"keypress","keyrelease","keyclick","keytap","mouse1click","mouse1press","mouse1release","mouse2click","mousemoveabs","mousemoverel","mousescroll"}
 local found = {}
-for _, n in ipairs(names) do if __resolve(n) ~= nil then found[#found + 1] = n end end
+for _, n in ipairs(names) do if __isFn(__resolve(n)) then found[#found + 1] = n end end
 return { ok = #found > 0, detail = table.concat(found, ",") }
 `, { cleanupNote: "none (typeof only; wrappers never invoked)" }),
 
@@ -244,8 +244,8 @@ local fn = __resolve("gethui")
 local present = __isFn(fn)
 local ok, hui = false, nil
 if present then ok, hui = pcall(fn) end
-return { ok = present and ok and hui ~= nil, detail = "gethui=" .. __str(present) .. ",callable=" .. __str(ok and hui ~= nil) }
-`, { cleanupNote: "none (identity call only; hui not mutated)" }),
+return { ok = present, detail = "gethui=" .. __str(present) .. ",callable=" .. __str(ok and hui ~= nil) }
+`, { cleanupNote: "none (identity call only, reported as detail; presence verdict is typeof-only)" }),
 
   def("probe.saveinstance_typeof", "presence", ["saveinstance"], 250, `
 local present = __isFn(__resolve("saveinstance"))

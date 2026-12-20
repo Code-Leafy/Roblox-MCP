@@ -204,6 +204,14 @@ test("interpretProbeResult: skipped_no_script_instance maps to skipped", () => {
     interpretProbeResult({ ok: true, value: { ok: false, detail: "skipped_no_script_instance" } }),
     { status: "skipped", detail: "skipped_no_script_instance" },
   );
+  // B3/B4 false-negative fix: probe.screenshot_capture emits
+  // detail="skipped_no_api" (ok=false) when no capture API exists — that
+  // is absence, not a behavioural capture failure. It must map to
+  // skipped like skipped_no_script_instance, not fail.
+  assert.deepEqual(
+    interpretProbeResult({ ok: true, value: { ok: false, detail: "skipped_no_api" } }),
+    { status: "skipped", detail: "skipped_no_api" },
+  );
   assert.equal(interpretProbeResult({ ok: true, value: true }).status, "pass");
   assert.equal(interpretProbeResult({ ok: true, value: "ok" }).status, "pass");
   assert.equal(interpretProbeResult({ ok: true, value: 42 }).status, "fail");
@@ -288,4 +296,39 @@ test("decompile_quality: fake-bridge deep pass shaping carries score detail; ski
   assert.match(entry?.detail ?? "", /score=0\.714/);
   assert.match(entry?.detail ?? "", /srcLen=999/);
   assert.ok(bridge.calls.some((c) => (c.payload.code ?? "").includes("probe.decompile_quality")));
+});
+
+// B3/B4 probe-assumption validation (Tier-BC: all 6 initially-failed
+// harness rows were false negatives from probe assumptions, none
+// unresolved). Presence-tier probes must be typeof-only verdicts:
+//  - probe.gethui_typeof previously required a successful gethui() call
+//    returning non-nil, conflating presence with callability despite the
+//    *_typeof name/sibling pattern. Callable stays in detail only.
+//  - probe.input_wrappers_presence counted any non-nil resolved value;
+//    presence means a function, like every sibling presence probe.
+test("B3/B4: presence probes are typeof-verdicts (gethui callability is detail-only; input wrappers require functions)", () => {
+  const gethui = PROBES.find((p) => p.name === "probe.gethui_typeof");
+  assert.ok(gethui);
+  assert.ok(gethui.code.includes("ok = present"), "gethui verdict is typeof presence");
+  assert.ok(!gethui.code.includes("present and ok and hui"), "call success must not gate presence");
+  assert.ok(gethui.code.includes("callable="), "callability still reported as detail");
+  const input = PROBES.find((p) => p.name === "probe.input_wrappers_presence");
+  assert.ok(input);
+  assert.ok(input.code.includes("__isFn(__resolve(n))"), "input wrapper presence requires a function");
+  assert.ok(!input.code.includes("__resolve(n) ~= nil"), "non-function values must not count as present");
+});
+
+// B3/B4 no-product-change verdict: Tier-BC attributed its 6 failed rows
+// to harness/probe latency assumptions, and the runner already floors
+// per-probe timeouts at PROBE_TIMEOUT_FLOOR_MS so Frost poll latency
+// (>250ms observed) cannot starve cheap presence probes into false
+// failures. A 350ms presence response must still pass with no runner cap.
+test("B3/B4 verdict: timeout floor protects presence probes from poll latency (no product change)", async () => {
+  const bridge = new FakeBridge(async (code) => {
+    if (code.includes("probe.getgenv")) await sleep(350);
+    return { ok: true, value: { ok: true, detail: "ok" } };
+  });
+  const runner = new ProbeRunner({ bridge });
+  const report = await runner.runForClient("client-a", "scan-latency-1");
+  assert.equal(report.probes.find((p) => p.name === "probe.getgenv")?.status, "pass");
 });

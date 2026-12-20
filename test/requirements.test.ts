@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TOOL_REQUIREMENTS, evaluateTool, type ToolRequirement } from "../dist/probe/requirements.js";
+import { requiresStaticConfirmation, tierForTool } from "../dist/security/confirmation.js";
 
 // Hardcoded expected set derived by reading every registerTool(...) call in
 // src/tools.ts (64 tools incl. explorer/presentation/DISCOVER/COVERAGE additions)
@@ -435,4 +436,51 @@ test("fix18 wiring entries: pinned names, kinds, capabilities and probes", () =>
     ...WIN_CLIENT, present: null, scanReport: { present: { getgc: "function" } },
   });
   assert.equal(gc.enabled, true, gc.reasons.join("; "));
+});
+
+// B5a (Tier-BC regression): destructive tools must require confirm:true
+// BEFORE dispatch. Tier-BC live pass confirmed these were correctly
+// withheld unconfirmed ("intentionally withheld behind unconfirmed
+// destructive gates"); this pins the predicate the tools.ts wrapper
+// consults pre-handler (requiresStaticConfirmation) plus the canonical
+// tier, so a future registry/catalog edit cannot silently downgrade one.
+// No product change was needed: all 8 already gated (autoexec_install via
+// its special case in requiresStaticConfirmation, not STATIC set alone).
+test("B5a: destructive tools require static confirmation (refuse-without-dispatch predicate)", () => {
+  const destructive = [
+    "saveinstance_export", "profile_prune", "autoexec_install", "host_restart_roblox",
+    "host_close_roblox", "roblox_join_server", "teleport_to_place", "server_hop",
+  ];
+  for (const name of destructive) {
+    assert.equal(requiresStaticConfirmation(name), true, `${name} must require confirm before dispatch`);
+    assert.equal(tierForTool(name), "destructive", `${name} canonical tier`);
+    assert.equal(TOOL_REQUIREMENTS[name]?.tier, "destructive", `${name} TOOL_REQUIREMENTS tier`);
+  }
+  // Worst-case tier wins even where a tool also appears in the mutating
+  // list (profile_prune): destructive must not leak through as mutating.
+  assert.equal(tierForTool("profile_prune"), "destructive");
+  // Near-misses that must NOT be swept into the destructive gate:
+  // saveinstance_retrieve is a read of a prior export; teleport_queue_read
+  // is read-only; teleport_queue_clear is mutating but not in the B5a set.
+  assert.equal(requiresStaticConfirmation("saveinstance_retrieve"), false);
+  assert.equal(requiresStaticConfirmation("teleport_queue_read"), false);
+  assert.equal(tierForTool("teleport_queue_read"), "read-only");
+  assert.notEqual(tierForTool("teleport_queue_clear"), "destructive");
+});
+
+// teleport_queue_read any-of (validated Tier-A semantics): native getter
+// OR queue_on_teleport (loader shadow mirror only) enables listing; the
+// shadow alternative does not prove a native getter or pre-load entries
+// (handler reports source/shadowWrapped/caveat — loader-side labelling).
+// probe.getteleportqueue_typeof has no runner probe, so it is always
+// "not run" here and must enable-by-presence, never count as a pass/fail.
+test("teleport_queue_read gate: any-of [getteleportqueue, queue_on_teleport], neither disables", () => {
+  const req = TOOL_REQUIREMENTS.teleport_queue_read;
+  assert.deepEqual(req.capabilities, [["getteleportqueue", "queue_on_teleport"]]);
+  assert.equal(evaluateTool(req, { ...WIN_CLIENT, present: { getteleportqueue: "function" } }).enabled, true);
+  assert.equal(evaluateTool(req, { ...WIN_CLIENT, present: { queue_on_teleport: "function" } }).enabled, true);
+  assert.equal(evaluateTool(req, { ...WIN_CLIENT, present: {} }).enabled, false);
+  assert.equal(evaluateTool(req, { ...WIN_CLIENT, present: { queue_on_teleport: "nil", getteleportqueue: "nil" } }).enabled, false);
+  const noProbeRun = evaluateTool(req, { ...WIN_CLIENT, present: { getteleportqueue: "function" }, probeResults: {} });
+  assert.equal(noProbeRun.enabled, true, noProbeRun.reasons.join("; "));
 });

@@ -12,6 +12,7 @@ import {
   availabilityFor,
   coverageSummary,
 } from "../dist/host/polyfillCatalog.js";
+import { resolveCapabilities } from "../dist/capabilities.js";
 
 const unc = JSON.parse(readFileSync(new URL("./fixtures/unc-proof.json", import.meta.url), "utf8")) as {
   items: { name: string; tier: string }[];
@@ -144,4 +145,36 @@ test("coverageSummary math (with and without a report)", () => {
   for (const k of ["native", "polyfill", "bridge", "gated", "impossible"] as const) {
     assert.equal(withReport[k], rows.filter((r) => r.status === k).length, k);
   }
+});
+
+// A-L2 scan honesty (Tier-A: 137 present was the loader+polyfill
+// environment, not 137 native Frost APIs; presence != behaviour).
+// availabilityFor's legacy "native" label means present-in-scan only: a
+// name->typeof map carries no provenance, so a polyfillable name in a
+// post-polyfill rescan reports identically to an executor-native one.
+// resolveCapabilities must therefore (a) say so in its summary and
+// (b) flag ambiguous hits via polyfillAvailable (catalog-available),
+// while tier-D names (no polyfill exists) stay unflagged.
+test("A-L2: scan presence is not native proof (summary caveat + polyfillAvailable ambiguity flag)", () => {
+  const resolution = resolveCapabilities({
+    executor: "fake",
+    scannedAt: "2026-12-19T00:00:00Z",
+    present: { getgenv: "function", decompile: "function" },
+  });
+  assert.match(resolution.summary, /scan-presence only.*loader\+polyfill environment.*not proof of native/);
+  assert.equal(resolution.resolved.getgenv?.status, "present");
+  assert.equal(resolution.resolved.getgenv?.polyfillAvailable, true, "tier-A available: hit could be polyfill-provided");
+  assert.equal(resolution.resolved.decompile?.status, "present");
+  assert.equal(resolution.resolved.decompile?.polyfillAvailable, false, "tier-D impossible: no catalog polyfill exists");
+  assert.equal(resolution.resolved.getgenv?.polyfillAvailable, true);
+  // Missing entries never claim polyfill availability.
+  const missing = resolveCapabilities({ executor: "fake", scannedAt: "", present: {} });
+  assert.equal(missing.resolved.getgenv?.status, "missing");
+  assert.equal(missing.resolved.getgenv?.polyfillAvailable, false);
+  // Catalog side of the same verdict: present-in-scan rows keep the
+  // legacy "native" status, and a polyfillable name is exactly the
+  // ambiguous case (present could mean native OR polyfill-installed).
+  const rows = new Map(availabilityFor({ base64encode: "function" }).map((r) => [r.name, r.status]));
+  assert.equal(rows.get("base64encode"), "native");
+  assert.equal(polyfillFor("base64encode")?.status, "available");
 });
