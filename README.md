@@ -10,7 +10,7 @@ Built for Roblox script and cheat developers who run executors. Paste the loader
 your AI client (Claude, Cursor, VS Code…) **scans what your executor really exposes,
 decompiles and searches every script in the live game, learns remotes instead of guessing
 arguments, and iterates on cheats with execute, diff, and rollback** — no copy of the place
-needed. Want the whole map in Studio too? Optional `saveinstance_export` - the best
+needed. Want the whole map in Studio too? Built-in `saveinstance_export` - the best
 offline copy we have measured (100% of 153,622 instances, 99.91% bytecode recovery) -
 writes a Studio-openable `.rbxl` with scripts included, bytecode-backed where decompile fails.
 140 registered tools (77 listed, 63 gated until a scan proves the API exists) that refuse
@@ -25,7 +25,7 @@ to guess: if it wasn't in the scan, it isn't called.
 
 **140 tools · 77 listed · 63 gated · protocol v14 · 7 resources · 3 prompts · loopback-only · no guessed calls · 1,300+ tests**
 
-[**AI setup prompt**](#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai) · [**Quickstart**](#quickstart) · [**What you can do**](#what-you-can-do) · [**Optional: copy the whole game**](#optional-copy-the-whole-game) · [**All 140 tools**](#all-140-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
+[**AI setup prompt**](#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai) · [**Quickstart**](#quickstart) · [**What you can do**](#what-you-can-do) · [**Copy the whole game**](#copy-the-whole-game) · [**All 140 tools**](#all-140-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
 
 </div>
 
@@ -121,12 +121,11 @@ no fabricated source**.
 
 ## What you can do
 
-- **Copy the whole game into Studio (optional).** Not needed to build or run cheats -
-  `saveinstance_export` is there when you want the place offline: it writes a binary, Studio-openable
+- **Copy the whole game into Studio.** `saveinstance_export` writes a binary, Studio-openable
   `.rbxl` with a built-in serializer - no network fetch at export time - including scripts,
   with decode-verified bytecode embedded where decompile fails. Measured live: 100% of 153,622 instances,
   99.91% bytecode recovery on decompile failures. See
-  [Optional: copy the whole game](#optional-copy-the-whole-game).
+  [Copy the whole game](#copy-the-whole-game).
   > *"Export this place, open it in Studio, and extract the `.luac` sidecars for the scripts
   > that wouldn't decompile."*
 - **Understand an unknown game in one call.** `game_dump` / `game_brief` bundle live info,
@@ -152,11 +151,10 @@ no fabricated source**.
   dead-remote detection, coverage audits, and notes persist under `.roblox-mcp/` — watchers
   restore stopped, so nothing runs unattended behind your back.
 
-## Optional: copy the whole game
+## Copy the whole game
 
-Copying the place into Studio is a feature, not a requirement — everything above works
-against the live client without exporting anything. When you do want an offline copy,
-our built-in saveinstance engine is the most complete one we have measured.
+Our built-in saveinstance engine is the most complete one we have measured - one call
+dumps the whole place to a Studio-openable `.rbxl`, scripts included.
 
 **Measured live on Blade Ball (place `16281300371`, v1.0.2):**
 
