@@ -1,6 +1,6 @@
 {
   "name": "roblox-mcp",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "MCP server that lets AI clients inspect, execute, and automate a Roblox client through a loopback HTTP bridge — 139 capability-gated tools, no guessed executor calls.",
   "type": "module",
   "main": "dist/server.js",

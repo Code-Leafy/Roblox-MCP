@@ -1191,7 +1191,7 @@ end
 
 -- Loader release version: bumped with package.json on every release that
 -- changes this file; the bridge parses it from the anchor, never a copy in src/.
-local LOADER_VERSION = "1.0.1" -- ROBLOX_MCP_LOADER_VERSION
+local LOADER_VERSION = "1.0.2" -- ROBLOX_MCP_LOADER_VERSION
 
 -- Round2 wire protocol version. Sent as the X-Roblox-Mcp-Protocol header on
 -- every httpRequest (poll/log/caps/result). If the bridge replies on poll
