@@ -118,6 +118,30 @@ test("locate: missing dirs -> empty found with searchedDirs listed; cap at 10 ne
   }
 });
 
+test("B5b: empty existing dir -> locate found [] and retrieve of a missing file is typed not_found (nothing stored, no escape)", async () => {
+  // Tier-B/C live: saveinstance_retrieve against an empty isolated dir
+  // correctly returned not-found. Pin both layers here: locate finds nothing
+  // (the tools handler maps found.length===0 to {ok:false, code:"not_found",
+  // searchedDirs}), and a direct retrieve from that empty dir throws the
+  // typed SaveinstanceRetrieveError("not_found") without storing anything.
+  const dir = await tempDir();
+  const vfsRoot = await tempDir();
+  try {
+    const located = await locateSaveinstanceExport({ candidateDirs: [dir], env: {} });
+    assert.deepEqual(located.found, []);
+    assert.deepEqual(located.searchedDirs, [path.resolve(dir)]);
+    const vfs = new VirtualFS(vfsRoot);
+    await assert.rejects(
+      retrieveSaveinstanceExport({ path: path.join(dir, "no-export-here.lua") }, { vfsDest: vfs, allowedDirs: [dir] }),
+      (e: unknown) => e instanceof SaveinstanceRetrieveError && e.code === "not_found",
+    );
+    assert.equal(await vfs.isfile("exports/no-export-here.lua"), false, "nothing stored on not_found");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(vfsRoot, { recursive: true, force: true });
+  }
+});
+
 test("locate: path containment rejects files resolving outside the candidate dir", async () => {
   const dir = await tempDir();
   const outside = path.join(tmpdir(), "outside-evil.lua");

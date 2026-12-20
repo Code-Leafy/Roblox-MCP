@@ -386,6 +386,13 @@ test("keyToVk: letters, digits, named keys, F-keys, raw VK; invalid rejected", (
   assert.equal(win.keyToVk("F1"), 0x70);
   assert.equal(win.keyToVk("f5"), 0x74);
   assert.equal(win.keyToVk("F12"), 0x7b);
+  // B3 (Tier-B/C live): F13..F24 are real VK codes (VK_F13=0x7C .. VK_F24=0x87);
+  // the host key-name map previously stopped at F12 and rejected F13.
+  assert.equal(win.keyToVk("F13"), 0x7c);
+  assert.equal(win.keyToVk("f20"), 0x83);
+  assert.equal(win.keyToVk("F24"), 0x87);
+  assert.throws(() => win.keyToVk("F25"), (e: unknown) => e instanceof win.HostError && e.code === "INVALID_ARGUMENT");
+  assert.throws(() => win.keyToVk("F0"), (e: unknown) => e instanceof win.HostError && e.code === "INVALID_ARGUMENT");
   assert.equal(win.keyToVk(0x1b), 0x1b);
   assert.throws(() => win.keyToVk("NotAKey"), (e: unknown) => e instanceof win.HostError && e.code === "INVALID_ARGUMENT");
   assert.throws(() => win.keyToVk(0), (e: unknown) => e instanceof win.HostError && e.code === "INVALID_ARGUMENT");
