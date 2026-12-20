@@ -8384,6 +8384,11 @@ local function siColor3Bytes255(v)
   return to255(r), to255(g), to255(b)
 end
 
+-- Sentinel for accepted-nil values (types 13/19/1e): Luau arrays cannot
+-- hold nil without creating holes that break #values, so nil is normalized
+-- to a non-nil zero/sentinel at read time (live-verification root cause).
+local SI_ABSENT = { __siAbsent = true }
+
 local function siZeroForType(typeId)
   if typeId == "01" or typeId == "1c" or typeId == "1d" or typeId == "1f" then return "" end
   if typeId == "02" then return false end
@@ -8401,7 +8406,7 @@ local function siZeroForType(typeId)
   if typeId == "17" then return { Min = 0, Max = 0 } end
   if typeId == "18" then return { Min = { X = 0, Y = 0 }, Max = { X = 0, Y = 0 } } end
   if typeId == "19" then return false end
-  if typeId == "1e" then return nil end
+  if typeId == "1e" then return SI_ABSENT end
   if typeId == "20" then return { Family = "", Weight = 0, Style = 0 } end
   return ""
 end
@@ -8549,7 +8554,7 @@ local function siEncodeColumn(typeId, values, ctx)
     push(siInterleave(zs, 4))
     if typeId == "1e" then
       push("\2")
-      for i = 1, #values do push(values[i] == nil and "\0" or "\1") end
+      for i = 1, #values do push((values[i] == nil or values[i] == SI_ABSENT) and "\0" or "\1") end
     end
   elseif typeId == "12" then
     local enc = {}
@@ -9331,7 +9336,17 @@ local function siMakeYieldSlice(ctx)
       coroutine.yield("")
     end
   end
-  return function() waitSeconds(0) end
+  -- NOTE: waitSeconds(0) returns WITHOUT yielding (sec <= 0 early-out in
+  -- the main chunk), which busy-spins the decompile race and starves the
+  -- spawned child (live-verified: 55M spin iterations, never completes).
+  -- A real TASK.wait() is required here.
+  return function()
+    if TASK ~= nil and isFunctionValue(safeIndex(TASK, "wait")) then
+      pcall(function() TASK.wait() end)
+      return
+    end
+    waitSeconds(0.001)
+  end
 end
 
 local function siSliceTick(ctx, state)
@@ -9389,9 +9404,19 @@ end
 -- "too_large" | "timeout" | "invalid_argument" | "not_found" | "io".
 -- Export paths emit the first three plus "io"; "not_found" is retrieve-side.
 local function siFailureResult(ctx, code, reason, attempts)
+  -- Phantom-partial guard: only claim an artifact path once at least one
+  -- slice has actually flushed (firstWrite cleared); bytesWritten counts
+  -- flushed bytes only, never buffered-but-unwritten bytes. When the
+  -- executor proves isfile, existence is verified before reporting.
   local partial = nil
-  if ctx.transport == "fs" and ctx.artifactPath ~= nil then
-    partial = { artifactPath = ctx.artifactPath, bytesWritten = ctx.bytesFlushed or 0 }
+  if ctx.transport == "fs" and ctx.artifactPath ~= nil and ctx.firstWrite == false and (ctx.bytesFlushed or 0) > 0 then
+    local exists = true
+    local isfileFn = resolveName("isfile")
+    if isFunctionValue(isfileFn) then
+      local okF, isF = pcall(isfileFn, ctx.artifactPath)
+      if okF then exists = isF == true end
+    end
+    partial = { artifactPath = ctx.artifactPath, bytesWritten = ctx.bytesFlushed or 0, exists = exists }
   end
   local out = {
     ok = false,
@@ -9403,6 +9428,10 @@ local function siFailureResult(ctx, code, reason, attempts)
     partial = partial,
     histogram = siHistogram(ctx),
   }
+  if ctx.mismatch ~= nil then
+    out.detail = ctx.mismatch
+    out.mismatch = ctx.mismatch
+  end
   if ctx.progressPhase ~= nil then
     out.progress = {
       phase = ctx.progressPhase,
@@ -9613,7 +9642,7 @@ local function siXmlProp(ctx, serial, typeId, v, inst, className)
   elseif typeId == "1d" then
     return "<BinaryString" .. nameAttr .. ">" .. siB64Encode(tostringSafe(v)) .. "</BinaryString>"
   elseif typeId == "1e" then
-    if v == nil then return "<OptionalCoordinateFrame" .. nameAttr .. "><null></null></OptionalCoordinateFrame>" end
+    if v == nil or v == SI_ABSENT then return "<OptionalCoordinateFrame" .. nameAttr .. "><null></null></OptionalCoordinateFrame>" end
     return "<OptionalCoordinateFrame" .. nameAttr .. ">" .. siXmlProp(ctx, serial, "10", v, inst, className) .. "</OptionalCoordinateFrame>"
   elseif typeId == "1f" then
     local s = tostringSafe(v)
@@ -9749,6 +9778,15 @@ local function siRunBuiltin(ctx)
     local okRead, v = siReadPropValue(inst, prop, ctx)
     if not okRead then
       if hasCaptured then return captured, true, typeId end
+      return siZeroForType(typeId), true, typeId
+    end
+    -- Normalize accepted-nil reads (Ref unset, PhysicalProperties unset,
+    -- OptionalCFrame absent): a nil stored in the values[] column would
+    -- punch a hole and make #values undercount (prop_count_mismatch).
+    if v == nil then
+      if typeId == "13" then return -1, true, typeId, true end
+      if typeId == "19" then return false, true, typeId, true end
+      if typeId == "1e" then return SI_ABSENT, true, typeId, true end
       return siZeroForType(typeId), true, typeId
     end
     if not siValueMatches(typeId, v) then
@@ -9907,6 +9945,8 @@ local function siRunBuiltin(ctx)
           if isScriptSource and ctx.bytecodeMode and ctx.format ~= "xml" then
             effType = "1d"
           end
+          local nValues = 0
+          local firstNilPath = nil
           for ri = 1, #info.refs do
             local rec = records[info.refs[ri] + 1]
             local v, _okM, _et, wasValid = readColumnValue(rec.inst, cn, prop, captured, hasCaptured)
@@ -9914,10 +9954,27 @@ local function siRunBuiltin(ctx)
               captured = v
               hasCaptured = true
             end
-            values[#values + 1] = v
+            if v == nil then
+              -- Belt-and-braces: never append nil into the column array.
+              if firstNilPath == nil then
+                local okP, pth = pcall(function() return instancePath(rec.inst) end)
+                firstNilPath = (okP and type(pth) == "string") and pth or instanceName(rec.inst)
+              end
+              v = siZeroForType(typeId)
+            end
+            nValues = nValues + 1
+            values[nValues] = v
             if ri % 256 == 0 then siSliceTick(ctx, state) end
           end
-          if #values ~= #info.refs then
+          if nValues ~= #info.refs or #values ~= #info.refs then
+            ctx.mismatch = {
+              className = cn,
+              property = serial,
+              expectedCount = #info.refs,
+              actualCount = nValues,
+              instancePath = firstNilPath,
+              instanceName = firstNilPath and instanceName(records[info.refs[1] + 1].inst) or nil,
+            }
             siFailThrow("io", "prop_count_mismatch")
           end
           local encodeType = effType
@@ -9991,8 +10048,27 @@ local function siRunBuiltin(ctx)
     elapsedMs = math.floor(osClockMs() - ctx.startMs),
     attempts = ctx.attempts,
   }
+  ctx.attempts[#ctx.attempts + 1] = { engine = "builtin", outcome = "ok" }
   ctx.finalResult = result
   return result
+end
+
+-- Legacy host schema passthrough: the pre-PR running host forwards caller
+-- args under payload.options. Merge those fields under the top-level
+-- design fields so nested options (root/format/engine/caps/scripts) work
+-- with either host schema. Top-level fields always win when present.
+local function siEffectivePayload(payload)
+  local p = payloadTable(payload)
+  local opts = p.options
+  if type(opts) ~= "table" then return p end
+  local keys = { "root", "format", "engine", "maxInstances", "maxBytes", "timeBudgetMs", "chunkBytes", "scripts", "artifactRelHint", "exportId", "noscripts" }
+  local merged = {}
+  for k, v in pairs(p) do merged[k] = v end
+  for i = 1, #keys do
+    local k = keys[i]
+    if merged[k] == nil and opts[k] ~= nil then merged[k] = opts[k] end
+  end
+  return merged
 end
 
 local function siNewCtx(payload, transport)
@@ -10129,7 +10205,7 @@ local function siValidateCommon(payload)
 end
 
 HANDLERS.saveinstance_export = function(payload)
-  payload = payloadTable(payload)
+  payload = siEffectivePayload(payload)
   local okValid, badReason = siValidateCommon(payload)
   if not okValid then
     return { ok = false, code = "invalid_argument", reason = badReason, attempts = {} }
@@ -10178,7 +10254,7 @@ HANDLERS.saveinstance_export = function(payload)
 end
 
 HANDLERS.saveinstance_export_chunk = function(payload)
-  payload = payloadTable(payload)
+  payload = siEffectivePayload(payload)
   local okValid, badReason = siValidateCommon(payload)
   if not okValid then
     return { ok = false, code = "invalid_argument", reason = badReason, attempts = {} }

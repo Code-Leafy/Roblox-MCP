@@ -160,6 +160,32 @@ test("caps defaults and hard clamps are the frozen values", () => {
   has(serializerBlock, "SI_HARD_TIME_BUDGET_MS = 1800000");
 });
 
+// Live-fix (live-verification.md): nil-hole root cause + diagnostic detail.
+test("accepted-nil values normalized (no holes in PROP columns) + mismatch detail", () => {
+  has(serializerBlock, "SI_ABSENT", "absent sentinel for nil reads");
+  has(serializerBlock, 'if typeId == "13" then return -1, true, typeId, true end', "unset Ref normalized to -1");
+  has(serializerBlock, 'if typeId == "19" then return false, true, typeId, true end', "unset PhysicalProperties normalized to false");
+  has(serializerBlock, "values[nValues] = v", "explicit column count appends");
+  has(serializerBlock, "ctx.mismatch = {", "mismatch detail captured on ctx");
+  has(serializerBlock, "expectedCount = #info.refs", "detail expectedCount");
+  has(serializerBlock, "actualCount = nValues", "detail actualCount");
+  has(serializerBlock, "className = cn", "detail className");
+  has(serializerBlock, "out.detail = ctx.mismatch", "failure result carries structured detail");
+  has(serializerBlock, "out.mismatch = ctx.mismatch", "failure result carries mismatch alias");
+});
+
+test("phantom partial guard: artifactPath only after first successful flush", () => {
+  has(serializerBlock, "ctx.firstWrite == false", "partial requires a flushed slice");
+  has(serializerBlock, 'resolveName("isfile")', "partial existence isfile-verified");
+  has(serializerBlock, "exists = exists", "partial reports exists honestly");
+});
+
+test("legacy nested options payload merged under design fields", () => {
+  has(serializerBlock, "siEffectivePayload", "effective payload helper");
+  has(serializerBlock, "payload.options", "nested options read");
+  has(handlerBlock, "siEffectivePayload(payload)", "export handler merges legacy options");
+});
+
 test("five-code typed taxonomy present on the export paths", () => {
   for (const code of ['"too_large"', '"timeout"', '"invalid_argument"', '"not_found"', '"io"']) {
     has(serializerBlock, code, `taxonomy code ${code} appears`);
@@ -198,6 +224,10 @@ test("script policy: decompile race + cache, placeholders, bytecode opt-in off b
   has(serializerBlock, "perScriptTimeoutMs", "per-script timeout");
   has(serializerBlock, "siCaptureScript", "capture helper");
   has(serializerBlock, "ctx.scriptCache", "decompile cache");
+  // Live fix: FS yieldSlice must truly yield (waitSeconds(0) is a no-op
+  // busy-spin that starved the decompile race child threads).
+  has(serializerBlock, "pcall(function() TASK.wait() end)", "yieldSlice performs a real TASK.wait()");
+  assert.ok(!serializerBlock.includes("return function() waitSeconds(0) end"), "no no-op yieldSlice");
   has(serializerBlock, 'saveinstance: source unavailable (reason=', "frozen placeholder shape");
   has(serializerBlock, '"server_only"', "server_only placeholder reason");
   has(serializerBlock, '"decompile_unavailable"', "decompile_unavailable reason");
