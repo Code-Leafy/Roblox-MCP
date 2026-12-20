@@ -23,9 +23,9 @@ breaking wire/tool changes bump major, new tools minor, fixes patch.
 6. `.github/workflows/release.yml` runs the test suite on `windows-latest`,
    builds (`tsc` → `dist/`), packages the **whole repository** at the tag with
    `git archive` into `roblox-mcp-vX.Y.Z.zip`, and
-   publishes (or idempotently updates) a GitHub Release for the tag whose
-   notes lead with the live-first workflow and saveinstance measurements,
-   plus the zip attached.
+   publishes (or idempotently updates) a GitHub Release for the tag with a
+   `## Changelog` section (commits since the previous tag, linked by hash) and
+   a `Full Changelog` compare link, plus the zip attached.
 
 ## v1.0.0 — first stable release (2026-12-19)
 
