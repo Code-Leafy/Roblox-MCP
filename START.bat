@@ -8,19 +8,27 @@ set "LIME_N=%ESC%[38;2;166;233;107m"
 set "GREEN_N=%ESC%[38;2;40;185;73m"
 set "RED=%ESC%[1;91m"
 set "RESET=%ESC%[0m"
-echo %LIME_N%     /\%GREEN_N%       /\%RESET%
-echo %LIME_N%    /  \%GREEN_N%     /  \%RESET%
-echo %LIME_N%   / ^| \%GREEN_N%    / ^| \%RESET%
-echo %LIME_N%  /  ^|  \%GREEN_N%  /  ^|  \%RESET%
-echo %LIME_N% /   ^|   \%GREEN_N%/   ^|   \%RESET%
-echo %LIME_N%  \  ^|  /%GREEN_N%  \  ^|  /%RESET%
-echo %LIME_N%   \ ^| /%GREEN_N%   \ ^| /%RESET%
-echo %LIME_N%    \/%GREEN_N%       \/%RESET%
-echo %LIME_N%       \%GREEN_N%   /%RESET%
-echo %LIME_N%        \%GREEN_N%/%RESET%
+echo           %LIME_N%.-:%RESET%
+echo          %LIME_N%=####=%RESET%
+echo        %LIME_N%.*######*:%RESET%
+echo       %LIME_N%-##########=%RESET%
+echo      %LIME_N%-############*%RESET%
+echo     %LIME_N%-##############+%RESET%     %GREEN_N%::+++####*:%RESET%
+echo    %LIME_N%:################%RESET%%GREEN_N%++#%%@@@@@@@@@@@+%RESET%
+echo    %LIME_N%##############%RESET%%GREEN_N%@@@@@@@@@@@@@@@@@@+%RESET%
+echo   %LIME_N%=############%RESET%%GREEN_N%@@@@@@@@@@@@@@@@@@@@-%RESET%
+echo   %LIME_N%###########%RESET%%GREEN_N%@@@@@@@@@@@@@@@@@@@@@%%.%RESET%
+echo   %LIME_N%#########%RESET%%GREEN_N%@@@@@@@@@@@@@@@@@@@@@@@+%RESET%
+echo   %LIME_N%########%RESET%%GREEN_N%@@@@@@@@@@@@@@@@@@@@@@@#%RESET%
+echo   %LIME_N%+######%RESET%%GREEN_N%@@@@@@@@@@@@@@@@@@@@@@@#.%RESET%
+echo   %LIME_N%.######%RESET%%GREEN_N%@@@@@@@@@@@@@@@@@@@@@@*.%RESET%
+echo    %LIME_N%.#####%RESET%%GREEN_N%@@@@@@@@@@@@@@@@@@@@%%:%RESET%
+echo     %LIME_N%.+###%RESET%%GREEN_N%@@@@@@@@@@@@@@@@@@*-%RESET%
+echo       %LIME_N%:+#%RESET%%GREEN_N%@@@@@@@@@@@@@@%%*-.%RESET%
+echo         %LIME_N%.=%RESET%%GREEN_N%########++=:.%RESET%
 echo.
-echo %LIME%   Roblox-MCP%RESET%
-echo %GREEN%   by Code-Leafy%RESET%
+echo %LIME%            Roblox-MCP%RESET%
+echo %GREEN%          by Code-Leafy%RESET%
 echo.
 echo %LIME%STEP 0 - CHECKING NODE.JS%RESET%
 call :CheckNode
