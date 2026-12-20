@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -44,31 +46,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $notes = @'
-          ## Roblox-MCP __TAG__
-
-          Attach your AI to the live game - 140 capability-gated tools (77 listed, 63 gated; protocol v14), no guessed calls.
-
-          - **Built-in saveinstance:** whole-map binary `.rbxl` export in pure Luau, no network fetch at export time. Measured live on 153,622 instances: 100% map fidelity, 99.91% bytecode recovery, 84% smaller LZ4 transfers.
-          - **Bytecode readings:** decode-verified bytecode embedded where decompile fails; `saveinstance_bytecode_extract` pulls `.luac` sidecars.
-          - **Capture pipeline rework:** bounded drain-wait, template dedupe, negative caching, retry ladder, timeout histograms.
-          - **Version announcements:** anchored `LOADER_VERSION` checked against the bridge.
-
-          **Install:** unzip, run `START.bat`, connect your client with `mcp.example.json`, paste the loader once. Guide: [docs/TUTORIAL.md](https://github.com/Code-Leafy/Roblox-MCP/blob/__TAG__/docs/TUTORIAL.md)
-
-          **Don't want to set it up yourself?** [Give your AI this prompt](https://github.com/Code-Leafy/Roblox-MCP#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai).
-
-          **Upgrading:** re-download or `git pull`, run `npm ci`, restart your client, re-paste `roblox/loader.lua`. [Changelog](https://github.com/Code-Leafy/Roblox-MCP/blob/__TAG__/CHANGELOG.md).
-
-          Repository stats at release time: __DOWNLOADS__ downloads / __STARS__ stars.
-          '@
-          $notes = $notes -replace '__TAG__', $tag
-          $repo = gh api "repos/${{ github.repository }}" | ConvertFrom-Json
-          $rels = gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json
-          $dl = ($rels | ForEach-Object { $_.assets.download_count } | Measure-Object -Sum).Sum
-          if ($null -eq $dl) { $dl = 0 }
-          $notes = $notes -replace '__DOWNLOADS__', [string]$dl
-          $notes = $notes -replace '__STARS__', [string]$repo.stargazers_count
+          $repoUrl = "https://github.com/${{ github.repository }}"
+          $prev = (git describe --tags --abbrev=0 "$tag^" 2>$null)
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($prev)) { $prev = $null }
+          $range = if ($prev) { "$prev..$tag" } else { $tag }
+          $logLines = @(git log --no-merges --pretty=format:'%h|%H|%s' --max-count=30 $range)
+          if ($logLines.Count -eq 0) { $logLines = @('Initial release') }
+          $entries = foreach ($line in $logLines) {
+            if ($line -eq 'Initial release') { '- Initial release'; continue }
+            $p = $line -split '\|', 3
+            '- [`' + $p[0] + '`](' + $repoUrl + '/commit/' + $p[1] + ') ' + $p[2]
+          }
+          $notes = "## Changelog`n`n" + ($entries -join "`n")
+          if ($prev) {
+            $notes += "`n`n**Full Changelog**: $repoUrl/compare/$prev...$tag"
+          }
           $notes | Out-File -FilePath release-notes.md -Encoding utf8
           $zip = "${{ steps.package.outputs.zip }}"
           gh release view $tag 2>$null | Out-Null
