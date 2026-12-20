@@ -103,11 +103,14 @@ test("END chunk framing: 4-byte zero-padded name, comp=0, uncomp=9, </roblox> pa
   has(serializerBlock, "siU32LE(0) .. siU32LE(#data)", "compLen=0 then uncompLen=#data (LE)");
 });
 
-test("Terrain Color override: Color3 0x0c, not BasePart Color3uint8 0x1a", () => {
-  has(serializerBlock, 'className == "Terrain"', "Terrain class override present");
-  has(serializerBlock, 'props[posBySerial["Color"]] = { "Color", "0c" }', "Terrain Color retyped to 0x0c");
-  // BasePart alias row remains for all other BasePart subclasses.
-  has(dbBlock, '{"Color","1a","Color3uint8",1}', "BasePart Color3uint8 alias retained");
+test("Color binary type: every 0x1a merged prop retyped to Color3 0x0c (Part+Terrain)", () => {
+  // Studio reflection expects format 12 (Color3) for Color on ALL BasePart
+  // subclasses (live errors at Terrain chunk#1452 and Part chunk#1573).
+  has(serializerBlock, 'if prop[2] == "1a" then', "merge-layer 0x1a retype present");
+  has(serializerBlock, 'props[i] = { prop[1], "0c", prop[3], prop[4] }', "0x1a props rewritten as 0x0c preserving read/hidden");
+  assert.ok(!serializerBlock.includes('className == "Terrain"'), "no per-class Terrain patch remains");
+  // Generated DB row still carries the legacy alias; merge layer fixes it.
+  has(dbBlock, '{"Color","1a","Color3uint8",1}', "generated DB BasePart Color alias row");
 });
 
 test("binary header and uncompressed chunk framing", () => {
@@ -150,6 +153,15 @@ test("PRNT is depth-first post-order; INST service markers", () => {
   has(serializerBlock, "postOrder", "postOrder build");
   has(serializerBlock, 'siU8(info.service and 1 or 0)', "INST object-format byte");
   has(serializerBlock, 'string.rep("\\1", #info.refs)', "service markers per instance");
+});
+
+// Studio ground truth (miners-haven.rbxl fixture): place files contain NO
+// DataModel INST; services are PRNT roots with parent -1. Including
+// DataModel made Studio fail assembly (Workspace parent locked/NULL).
+test("place roots exclude DataModel; services are PRNT roots (parent -1)", () => {
+  has(serializerBlock, "if ctx.isPlace then", "place-root virtual seed branch");
+  has(serializerBlock, "ref = -1, className = rootClass", "virtual DataModel root record (never written)");
+  has(serializerBlock, "records[ri].parentRef == -1", "PRNT/XML seeded from every parentRef -1 root");
 });
 
 test("PROP invariant: pcall reads, class-default/type-zero substitution, count assert", () => {

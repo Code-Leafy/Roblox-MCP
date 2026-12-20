@@ -9276,11 +9276,19 @@ local function siMergedProps(className)
         end
       end
     end
-    -- Studio reflection override (live-verified): Terrain.Color serializes
-    -- as Color3 (0x0c), not the BasePart Color3uint8 (0x1a) form. Studio
-    -- rejects 0x1a here ("Unexpected format 26 (expected 12)").
-    if className == "Terrain" and posBySerial["Color"] ~= nil then
-      props[posBySerial["Color"]] = { "Color", "0c" }
+    -- Binary type correction (Studio-verified, chunks #1452 Terrain and
+    -- #1573 Part): the generated DB's BasePart Color row carries the
+    -- Color3uint8 alias type (0x1a, from the XML-era SerializesAs patch),
+    -- but Studio's binary reflection serializes Color properties as
+    -- Color3 (0x0c) on ALL BasePart subclasses ("Unexpected format 26
+    -- (expected 12)"). Retype every 0x1a merged prop to 0x0c at this
+    -- merge layer (read name preserved; Color3uint8 reads back a Color3).
+    -- XML mode likewise uses the Color3 element (the prop's DB datatype).
+    for i = 1, #props do
+      local prop = props[i]
+      if prop[2] == "1a" then
+        props[i] = { prop[1], "0c", prop[3], prop[4] }
+      end
     end
     result = { known = true, service = entry[1] == 1, props = props }
   end
@@ -9716,11 +9724,23 @@ local function siRunBuiltin(ctx)
   end
   ctx.refByInst = refByInst
   local rootClass = instanceClass(rootInst)
-  records[1] = { inst = rootInst, ref = 0, className = rootClass, parentRef = -1, children = {} }
-  refByInst[rootInst] = 0
-  ensureClass(rootClass).refs[1] = 0
+  -- Place files (root == game/DataModel): DataModel is NOT an instance in
+  -- Studio-written files (verified vs rbx-dom miners-haven.rbxl fixture:
+  -- no DataModel INST; services carry parent -1 in PRNT, Workspace is a
+  -- root). Including DataModel made Studio try to reparent Workspace
+  -- ("Parent property of Workspace is locked ... new parent NULL").
+  -- So for place roots, seed enumeration with a VIRTUAL root record
+  -- (ref -1, never written): its children become PRNT roots (parent -1).
+  local stack
+  if ctx.isPlace then
+    stack = { { inst = rootInst, ref = -1, className = rootClass, parentRef = -1, children = {} } }
+  else
+    records[1] = { inst = rootInst, ref = 0, className = rootClass, parentRef = -1, children = {} }
+    refByInst[rootInst] = 0
+    ensureClass(rootClass).refs[1] = 0
+    stack = { records[1] }
+  end
   siSliceTick(ctx, state)
-  local stack = { records[1] }
   while #stack > 0 do
     local rec = stack[#stack]
     stack[#stack] = nil
@@ -9893,7 +9913,12 @@ local function siRunBuiltin(ctx)
       siSinkEmit(ctx, "</SharedStrings>\n")
     end
     local xmlDefaults = {}
-    local frames = { { rec = records[1], childIdx = 0, opened = false } }
+    local frames = {}
+    for ri = #records, 1, -1 do
+      if records[ri].parentRef == -1 then
+        frames[#frames + 1] = { rec = records[ri], childIdx = 0, opened = false }
+      end
+    end
     while #frames > 0 do
       local frame = frames[#frames]
       local rec = frame.rec
@@ -10018,7 +10043,14 @@ local function siRunBuiltin(ctx)
     end
     -- PRNT: depth-first post-order (children before ancestors).
     local postOrder = {}
-    local pstack = { { rec = records[1], visited = false } }
+    -- Seed every root (parentRef -1): the single model root, or all place
+    -- services in encounter order. Pushed reversed so pop order preserved.
+    local pstack = {}
+    for ri = #records, 1, -1 do
+      if records[ri].parentRef == -1 then
+        pstack[#pstack + 1] = { rec = records[ri], visited = false }
+      end
+    end
     while #pstack > 0 do
       local frame = pstack[#pstack]
       pstack[#pstack] = nil
