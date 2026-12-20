@@ -218,6 +218,20 @@ export const CLIPBOARD_MAX_BYTES = 256 * 1024;
  */
 export const BRIDGE_PROTOCOL_VERSION = "14";
 export const PROTOCOL_HEADER = "x-roblox-mcp-protocol";
+export const LOADER_VERSION_HEADER = "X-Roblox-Mcp-Loader-Version";
+export const SERVER_VERSION_HEADER = "X-Roblox-Mcp-Server-Version";
+
+/** Anchor for the loader-release version line in roblox/loader.lua (single source; never duplicated here). */
+export const LOADER_VERSION_ANCHOR_RE = /local LOADER_VERSION\s*=\s*"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)"\s*--\s*ROBLOX_MCP_LOADER_VERSION/;
+
+/** Parse the anchored loader version from loader.lua text; first match wins, absent/malformed -> null. */
+export function parseLoaderVersion(text: string): string | null {
+  if (typeof text !== "string") return null;
+  const m = LOADER_VERSION_ANCHOR_RE.exec(text);
+  return m ? m[1]! : null;
+}
+
+const SERVER_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 export const CLIENT_KEY_HEADER = "x-roblox-mcp-client-key";
 /** Contract-frozen auth header name (never rename). */
 export const TOKEN_HEADER = "x-roblox-mcp-token";
@@ -233,6 +247,7 @@ export const BRIDGE_FEATURES: readonly string[] = [
   "client-offline-rejection",
   "loader-reconnect-backoff",
   "additive-handshake",
+  "loader-version-announce",
 ];
 
 /** Additive handshake changelog (no protocol bump). */
@@ -246,6 +261,7 @@ export const PROTOCOL_CHANGELOG: readonly { version: string; changes: string[] }
       "single-instance takeover proves lock-holder identity (pid + lockfile nonce / token hash) before terminating the holder; unauthenticated or web-originated duplicates exit cleanly",
       "pending jobs are rejected with client_offline when their session is TTL-pruned or offline; loader poll loop uses capped exponential backoff with jitter, re-POSTs /capabilities on reconnect, and logs a re-fetch-loader hint once on 401",
       "additive handshake: /health, /capabilities and protocol headers gain authMode, features[] and changelog[] (NO protocol bump; still \"14\")",
+      "loader version announce: protocol headers gain X-Roblox-Mcp-Loader-Version (parsed from the roblox/loader.lua anchor at serve time) and X-Roblox-Mcp-Server-Version (package.json version read at runtime); additive only, protocol stays \"14\", missing/malformed sources omit the header",
     ],
   },
 ];
@@ -802,6 +818,9 @@ export class Bridge {
   /** Router transport used only when the attached server had no transport at first /mcp session. */
   private mcpRouter: McpHttpRouterTransport | null = null;
   private mcpRouterConnectPromise: Promise<void> | null = null;
+  /** Cached loader/server versions for protocol headers; undefined = uncomputed, then frozen (incl. null = omit). */
+  private cachedLoaderVersion: string | null | undefined = undefined;
+  private cachedServerVersion: string | null | undefined = undefined;
 
   constructor(port?: number, opts?: BridgeOptions) {
     const envPort = Number(process.env.ROBLOX_MCP_PORT ?? "8787");
@@ -1899,12 +1918,51 @@ export class Bridge {
   /** Response headers advertising the bridge protocol version + additive handshake. */
   private protocolHeaders(): Record<string, string> {
     const hs = this.handshakeFields();
+    const loaderVersion = this.readLoaderVersion();
+    const serverVersion = this.readServerVersion();
     return {
       "X-Roblox-Mcp-Protocol": BRIDGE_PROTOCOL_VERSION,
       "X-Roblox-Mcp-Auth-Mode": hs.authMode,
       "X-Roblox-Mcp-Features": hs.features.join(","),
       "X-Roblox-Mcp-Changelog": PROTOCOL_CHANGELOG.map((c) => `${c.version}:${c.changes.length}changes`).join(";"),
+      ...(loaderVersion ? { [LOADER_VERSION_HEADER]: loaderVersion } : {}),
+      ...(serverVersion ? { [SERVER_VERSION_HEADER]: serverVersion } : {}),
     };
+  }
+
+  /** Loader version parsed from the on-disk loader anchor, cached frozen for process lifetime (null = omit). */
+  private readLoaderVersion(): string | null {
+    if (this.cachedLoaderVersion !== undefined) return this.cachedLoaderVersion;
+    let v: string | null = null;
+    try {
+      const p = this.loaderPath();
+      if (p) v = parseLoaderVersion(readFileSync(p, "utf8"));
+    } catch { v = null; }
+    this.cachedLoaderVersion = v;
+    return v;
+  }
+
+  /** Server version from package.json at runtime (never a TS literal), cached frozen; malformed -> null (omit). */
+  private readServerVersion(): string | null {
+    if (this.cachedServerVersion !== undefined) return this.cachedServerVersion;
+    let v: string | null = null;
+    try {
+      const here = dirname(fileURLToPath(import.meta.url)); // dist/ or src/
+      const candidates = [
+        resolve(here, "../../package.json"),
+        resolve(here, "../package.json"),
+        resolve(process.cwd(), "package.json"),
+        resolve(process.cwd(), "../package.json"),
+      ];
+      for (const c of candidates) {
+        if (!existsSync(c)) continue;
+        const parsed = JSON.parse(readFileSync(c, "utf8")) as { version?: unknown };
+        if (typeof parsed.version === "string" && SERVER_VERSION_RE.test(parsed.version)) v = parsed.version;
+        break; // first existing wins; malformed -> omit
+      }
+    } catch { v = null; }
+    this.cachedServerVersion = v;
+    return v;
   }
 
   private async readBody(req: IncomingMessage): Promise<unknown> {
@@ -2177,8 +2235,15 @@ export class Bridge {
         // ROBLOX_MCP_PORT works straight from GET /loader.lua with no manual
         // loader edit (anchored to the const assignment, first occurrence).
         text = text.replace(/(local BRIDGE_URL = "http:\/\/127\.0\.0\.1:)\d+(")/, `$1${this.port}$2`);
+        // Served text wins: parse its anchor and freeze it as the cached loader
+        // version so this response and later polls agree (substitution never
+        // touches the anchor line), even if the cache computed null earlier.
+        const servedLoaderVersion = parseLoaderVersion(text);
+        this.cachedLoaderVersion = servedLoaderVersion;
         const data = Buffer.from(text, "utf8");
-        res.writeHead(200, { "content-type": "text/x-lua", "content-length": data.length, ...this.protocolHeaders() });
+        const loaderHeaders = this.protocolHeaders();
+        if (servedLoaderVersion) loaderHeaders[LOADER_VERSION_HEADER] = servedLoaderVersion;
+        res.writeHead(200, { "content-type": "text/x-lua", "content-length": data.length, ...loaderHeaders });
         res.end(data);
         return;
       }

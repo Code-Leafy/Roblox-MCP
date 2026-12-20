@@ -392,6 +392,12 @@ local STATE = {
   protocolStale = false,
   protocolWarned = false,
   protocolServerVersion = nil,
+  -- Loader-version announce (per session, never persisted): the single
+  -- loaderVersionAnnounced flag dedupes the bridge-header and GitHub checks;
+  -- loaderVersionBridgeVerdict records the first bridge compare ("newer" |
+  -- "older" | "equal") so a bridge-newer announce suppresses the GitHub one.
+  loaderVersionAnnounced = false,
+  loaderVersionBridgeVerdict = nil,
   -- One-shot self-update guard: set true BEFORE fetching /loader.lua on a
   -- bridge-newer mismatch, so a failed fetch never retries this session.
   -- Seeded from the getgenv flag so a takeover reload keeps the guard.
@@ -1183,6 +1189,10 @@ end
 -- loader instances apart: poll GET query, /capabilities query + body, /log body.
 ----------------------------------------------------------------------
 
+-- Loader release version: bumped with package.json on every release that
+-- changes this file; the bridge parses it from the anchor, never a copy in src/.
+local LOADER_VERSION = "1.0.1" -- ROBLOX_MCP_LOADER_VERSION
+
 -- Round2 wire protocol version. Sent as the X-Roblox-Mcp-Protocol header on
 -- every httpRequest (poll/log/caps/result). If the bridge replies on poll
 -- with a different value the loader warns once and flags STATE.protocolStale.
@@ -1201,6 +1211,42 @@ local function parseProtocolInt(v)
   local digits = string.match(trimString(v), "^%d+")
   if digits == nil then return nil end
   return tonumber(digits)
+end
+
+-- Compare two loader-release versions (3-part numeric core): -1/0/1, or nil
+-- when either side is malformed (callers stay silent). Suffixes are
+-- validated but ignored for ordering; components cap at 6 digits.
+local function compareLoaderVersions(a, b)
+  local function parseParts(v)
+    if type(v) ~= "string" then return nil end
+    local s = trimString(v)
+    if s == "" then return nil end
+    if string.sub(s, 1, 1) == "v" then s = string.sub(s, 2) end
+    local plusPos = string.find(s, "+", 1, true)
+    if plusPos ~= nil then
+      local build = string.sub(s, plusPos + 1)
+      if string.match(build, "^[A-Za-z0-9%.%-]+$") == nil then return nil end
+      s = string.sub(s, 1, plusPos - 1)
+    end
+    local dashPos = string.find(s, "-", 1, true)
+    if dashPos ~= nil then
+      local pre = string.sub(s, dashPos + 1)
+      if string.match(pre, "^[A-Za-z0-9%.%-]+$") == nil then return nil end
+      s = string.sub(s, 1, dashPos - 1)
+    end
+    local maj, min, pat = string.match(s, "^(%d+)%.(%d+)%.(%d+)$")
+    if maj == nil then return nil end
+    if #maj > 6 or #min > 6 or #pat > 6 then return nil end
+    return tonumber(maj), tonumber(min), tonumber(pat)
+  end
+  local aMaj, aMin, aPat = parseParts(a)
+  if aMaj == nil then return nil end
+  local bMaj, bMin, bPat = parseParts(b)
+  if bMaj == nil then return nil end
+  if aMaj ~= bMaj then return aMaj < bMaj and -1 or 1 end
+  if aMin ~= bMin then return aMin < bMin and -1 or 1 end
+  if aPat ~= bPat then return aPat < bPat and -1 or 1 end
+  return 0
 end
 
 local CLIENT_KEY = "unknown"
@@ -1282,6 +1328,7 @@ local POLL_URL = BRIDGE_BASE .. "/poll?client_key=" .. CLIENT_KEY_ENC
 -- prove which loader instance it belongs to and so a reload takeover can tell
 -- a late result from an old worker apart from a new one.
 STATE.clientKey = CLIENT_KEY
+STATE.loaderVersion = LOADER_VERSION
 STATE.sessionKey = CLIENT_KEY .. "@" .. osDateISO()
 
 ----------------------------------------------------------------------
@@ -1511,6 +1558,53 @@ local function installConsoleOverrides()
   STATE.consoleInstalled = okPrint or okWarn
   STATE.printOverride = newPrint
   STATE.warnOverride = newWarn
+end
+
+-- Loader-version announce (advisory only, once per session): the shared
+-- announced flag is set BEFORE printing so bridge and GitHub checks can
+-- never double-fire. Prints via the captured original print plus the
+-- ring-buffer console channel; never the overridden print (recursion).
+local function announceLoaderVersion(msg)
+  if STATE.loaderVersionAnnounced then return end
+  STATE.loaderVersionAnnounced = true
+  pcall(_origPrint, msg)
+  pcall(function() appendConsole("warn", msg) end)
+end
+
+-- Load-time GitHub check: fetch the raw loader from GitHub main token-free
+-- (the loopback token must never leave the machine), parse its anchor, and
+-- announce once when upstream is newer. Every failure is silent. Not gated
+-- on poll/token success, so a stale raw-pasted loader still hears about it.
+local function checkGithubLoaderVersion()
+  if STATE.loaderVersionAnnounced then return end
+  if STATE.loaderVersionBridgeVerdict == "newer" then return end
+  local url = "https://raw.githubusercontent.com/Code-Leafy/Roblox-MCP/main/roblox/loader.lua"
+  local body = nil
+  if GAME ~= nil then
+    local ok, res = pcall(function() return GAME:HttpGet(url) end)
+    if ok and type(res) == "string" then body = res end
+  end
+  if body == nil then
+    local fn = resolveHttpFn()
+    if fn ~= nil then
+      local ok, r = pcall(fn, { Url = url, Method = "GET", Headers = { Accept = "text/plain" } })
+      if ok and type(r) == "table" then
+        local b = r.Body or r.body
+        if type(b) == "string" then body = b end
+      end
+    end
+  end
+  if body == nil or trimString(body) == "" then return end
+  local gh = string.match(body, 'local LOADER_VERSION%s*=%s*"([^"]+)"%s*%-%-%s*ROBLOX_MCP_LOADER_VERSION')
+  if gh == nil then return end
+  local cmp = compareLoaderVersions(gh, LOADER_VERSION)
+  if cmp == nil or cmp <= 0 then return end
+  if STATE.loaderVersionAnnounced then return end
+  if STATE.loaderVersionBridgeVerdict == "newer" then return end
+  announceLoaderVersion("[roblox-mcp] New loader version " .. gh
+    .. " available on GitHub (you: " .. LOADER_VERSION
+    .. "). Update: git pull, npm run build, restart the server (START.bat), then re-paste the bootstrapper one-liner."
+    .. " Releases: https://github.com/Code-Leafy/Roblox-MCP/releases")
 end
 
 ----------------------------------------------------------------------
@@ -13073,6 +13167,27 @@ local function pollLoop()
             end)
           end
         end
+        -- Loader-version bridge check (sibling of the protocol check above;
+        -- evaluated once on the first poll carrying the header; missing or
+        -- malformed header = silent, advisory only, never blocks the poll).
+        local srvLoader = headerGet(resp.Headers, "X-Roblox-Mcp-Loader-Version")
+        if srvLoader ~= nil and STATE.loaderVersionBridgeVerdict == nil then
+          local cmp = compareLoaderVersions(srvLoader, LOADER_VERSION)
+          if cmp ~= nil then
+            STATE.loaderVersionBridgeVerdict = cmp > 0 and "newer" or (cmp < 0 and "older" or "equal")
+            if cmp > 0 then
+              announceLoaderVersion("[roblox-mcp] New loader version available: you are running loader "
+                .. LOADER_VERSION .. ", this server serves loader " .. srvLoader
+                .. ". Your session keeps working; re-paste the bootstrapper one-liner (or rerun START.bat to copy it): loadstring(game:HttpGet(\"https://raw.githubusercontent.com/Code-Leafy/Roblox-MCP/main/roblox/bootstrapper.lua\"))()"
+                .. " Releases: https://github.com/Code-Leafy/Roblox-MCP/releases")
+            elseif cmp < 0 then
+              announceLoaderVersion("[roblox-mcp] Loader " .. LOADER_VERSION
+                .. " is newer than the loader this server serves (" .. srvLoader
+                .. "); restart the server (STOP.bat, then START.bat) or update it (git pull + npm run build)"
+                .. " - protocol unchanged, session keeps working.")
+            end
+          end
+        end
       end
       -- Reconnect bookkeeping: a successful poll after a failure stretch
       -- resets the backoff and re-POSTs /capabilities (fresh session on a
@@ -13215,6 +13330,8 @@ local function bootstrap()
   end
 
   pcall(loadPolyfills)
+
+  pcall(function() spawnThread(checkGithubLoaderVersion) end)
   return STATE
 end
 

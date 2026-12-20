@@ -437,6 +437,7 @@ Contributions welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.
 for the repo rules that keep the suite green (no guessed APIs, protocol versioned on both
 sides, every tool registered in `TOOL_REQUIREMENTS`). Releases are cut from `vX.Y.Z` tags —
 see [`docs/RELEASE.md`](docs/RELEASE.md) and [`CHANGELOG.md`](CHANGELOG.md).
+`START.bat` and the executor loader each announce a newer release once — silently when offline or already current.
 
 Host-side tools require Windows; executor-side tools run anywhere Node + a supporting
 executor do.
