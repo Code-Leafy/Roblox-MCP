@@ -521,6 +521,17 @@ test("cleanup: decompiled-by and evidence/provenance leading headers stripped, o
   assert.deepEqual(both.applied, ["strip-sentinel-lines", "strip-provenance-header"]);
 });
 
+test("cleanup: SI capture header (Roblox-MCP attribution) is exempt from provenance stripping", () => {
+  const si = "-- Decompiled by Roblox-MCP (github.com/Code-Leafy/Roblox-MCP, MIT)\nlocal x = 1";
+  const c = cleanupDecompiled(si);
+  assert.equal(c.output, si, "SI header survives cleanup byte-identically");
+  assert.deepEqual(c.applied, [], "no strip rules fire on SI-headed source");
+  // A third-party decompiled-by line AFTER the SI header is still stripped.
+  const mixed = cleanupDecompiled(si.replace("local x = 1", "-- Decompiled by OtherTool\nlocal x = 1"));
+  assert.equal(mixed.output, si, "later third-party header still stripped, SI lines kept");
+  assert.deepEqual(mixed.applied, ["strip-provenance-header"]);
+});
+
 test("cleanup: strings and ordinary comments byte-preserved; mid-file header text untouched", () => {
   const src = [
     "-- My script header",

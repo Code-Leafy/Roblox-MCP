@@ -207,6 +207,7 @@ test("retrieve: round-trip copies export into VFS, source untouched, sha256/size
       allowedDirs: [dir],
     });
     assert.equal(result.storedPath, "exports/12345/place-dump.rbxmx");
+    assert.equal(result.artifactPath, result.storedPath, "artifactPath mirrors final stored path");
     assert.equal(result.size, Buffer.byteLength(content, "utf8"));
     assert.equal(result.sha256, sha256Buf(Buffer.from(content, "utf8")));
     assert.equal(await vfs.readfile("exports/12345/place-dump.rbxmx"), content);
@@ -267,6 +268,57 @@ test("retrieve: cap exceeded, allowedDirs escape and bad args throw typed errors
     // Source file survives all failed retrievals untouched.
     const st = await stat(file);
     assert.equal(st.size, 64);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(vfsRoot, { recursive: true, force: true });
+  }
+});
+
+test("retrieve: stored name normalized to final artifact extension (never .partial)", async () => {
+  const dir = await tempDir();
+  const vfsRoot = await tempDir();
+  try {
+    const endChunk = Buffer.concat([
+      Buffer.from("END\0", "latin1"),
+      Buffer.alloc(4),
+      (() => { const b = Buffer.alloc(4); b.writeUInt32LE(9, 0); return b; })(),
+      Buffer.alloc(4),
+      Buffer.from("</roblox>", "latin1"),
+    ]);
+    // All bytes < 0x80 so the utf8 makeFile helper writes them byte-identical.
+    const content = Buffer.concat([Buffer.from("FAKEBIN", "latin1"), endChunk]).toString("latin1");
+    const bytes = Buffer.from(content, "latin1");
+    const vfs = new VirtualFS(vfsRoot);
+
+    // *.rbxl.partial stores as *.rbxl (allowPartial: .partial sources are
+    // incomplete by R5, and that check is unchanged by the rename).
+    await makeFile(path.join(dir, "dump8432.rbxl.partial"), content, Date.now());
+    const place = await retrieveSaveinstanceExport(
+      { path: path.join(dir, "dump8432.rbxl.partial") },
+      { vfsDest: vfs, allowPartial: true },
+    );
+    assert.equal(place.storedPath, "exports/dump8432.rbxl");
+    assert.equal(place.artifactPath, "exports/dump8432.rbxl");
+    assert.equal(place.complete, false);
+    assert.equal(place.sha256, sha256Buf(bytes), "hash over stored bytes unchanged by renaming");
+    assert.equal(await vfs.readfile("exports/dump8432.rbxl"), content);
+
+    // No-extension binary content: sniffed as binary -> .rbxm model default.
+    await makeFile(path.join(dir, "rawdump"), content, Date.now());
+    const raw = await retrieveSaveinstanceExport({ path: path.join(dir, "rawdump") }, { vfsDest: vfs });
+    assert.equal(raw.storedPath, "exports/rawdump.rbxm");
+    assert.equal(raw.artifactPath, "exports/rawdump.rbxm");
+    assert.equal(raw.complete, true);
+    assert.equal(raw.sha256, sha256Buf(bytes));
+
+    // extensionHint (export-record place root) wins when the name has no ext.
+    await makeFile(path.join(dir, "hinted"), content, Date.now());
+    const hinted = await retrieveSaveinstanceExport(
+      { path: path.join(dir, "hinted") },
+      { vfsDest: vfs, extensionHint: ".rbxl" },
+    );
+    assert.equal(hinted.storedPath, "exports/hinted.rbxl");
+    assert.equal(hinted.artifactPath, "exports/hinted.rbxl");
   } finally {
     await rm(dir, { recursive: true, force: true });
     await rm(vfsRoot, { recursive: true, force: true });

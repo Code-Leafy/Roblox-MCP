@@ -6,6 +6,46 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [1.0.2] - 2026-12-20
+
+### Added
+
+- Built-in binary saveinstance: `saveinstance_export` serializes any
+  subtree to a Studio-openable `.rbxl`/`.rbxm` inside the client (verified
+  on a 153k-instance place), with Content and AttributesSerialize,
+  Terrain classic grids, and decompiled script sources carrying
+  Roblox-MCP attribution. `saveinstance_retrieve` is binary-safe and
+  can recompress chunks with LZ4 (measured 59 MB -> 9.5 MB).
+- Bytecode readings: scripts that fail decompilation embed their raw
+  bytecode (hash-deduped, `roblox-mcp-bc-b64/v1`) inside the placeholder,
+  so nothing is lost — live full-place coverage 99.91% of failures with
+  0.0021% plain placeholders. New `saveinstance_bytecode_extract` tool
+  recovers the bytecode host-side as `.luac` sidecars.
+- Version announcements: the anchored `LOADER_VERSION` is parsed by the
+  bridge at serve time and sent as headers; pasted loaders compare and
+  announce once when either side is newer (plus a token-free GitHub
+  main check) instead of erroring. `START.bat` banners when a newer
+  GitHub release exists and stays silent offline.
+
+### Fixed
+
+- Script capture: bounded drain-wait replaces the orphan-gate
+  placeholder skip (eliminates all-placeholder windows), template-key
+  dedupe with raced verify, negative caching, retry ladder that
+  decompiles from captured bytecode, split timeout reasons with
+  duration histograms. Loader core: nil-property normalization, real
+  yields, phantom-partial guard, grep paths, shutdown lifecycle.
+- Typed empty/error semantics for partial results and empty stores;
+  honest polyfill-vs-native capability reporting and gate pins;
+  function-key map extended to F24.
+- UniqueId/HistoryId omission option and real SSTR MD5 hashing in the
+  serializer (zero-hash fallback retained when unprovable).
+
+### Changed
+
+- Tool surface: **140 registered / 77 listed / 63 gated**. Wire
+  protocol remains v14 (additive headers/counters only).
+
 ## [1.0.1] - 2026-12-19
 
 ### Added
@@ -65,5 +105,6 @@ First stable release of Roblox-MCP.
   Node + a supporting executor do.
 - `npm test` builds first, then runs the suite with Node type-stripping.
 
+[1.0.2]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.2
 [1.0.1]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.0

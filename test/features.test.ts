@@ -172,7 +172,7 @@ test("all 24 old tool names present unchanged (plus 17 new + 4 MAX + 5 explorer 
   assert.ok(handlers.has("remote_template") && handlers.has("heap_strings"), "remote_template/heap_strings registered");
   // 128 registered; startup tools/list shows 128 - 57 gated = 71 on win32
   // (asserted against a real spawned server in smoke.test.ts).
-  assert.equal(handlers.size, 139);
+  assert.equal(handlers.size, 140);
   // Legacy schemas untouched except additive optional `client` on executor_execute (spot-check the pinned shapes).
   assert.deepEqual(Object.keys(schemas.get("screenshot") ?? {}), ["timeoutMs"]);
   assert.deepEqual(Object.keys(schemas.get("executor_execute") ?? {}), ["code", "timeoutMs", "client", "broadcast", "preflight_", "preflight", "diff", "enrich", "rollback", "confirm"]);

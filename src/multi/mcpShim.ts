@@ -152,7 +152,7 @@ export async function runShimMode(opts: ShimModeOptions): Promise<void> {
   // Fresh Client per (re)connect: SDK Protocol.connect() is once-only, and a
   // dead primary leaves the old client unusable.
   const newClient = async (): Promise<Client> => {
-    const c = new Client({ name: "roblox-mcp-shim", version: "1.0.1" }, { capabilities: {} });
+    const c = new Client({ name: "roblox-mcp-shim", version: "1.0.2" }, { capabilities: {} });
     const transport = new StreamableHTTPClientTransport(url, {
       requestInit: token ? { headers: { [TOKEN_HEADER]: token } } : {},
     });
@@ -193,7 +193,7 @@ export async function runShimMode(opts: ShimModeOptions): Promise<void> {
   let refreshFailed = false;
 
   const server = new Server(
-    { name: "roblox-mcp-shim", version: "1.0.1" },
+    { name: "roblox-mcp-shim", version: "1.0.2" },
     { capabilities: { tools: { listChanged: true } } },
   );
 

@@ -490,8 +490,15 @@ export function cleanupDecompiled(source: string): CleanupResult {
       const firstCode = tokens.find((t) => t.kind !== "comment");
       const headerEndLine = firstCode ? firstCode.line - 1 : Number.MAX_SAFE_INTEGER;
       const lines = cur.split("\n");
+      // Our own saveinstance capture attribution is never stripped: the
+      // loader prepends "-- Decompiled by Roblox-MCP ..." (loader.lua
+      // siSwapDecompilerHeader); provenance headers we planted must
+      // survive cleanup by design.
+      const isSiHeader = (raw: string): boolean =>
+        /^\s*--\s*Decompiled by Roblox-MCP\b/.test(raw);
       const isHeaderComment = (raw: string): boolean =>
-        /decompiled\s+by\b/i.test(raw) || /^\s*--[=[]*\s*(evidence|provenance)\b/i.test(raw);
+        !isSiHeader(raw) &&
+        (/decompiled\s+by\b/i.test(raw) || /^\s*--[=[]*\s*(evidence|provenance)\b/i.test(raw));
       // Map line -> comment tokens wholly starting on that line in the header.
       const removeLines = new Set<number>();
       for (const t of tokens) {

@@ -392,6 +392,12 @@ local STATE = {
   protocolStale = false,
   protocolWarned = false,
   protocolServerVersion = nil,
+  -- Loader-version announce (per session, never persisted): the single
+  -- loaderVersionAnnounced flag dedupes the bridge-header and GitHub checks;
+  -- loaderVersionBridgeVerdict records the first bridge compare ("newer" |
+  -- "older" | "equal") so a bridge-newer announce suppresses the GitHub one.
+  loaderVersionAnnounced = false,
+  loaderVersionBridgeVerdict = nil,
   -- One-shot self-update guard: set true BEFORE fetching /loader.lua on a
   -- bridge-newer mismatch, so a failed fetch never retries this session.
   -- Seeded from the getgenv flag so a takeover reload keeps the guard.
@@ -1183,6 +1189,10 @@ end
 -- loader instances apart: poll GET query, /capabilities query + body, /log body.
 ----------------------------------------------------------------------
 
+-- Loader release version: bumped with package.json on every release that
+-- changes this file; the bridge parses it from the anchor, never a copy in src/.
+local LOADER_VERSION = "1.0.2" -- ROBLOX_MCP_LOADER_VERSION
+
 -- Round2 wire protocol version. Sent as the X-Roblox-Mcp-Protocol header on
 -- every httpRequest (poll/log/caps/result). If the bridge replies on poll
 -- with a different value the loader warns once and flags STATE.protocolStale.
@@ -1201,6 +1211,42 @@ local function parseProtocolInt(v)
   local digits = string.match(trimString(v), "^%d+")
   if digits == nil then return nil end
   return tonumber(digits)
+end
+
+-- Compare two loader-release versions (3-part numeric core): -1/0/1, or nil
+-- when either side is malformed (callers stay silent). Suffixes are
+-- validated but ignored for ordering; components cap at 6 digits.
+local function compareLoaderVersions(a, b)
+  local function parseParts(v)
+    if type(v) ~= "string" then return nil end
+    local s = trimString(v)
+    if s == "" then return nil end
+    if string.sub(s, 1, 1) == "v" then s = string.sub(s, 2) end
+    local plusPos = string.find(s, "+", 1, true)
+    if plusPos ~= nil then
+      local build = string.sub(s, plusPos + 1)
+      if string.match(build, "^[A-Za-z0-9%.%-]+$") == nil then return nil end
+      s = string.sub(s, 1, plusPos - 1)
+    end
+    local dashPos = string.find(s, "-", 1, true)
+    if dashPos ~= nil then
+      local pre = string.sub(s, dashPos + 1)
+      if string.match(pre, "^[A-Za-z0-9%.%-]+$") == nil then return nil end
+      s = string.sub(s, 1, dashPos - 1)
+    end
+    local maj, min, pat = string.match(s, "^(%d+)%.(%d+)%.(%d+)$")
+    if maj == nil then return nil end
+    if #maj > 6 or #min > 6 or #pat > 6 then return nil end
+    return tonumber(maj), tonumber(min), tonumber(pat)
+  end
+  local aMaj, aMin, aPat = parseParts(a)
+  if aMaj == nil then return nil end
+  local bMaj, bMin, bPat = parseParts(b)
+  if bMaj == nil then return nil end
+  if aMaj ~= bMaj then return aMaj < bMaj and -1 or 1 end
+  if aMin ~= bMin then return aMin < bMin and -1 or 1 end
+  if aPat ~= bPat then return aPat < bPat and -1 or 1 end
+  return 0
 end
 
 local CLIENT_KEY = "unknown"
@@ -1282,6 +1328,7 @@ local POLL_URL = BRIDGE_BASE .. "/poll?client_key=" .. CLIENT_KEY_ENC
 -- prove which loader instance it belongs to and so a reload takeover can tell
 -- a late result from an old worker apart from a new one.
 STATE.clientKey = CLIENT_KEY
+STATE.loaderVersion = LOADER_VERSION
 STATE.sessionKey = CLIENT_KEY .. "@" .. osDateISO()
 
 ----------------------------------------------------------------------
@@ -1511,6 +1558,53 @@ local function installConsoleOverrides()
   STATE.consoleInstalled = okPrint or okWarn
   STATE.printOverride = newPrint
   STATE.warnOverride = newWarn
+end
+
+-- Loader-version announce (advisory only, once per session): the shared
+-- announced flag is set BEFORE printing so bridge and GitHub checks can
+-- never double-fire. Prints via the captured original print plus the
+-- ring-buffer console channel; never the overridden print (recursion).
+local function announceLoaderVersion(msg)
+  if STATE.loaderVersionAnnounced then return end
+  STATE.loaderVersionAnnounced = true
+  pcall(_origPrint, msg)
+  pcall(function() appendConsole("warn", msg) end)
+end
+
+-- Load-time GitHub check: fetch the raw loader from GitHub main token-free
+-- (the loopback token must never leave the machine), parse its anchor, and
+-- announce once when upstream is newer. Every failure is silent. Not gated
+-- on poll/token success, so a stale raw-pasted loader still hears about it.
+local function checkGithubLoaderVersion()
+  if STATE.loaderVersionAnnounced then return end
+  if STATE.loaderVersionBridgeVerdict == "newer" then return end
+  local url = "https://raw.githubusercontent.com/Code-Leafy/Roblox-MCP/main/roblox/loader.lua"
+  local body = nil
+  if GAME ~= nil then
+    local ok, res = pcall(function() return GAME:HttpGet(url) end)
+    if ok and type(res) == "string" then body = res end
+  end
+  if body == nil then
+    local fn = resolveHttpFn()
+    if fn ~= nil then
+      local ok, r = pcall(fn, { Url = url, Method = "GET", Headers = { Accept = "text/plain" } })
+      if ok and type(r) == "table" then
+        local b = r.Body or r.body
+        if type(b) == "string" then body = b end
+      end
+    end
+  end
+  if body == nil or trimString(body) == "" then return end
+  local gh = string.match(body, 'local LOADER_VERSION%s*=%s*"([^"]+)"%s*%-%-%s*ROBLOX_MCP_LOADER_VERSION')
+  if gh == nil then return end
+  local cmp = compareLoaderVersions(gh, LOADER_VERSION)
+  if cmp == nil or cmp <= 0 then return end
+  if STATE.loaderVersionAnnounced then return end
+  if STATE.loaderVersionBridgeVerdict == "newer" then return end
+  announceLoaderVersion("[roblox-mcp] New loader version " .. gh
+    .. " available on GitHub (you: " .. LOADER_VERSION
+    .. "). Update: git pull, npm run build, restart the server (START.bat), then re-paste the bootstrapper one-liner."
+    .. " Releases: https://github.com/Code-Leafy/Roblox-MCP/releases")
 end
 
 ----------------------------------------------------------------------
@@ -8002,9 +8096,11 @@ HANDLERS.gc_scan = gcScanHandler
 HANDLERS.search_gc = gcScanHandler
 
 ----------------------------------------------------------------------
--- saveinstance_export: gated on saveinstance(). The loader never writes
--- files client-side. When absent, the structured error carries a fallback
--- inventory summary (class histogram counts only).
+-- saveinstance_export: built-in pure-Luau serializer (closure-wrapped
+-- below; writes loader-FS slices direct to the final .rbxl/.rbxm path, chunk-job fallback, executor
+-- saveinstance() only as scan-gated arg-free fallback). buildInventorySummary
+-- is retained as the legacy bounded-histogram helper for older static
+-- consumers; the serializer's own histogram respects maxInstances.
 ----------------------------------------------------------------------
 
 local function buildInventorySummary()
@@ -8035,35 +8131,3888 @@ local function buildInventorySummary()
   }
 end
 
-HANDLERS.saveinstance_export = function(payload)
-  payload = payloadTable(payload)
-  local saveFn = resolveName("saveinstance")
-  if not isFunctionValue(saveFn) then
-    local fallback = buildInventorySummary()
-    local fbText = ""
-    local okEnc, enc = pcall(jsonEncode, fallback)
-    if okEnc and type(enc) == "string" then fbText = " fallback=" .. enc end
-    error("missing capability: saveinstance (executor saveinstance() not available; the loader never writes files client-side, the host bridge must export)."
-      .. fbText, 0)
-  end
-  local options = payload.options
-  local okSave, saveRes
-  if options ~= nil then
-    okSave, saveRes = pcall(saveFn, options)
-  else
-    okSave, saveRes = pcall(saveFn)
-  end
-  if not okSave then
-    error("saveinstance failed: " .. tostringSafe(saveRes), 0)
-  end
-  return {
-    called = true,
-    result = serializeValue(saveRes, 1, {}),
-    resultType = typeofSafe(saveRes),
-    note = "saveinstance invoked client-side under pcall; any file output is handled by the executor/host, the loader never writes files",
-  }
+-- saveinstance_export: built-in pure-Luau serializer (frozen design
+-- docs/research/saveinstance/serializer-design.md D1-D12). Binary
+-- .rbxl/.rbxm uncompressed v1 primary; XML .rbxlx/.rbxmx diagnostic.
+-- Clean-room implementation from the MIT rbx-dom format spec/DB below;
+-- no AGPL USSI-lineage code. Executor saveinstance() is only the
+-- scan-gated, arg-free fallback in the chain (design section 3).
+-- Register budget: this whole section is one-shot closure-wrapped
+-- (like the input/discover sections) so its locals never join the
+-- main chunk's 200-local budget.
+(function()
+local siBuffer = nil
+do
+  local okBuf, bufLib = pcall(function() return buffer end)
+  if okBuf then siBuffer = bufLib end
+  if siBuffer == nil then siBuffer = resolveName("buffer") end
+end
+local siActiveExport = nil
+local siChunkSessions = {}
+
+local SI_DEFAULT_MAX_INSTANCES = 200000
+local SI_HARD_MAX_INSTANCES = 1000000
+local SI_DEFAULT_MAX_BYTES = 268435456
+local SI_HARD_MAX_BYTES = 1073741824
+local SI_DEFAULT_TIME_BUDGET_MS = 600000
+local SI_HARD_TIME_BUDGET_MS = 3600000
+local SI_DEFAULT_CHUNK_BYTES = 4194304
+local SI_HARD_CHUNK_BYTES = 16777216
+local SI_JOB_CHUNK_MAX = 2097152
+local SI_DEFAULT_SCRIPT_TIMEOUT_MS = 3000
+
+local function siClampInt(raw, def, hardMax)
+  local v = math.floor(tonumber(raw) or def)
+  if v ~= v or v < 1 then v = 1 end
+  if v > hardMax then v = hardMax end
+  return v
 end
 
+local function siFailThrow(code, reason)
+  error("SI_FAIL:" .. code .. ":" .. reason, 0)
+end
+
+local function siParseFail(errText)
+  local code, reason = string.match(tostringSafe(errText), "^SI_FAIL:([^:]+):(.+)$")
+  if code ~= nil then return code, reason end
+  return "io", "serializer_unavailable"
+end
+
+local function siSanitizeId(raw, fallback)
+  local s = raw
+  if type(s) ~= "string" or s == "" then s = fallback end
+  if type(s) ~= "string" or s == "" then return nil end
+  s = string.gsub(s, "[^%w%-]", "_")
+  if #s > 80 then s = string.sub(s, 1, 80) end
+  return s
+end
+
+local function siNewExportId()
+  return "si-" .. tostring(math.floor(osClockMs())) .. "-" .. tostring(math.random(100000, 999999))
+end
+
+-- Byte helpers (pure arithmetic where possible; buffer only for floats).
+local function siU8(n)
+  n = math.floor(tonumber(n) or 0) % 256
+  return string.char(n)
+end
+
+local function siU16LE(n)
+  n = math.floor(tonumber(n) or 0) % 65536
+  return string.char(n % 256, math.floor(n / 256))
+end
+
+local function siU32LE(n)
+  n = math.floor(tonumber(n) or 0) % 4294967296
+  local b1 = n % 256
+  n = math.floor(n / 256)
+  local b2 = n % 256
+  n = math.floor(n / 256)
+  local b3 = n % 256
+  local b4 = math.floor(n / 256) % 256
+  return string.char(b1, b2, b3, b4)
+end
+
+local function siU32BE(n)
+  n = math.floor(tonumber(n) or 0) % 4294967296
+  local b4 = n % 256
+  n = math.floor(n / 256)
+  local b3 = n % 256
+  n = math.floor(n / 256)
+  local b2 = n % 256
+  local b1 = math.floor(n / 256) % 256
+  return string.char(b1, b2, b3, b4)
+end
+
+local function siI16BE(n)
+  n = math.floor(tonumber(n) or 0) % 65536
+  return string.char(math.floor(n / 256), n % 256)
+end
+
+local function siTransform32(x)
+  x = math.floor(tonumber(x) or 0)
+  if x >= 0 then return 2 * x end
+  return -2 * x - 1
+end
+
+local function siI32BETransformed(x)
+  return siU32BE(siTransform32(x))
+end
+
+local function siF32Bits(v)
+  if siBuffer == nil then return nil end
+  local ok, bits = pcall(function()
+    local b = siBuffer.create(4)
+    siBuffer.writef32(b, 0, tonumber(v) or 0)
+    return siBuffer.readu32(b, 0)
+  end)
+  if ok and type(bits) == "number" then return bits end
+  return nil
+end
+
+-- Roblox float format (rbx-dom binary.md): big-endian exponent|mantissa|sign.
+local function siRobloxF32BE(v)
+  local bits = siF32Bits(v)
+  if bits == nil then return string.char(0, 0, 0, 0) end
+  bits = math.floor(bits)
+  local sign = math.floor(bits / 2147483648) % 2
+  local exp = math.floor(bits / 8388608) % 256
+  local mant = bits % 8388608
+  return siU32BE(exp * 16777216 + mant * 2 + sign)
+end
+
+local function siF32LE(v)
+  if siBuffer == nil then return string.char(0, 0, 0, 0) end
+  local ok, s = pcall(function()
+    local b = siBuffer.create(4)
+    siBuffer.writef32(b, 0, tonumber(v) or 0)
+    return siBuffer.tostring(b)
+  end)
+  if ok and type(s) == "string" and #s == 4 then return s end
+  return string.char(0, 0, 0, 0)
+end
+
+local function siF64LE(v)
+  if siBuffer == nil then return string.rep("\0", 8) end
+  local ok, s = pcall(function()
+    local b = siBuffer.create(8)
+    siBuffer.writef64(b, 0, tonumber(v) or 0)
+    return siBuffer.tostring(b)
+  end)
+  if ok and type(s) == "string" and #s == 8 then return s end
+  return string.rep("\0", 8)
+end
+
+local function siI64BETransformed(v)
+  local x = math.floor(tonumber(v) or 0)
+  local t
+  if x >= 0 then t = 2 * x else t = -2 * x - 1 end
+  if siBuffer ~= nil then
+    local ok, s = pcall(function()
+      local b = siBuffer.create(8)
+      siBuffer.writei64(b, 0, t)
+      local le = siBuffer.tostring(b)
+      return string.char(string.byte(le, 8), string.byte(le, 7), string.byte(le, 6), string.byte(le, 5),
+        string.byte(le, 4), string.byte(le, 3), string.byte(le, 2), string.byte(le, 1))
+    end)
+    if ok and type(s) == "string" and #s == 8 then return s end
+  end
+  return string.rep("\0", 8)
+end
+
+local function siStrBytes(s)
+  if type(s) ~= "string" then s = "" end
+  return siU32LE(#s) .. s
+end
+
+local function siInterleave(list, width)
+  if #list == 0 then return "" end
+  if siBuffer ~= nil then
+    local okBuf, out = pcall(function()
+      local total = #list * width
+      local buf = siBuffer.create(total)
+      local off = 0
+      for b = 1, width do
+        for i = 1, #list do
+          siBuffer.writeu8(buf, off, string.byte(list[i], b))
+          off = off + 1
+        end
+      end
+      return siBuffer.tostring(buf)
+    end)
+    if okBuf and type(out) == "string" and #out == #list * width then return out end
+  end
+  local parts = {}
+  for b = 1, width do
+    for i = 1, #list do
+      parts[#parts + 1] = string.sub(list[i], b, b)
+    end
+  end
+  return table.concat(parts)
+end
+
+-- Referent array: delta accumulation from 0, transformed i32, interleaved.
+local function siEncodeReferents(refs)
+  local enc = {}
+  local prev = 0
+  for i = 1, #refs do
+    local r = math.floor(tonumber(refs[i]) or -1)
+    enc[i] = siI32BETransformed(r - prev)
+    prev = r
+  end
+  return siInterleave(enc, 4)
+end
+
+local SI_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function siB64Encode(data)
+  local parts = {}
+  local n = #data
+  local i = 1
+  while i <= n do
+    local a = string.byte(data, i)
+    local b = string.byte(data, i + 1)
+    local c = string.byte(data, i + 2)
+    local v = a * 65536 + (b or 0) * 256 + (c or 0)
+    local i1 = math.floor(v / 262144) % 64
+    local i2 = math.floor(v / 4096) % 64
+    local i3 = math.floor(v / 64) % 64
+    local i4 = v % 64
+    parts[#parts + 1] = string.sub(SI_B64, i1 + 1, i1 + 1) .. string.sub(SI_B64, i2 + 1, i2 + 1)
+    parts[#parts + 1] = (b == nil) and "=" or string.sub(SI_B64, i3 + 1, i3 + 1)
+    parts[#parts + 1] = (c == nil) and "=" or string.sub(SI_B64, i4 + 1, i4 + 1)
+    i = i + 3
+  end
+  return table.concat(parts)
+end
+
+-- Component extraction shared by encoders (userdata fields or plain tables).
+local function siComp(v, key)
+  if v == nil then return nil end
+  local x = safeIndex(v, key)
+  return x
+end
+
+local function siNum(v, def)
+  local n = tonumber(v)
+  if n == nil then return def or 0 end
+  return n
+end
+
+local function siVec3(v)
+  if type(v) == "table" and v.X == nil and v[1] ~= nil then
+    return siNum(v[1]), siNum(v[2]), siNum(v[3])
+  end
+  return siNum(siComp(v, "X")), siNum(siComp(v, "Y")), siNum(siComp(v, "Z"))
+end
+
+local function siVec2(v)
+  return siNum(siComp(v, "X")), siNum(siComp(v, "Y"))
+end
+
+local function siUDim(v)
+  local sc = siComp(v, "Scale")
+  local off = siComp(v, "Offset")
+  if sc == nil then sc = siComp(v, "XScale") end
+  if off == nil then off = siComp(v, "XOffset") end
+  return siNum(sc), math.floor(siNum(off))
+end
+
+local function siUDim2Parts(v)
+  local xs, xo = siUDim(siComp(v, "X"))
+  local ys, yo = siUDim(siComp(v, "Y"))
+  return xs, ys, xo, yo
+end
+
+local function siCFrameComponents(v)
+  if type(v) == "table" and type(v.__siCFrame) == "table" then return v.__siCFrame end
+  if v ~= nil then
+    local ok, comps = pcall(function() return { v:GetComponents() } end)
+    if ok and type(comps) == "table" and #comps >= 12 then
+      local out = {}
+      for i = 1, 12 do out[i] = siNum(comps[i]) end
+      return out
+    end
+    local px, py, pz = siVec3(siComp(v, "Position"))
+    local rv = siComp(v, "RightVector")
+    local uv = siComp(v, "UpVector")
+    local lv = siComp(v, "LookVector")
+    if rv ~= nil and uv ~= nil and lv ~= nil then
+      local r00, r01, r02 = siVec3(rv)
+      local r10, r11, r12 = siVec3(uv)
+      local r20, r21, r22 = siVec3(lv)
+      -- LookVector is -Z row; rows are Right(+X), Up(+Y), Back(+Z=-Look).
+      return { px, py, pz, r00, r01, r02, r10, r11, r12, -r20, -r21, -r22 }
+    end
+  end
+  return { 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 }
+end
+
+local function siEnumNumber(v)
+  if type(v) == "number" then return math.floor(v) end
+  local val = siComp(v, "Value")
+  if type(val) == "number" then return math.floor(val) end
+  return 0
+end
+
+local function siFacesByte(v)
+  if type(v) == "number" then return math.floor(v) % 256 end
+  local names = { "Front", "Bottom", "Left", "Back", "Top", "Right" }
+  local byte = 0
+  local any = false
+  for i = 1, #names do
+    local f = siComp(v, names[i])
+    if type(f) == "boolean" then
+      any = true
+      if f == true then byte = byte + math.floor(2 ^ (i - 1)) end
+    end
+  end
+  if not any then return nil end
+  return byte
+end
+
+local function siAxesByte(v)
+  if type(v) == "number" then return math.floor(v) % 256 end
+  local names = { "X", "Y", "Z" }
+  local byte = 0
+  local any = false
+  for i = 1, #names do
+    local f = siComp(v, names[i])
+    if type(f) == "boolean" then
+      any = true
+      if f == true then byte = byte + math.floor(2 ^ (i - 1)) end
+    end
+  end
+  if not any then return nil end
+  return byte
+end
+
+local function siColor3Bytes255(v)
+  local r = siNum(siComp(v, "R"))
+  local g = siNum(siComp(v, "G"))
+  local b = siNum(siComp(v, "B"))
+  local function to255(x)
+    if x < 0 then x = 0 end
+    if x > 1 then x = 1 end
+    return math.floor(x * 255 + 0.5)
+  end
+  return to255(r), to255(g), to255(b)
+end
+
+-- Content (0x22) normalizer (fidelity A1 §3.1): the single dispatch point.
+-- Returns a URI string ("" = None). SourceType/Uri field reads happen ONLY
+-- under typeof(v)=="Content" (presence-tier typeof proof, scan-gated; no
+-- Content value is ever constructed here, and Enum.ContentSourceType is
+-- never indexed unguarded -- the pcall-read source type is compared via its
+-- .Name). Object/external degrade to None, counted per-value in
+-- tier2Deferred.content; unreadable values count typeMismatch. Legacy
+-- strings pass verbatim; legacy Int64 numbers >0 become rbxassetid:// URIs.
+local function siContentNormalize(v, ctx)
+  if type(v) == "string" then return v end
+  if type(v) == "number" then
+    if v > 0 then return "rbxassetid://" .. tostring(math.floor(v)) end
+    return ""
+  end
+  if typeofSafe(v) == "Content" then
+    local okSt, st = pcall(function() return v.SourceType end)
+    if not okSt then
+      ctx.skipped.typeMismatch = ctx.skipped.typeMismatch + 1
+      return ""
+    end
+    local stName = nil
+    if type(st) == "string" then
+      stName = st
+    elseif st ~= nil then
+      local okN, nm = pcall(function() return st.Name end)
+      if okN and type(nm) == "string" then stName = nm end
+    end
+    if stName == "None" then return "" end
+    if stName == "Uri" then
+      local okU, u = pcall(function() return v.Uri end)
+      if okU and type(u) == "string" then return u end
+      ctx.skipped.typeMismatch = ctx.skipped.typeMismatch + 1
+      return ""
+    end
+    if stName == "Object" or stName == "External" then
+      ctx.skipped.tier2Deferred.content = (ctx.skipped.tier2Deferred.content or 0) + 1
+      return ""
+    end
+    ctx.skipped.typeMismatch = ctx.skipped.typeMismatch + 1
+    return ""
+  end
+  ctx.skipped.typeMismatch = ctx.skipped.typeMismatch + 1
+  return ""
+end
+
+-- AttributesSerialize blob encoder (fidelity A2 §4): per-instance blob for
+-- the PROP "AttributesSerialize" (outer String 0x01, inner LE types per
+-- A2 §3). Sorted names; GetAttributes typeof-gated ONCE per export
+-- (ctx.attrApi, public API only -- never inst.AttributesSerialize reads);
+-- per-attribute strict component reads (snum, NOT siNum's zero-fill);
+-- Int64/Content/UniqueId/DateTime and any other unsupported typeof are
+-- skipped + counted by typeof, never cast. Zero attributes return ""
+-- with no allocation beyond the engine dict. Caps (A2 §4.4): 512 attrs,
+-- 1 MiB string-ish values, 4096 sequence keypoints -- all reported.
+local function siEncodeAttributes(inst, ctx)
+  local detail = ctx.skipped.attributesDetail
+  if detail == nil then
+    detail = { readFailed = 0, unsupported = {}, invalidName = 0, capped = { count = 0, stringBytes = 0, keypoints = 0 } }
+    ctx.skipped.attributesDetail = detail
+  end
+  local lost = false
+  local function snum(x)
+    if type(x) == "number" then return x end
+    return nil
+  end
+  local function bumpUnsupported(kind)
+    local k = string.gsub(tostringSafe(kind), "[^%w_]", "_")
+    if k == "" then k = "unknown" end
+    k = string.sub(k, 1, 32)
+    detail.unsupported[k] = (detail.unsupported[k] or 0) + 1
+    lost = true
+  end
+  local function enumVal(x)
+    if type(x) == "number" then return math.floor(x) end
+    local val = snum(siComp(x, "Value"))
+    if val ~= nil then return math.floor(val) end
+    return nil
+  end
+  if ctx.attrApi == nil then
+    local okGate, gate = pcall(function() return type(safeIndex(inst, "GetAttributes")) == "function" end)
+    ctx.attrApi = (okGate and gate == true and siBuffer ~= nil)
+  end
+  if not ctx.attrApi then
+    detail.readFailed = detail.readFailed + 1
+    ctx.skipped.attributes = ctx.skipped.attributes + 1
+    return ""
+  end
+  local okDict, dict = pcall(function() return inst:GetAttributes() end)
+  if not okDict or type(dict) ~= "table" then
+    detail.readFailed = detail.readFailed + 1
+    ctx.skipped.attributes = ctx.skipped.attributes + 1
+    return ""
+  end
+  if next(dict) == nil then return "" end
+  local keys = {}
+  for name in pairs(dict) do
+    if type(name) ~= "string" or name == "" then
+      detail.invalidName = detail.invalidName + 1
+      lost = true
+    else
+      keys[#keys + 1] = name
+    end
+  end
+  table.sort(keys)
+  if #keys > 512 then
+    detail.capped.count = detail.capped.count + (#keys - 512)
+    lost = true
+    for i = #keys, 513, -1 do keys[i] = nil end
+  end
+  local parts = {}
+  local nOk = 0
+  for ki = 1, #keys do
+    local name = keys[ki]
+    local v = dict[name]
+    local entry = nil
+    local tv = typeofSafe(v)
+    if type(v) == "string" then
+      if #v > 1048576 then
+        detail.capped.stringBytes = detail.capped.stringBytes + 1
+        lost = true
+      else
+        entry = siStrBytes(name) .. string.char(0x02) .. siStrBytes(v)
+      end
+    elseif type(v) == "boolean" then
+      entry = siStrBytes(name) .. string.char(0x03) .. (v and "\1" or "\0")
+    elseif type(v) == "number" then
+      entry = siStrBytes(name) .. string.char(0x06) .. siF64LE(v)
+    elseif tv == "UDim" then
+      local sc, off = snum(siComp(v, "Scale")), snum(siComp(v, "Offset"))
+      if sc ~= nil and off ~= nil then
+        entry = siStrBytes(name) .. string.char(0x09) .. siF32LE(sc) .. siU32LE(math.floor(off))
+      else bumpUnsupported(tv) end
+    elseif tv == "UDim2" then
+      local xs, xo = snum(siComp(siComp(v, "X"), "Scale")), snum(siComp(siComp(v, "X"), "Offset"))
+      local ys, yo = snum(siComp(siComp(v, "Y"), "Scale")), snum(siComp(siComp(v, "Y"), "Offset"))
+      if xs ~= nil and xo ~= nil and ys ~= nil and yo ~= nil then
+        entry = siStrBytes(name) .. string.char(0x0A) .. siF32LE(xs) .. siU32LE(math.floor(xo)) .. siF32LE(ys) .. siU32LE(math.floor(yo))
+      else bumpUnsupported(tv) end
+    elseif tv == "BrickColor" then
+      local num = snum(siComp(v, "Number"))
+      if num ~= nil then
+        entry = siStrBytes(name) .. string.char(0x0E) .. siU32LE(math.floor(num))
+      else bumpUnsupported(tv) end
+    elseif tv == "Color3" then
+      local r, g, b = snum(siComp(v, "R")), snum(siComp(v, "G")), snum(siComp(v, "B"))
+      if r ~= nil and g ~= nil and b ~= nil then
+        entry = siStrBytes(name) .. string.char(0x0F) .. siF32LE(r) .. siF32LE(g) .. siF32LE(b)
+      else bumpUnsupported(tv) end
+    elseif tv == "Vector2" then
+      local x, y = snum(siComp(v, "X")), snum(siComp(v, "Y"))
+      if x ~= nil and y ~= nil then
+        entry = siStrBytes(name) .. string.char(0x10) .. siF32LE(x) .. siF32LE(y)
+      else bumpUnsupported(tv) end
+    elseif tv == "Vector3" then
+      local x, y, z = snum(siComp(v, "X")), snum(siComp(v, "Y")), snum(siComp(v, "Z"))
+      if x ~= nil and y ~= nil and z ~= nil then
+        entry = siStrBytes(name) .. string.char(0x11) .. siF32LE(x) .. siF32LE(y) .. siF32LE(z)
+      else bumpUnsupported(tv) end
+    elseif tv == "CFrame" then
+      local comps = siCFrameComponents(v)
+      local okCf = type(comps) == "table" and #comps >= 12
+      if okCf then
+        for ci = 1, 12 do if type(comps[ci]) ~= "number" then okCf = false break end end
+      end
+      if okCf then
+        local body = siF32LE(comps[1]) .. siF32LE(comps[2]) .. siF32LE(comps[3]) .. "\0"
+        for ci = 4, 12 do body = body .. siF32LE(comps[ci]) end
+        entry = siStrBytes(name) .. string.char(0x14) .. body
+      else bumpUnsupported(tv) end
+    elseif tv == "EnumItem" then
+      local okET, etName = pcall(function() return v.EnumType.Name end)
+      local evalNum = snum(siComp(v, "Value"))
+      if okET and type(etName) == "string" and evalNum ~= nil then
+        if #etName > 1048576 then
+          detail.capped.stringBytes = detail.capped.stringBytes + 1
+          lost = true
+        else
+          entry = siStrBytes(name) .. string.char(0x15) .. siStrBytes(etName) .. siU32LE(math.floor(evalNum))
+        end
+      else bumpUnsupported("EnumItem") end
+    elseif tv == "NumberSequence" then
+      local kps = siComp(v, "Keypoints")
+      if type(kps) ~= "table" then
+        bumpUnsupported(tv)
+      elseif #kps > 4096 then
+        detail.capped.keypoints = detail.capped.keypoints + 1
+        lost = true
+      else
+        local bodyParts, okSeq = {}, true
+        for j = 1, #kps do
+          local env, tim, val = snum(siComp(kps[j], "Envelope")), snum(siComp(kps[j], "Time")), snum(siComp(kps[j], "Value"))
+          if env == nil or tim == nil or val == nil then okSeq = false break end
+          bodyParts[#bodyParts + 1] = siF32LE(env) .. siF32LE(tim) .. siF32LE(val)
+        end
+        if okSeq then
+          entry = siStrBytes(name) .. string.char(0x17) .. siU32LE(#kps) .. table.concat(bodyParts)
+        else bumpUnsupported(tv) end
+      end
+    elseif tv == "ColorSequence" then
+      local kps = siComp(v, "Keypoints")
+      if type(kps) ~= "table" then
+        bumpUnsupported(tv)
+      elseif #kps > 4096 then
+        detail.capped.keypoints = detail.capped.keypoints + 1
+        lost = true
+      else
+        local bodyParts, okSeq = {}, true
+        for j = 1, #kps do
+          local tim = snum(siComp(kps[j], "Time"))
+          local cv = siComp(kps[j], "Value")
+          local r, g, b = snum(siComp(cv, "R")), snum(siComp(cv, "G")), snum(siComp(cv, "B"))
+          if tim == nil or r == nil or g == nil or b == nil then okSeq = false break end
+          bodyParts[#bodyParts + 1] = siF32LE(0) .. siF32LE(tim) .. siF32LE(r) .. siF32LE(g) .. siF32LE(b)
+        end
+        if okSeq then
+          entry = siStrBytes(name) .. string.char(0x19) .. siU32LE(#kps) .. table.concat(bodyParts)
+        else bumpUnsupported(tv) end
+      end
+    elseif tv == "NumberRange" then
+      local mn, mx = snum(siComp(v, "Min")), snum(siComp(v, "Max"))
+      if mn ~= nil and mx ~= nil then
+        entry = siStrBytes(name) .. string.char(0x1B) .. siF32LE(mn) .. siF32LE(mx)
+      else bumpUnsupported(tv) end
+    elseif tv == "Rect" then
+      local mnx, mny = snum(siComp(siComp(v, "Min"), "X")), snum(siComp(siComp(v, "Min"), "Y"))
+      local mxx, mxy = snum(siComp(siComp(v, "Max"), "X")), snum(siComp(siComp(v, "Max"), "Y"))
+      if mnx ~= nil and mny ~= nil and mxx ~= nil and mxy ~= nil then
+        entry = siStrBytes(name) .. string.char(0x1C) .. siF32LE(mnx) .. siF32LE(mny) .. siF32LE(mxx) .. siF32LE(mxy)
+      else bumpUnsupported(tv) end
+    elseif tv == "Font" then
+      local fam = siComp(v, "Family")
+      local wNum, sNum2 = enumVal(siComp(v, "Weight")), enumVal(siComp(v, "Style"))
+      if type(fam) ~= "string" or wNum == nil or sNum2 == nil then
+        bumpUnsupported("Font")
+      elseif #fam > 1048576 then
+        detail.capped.stringBytes = detail.capped.stringBytes + 1
+        lost = true
+      else
+        entry = siStrBytes(name) .. string.char(0x21) .. siU16LE(wNum) .. siU8(sNum2) .. siStrBytes(fam) .. siStrBytes("")
+      end
+    else
+      bumpUnsupported(tv)
+    end
+    if entry ~= nil then
+      parts[#parts + 1] = entry
+      nOk = nOk + 1
+    end
+  end
+  if lost then ctx.skipped.attributes = ctx.skipped.attributes + 1 end
+  if nOk == 0 then return "" end
+  ctx.attrsEncoded = (ctx.attrsEncoded or 0) + nOk
+  return siU32LE(nOk) .. table.concat(parts)
+end
+
+-- Sentinel for accepted-nil values (types 13/19/1e): Luau arrays cannot
+-- hold nil without creating holes that break #values, so nil is normalized
+-- to a non-nil zero/sentinel at read time (live-verification root cause).
+local SI_ABSENT = { __siAbsent = true }
+
+local function siZeroForType(typeId)
+  if typeId == "01" or typeId == "1c" or typeId == "1d" or typeId == "1f" or typeId == "22" then return "" end
+  if typeId == "02" then return false end
+  if typeId == "03" or typeId == "04" or typeId == "05" or typeId == "0b" or typeId == "12" or typeId == "1b" then return 0 end
+  if typeId == "06" then return { Scale = 0, Offset = 0 } end
+  if typeId == "07" then return { X = { Scale = 0, Offset = 0 }, Y = { Scale = 0, Offset = 0 } } end
+  if typeId == "08" then return { Origin = { X = 0, Y = 0, Z = 0 }, Direction = { X = 0, Y = 0, Z = 0 } } end
+  if typeId == "09" or typeId == "0a" then return 0 end
+  if typeId == "0c" or typeId == "1a" then return { R = 0, G = 0, B = 0 } end
+  if typeId == "0d" then return { X = 0, Y = 0 } end
+  if typeId == "0e" or typeId == "14" then return { X = 0, Y = 0, Z = 0 } end
+  if typeId == "10" then return { __siCFrame = { 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 } } end
+  if typeId == "13" then return -1 end
+  if typeId == "15" or typeId == "16" then return { Keypoints = {} } end
+  if typeId == "17" then return { Min = 0, Max = 0 } end
+  if typeId == "18" then return { Min = { X = 0, Y = 0 }, Max = { X = 0, Y = 0 } } end
+  if typeId == "19" then return false end
+  if typeId == "1e" then return SI_ABSENT end
+  if typeId == "20" then return { Family = "", Weight = 0, Style = 0 } end
+  return ""
+end
+
+local function siValueMatches(effectiveTypeId, v)
+  if v == nil then
+    if effectiveTypeId == "13" or effectiveTypeId == "1e" or effectiveTypeId == "19" then return true end
+    return false
+  end
+  local t = typeofSafe(v)
+  if effectiveTypeId == "01" or effectiveTypeId == "1c" or effectiveTypeId == "1d" or effectiveTypeId == "1f" then
+    return type(v) == "string" or t == "ContentId" or t == "UniqueId"
+  end
+  if effectiveTypeId == "02" then return type(v) == "boolean" end
+  if effectiveTypeId == "03" or effectiveTypeId == "04" or effectiveTypeId == "05" or effectiveTypeId == "1b" then
+    return type(v) == "number"
+  end
+  if effectiveTypeId == "06" then return t == "UDim" or type(v) == "table" end
+  if effectiveTypeId == "07" then return t == "UDim2" or type(v) == "table" end
+  if effectiveTypeId == "08" then return t == "Ray" or type(v) == "table" end
+  if effectiveTypeId == "09" then return t == "Faces" or type(v) == "number" or siFacesByte(v) ~= nil end
+  if effectiveTypeId == "0a" then return t == "Axes" or type(v) == "number" or siAxesByte(v) ~= nil end
+  if effectiveTypeId == "0b" then return t == "BrickColor" or type(v) == "number" end
+  if effectiveTypeId == "0c" or effectiveTypeId == "1a" then return t == "Color3" or type(v) == "table" end
+  if effectiveTypeId == "0d" then return t == "Vector2" or type(v) == "table" end
+  if effectiveTypeId == "0e" then return t == "Vector3" or type(v) == "table" end
+  if effectiveTypeId == "10" or effectiveTypeId == "1e" then return t == "CFrame" or type(v) == "table" end
+  if effectiveTypeId == "12" then return t == "EnumItem" or type(v) == "number" end
+  if effectiveTypeId == "13" then return t == "Instance" or type(v) == "number" end
+  if effectiveTypeId == "14" then return t == "Vector3int16" or type(v) == "table" end
+  if effectiveTypeId == "15" then return t == "NumberSequence" or type(v) == "table" end
+  if effectiveTypeId == "16" then return t == "ColorSequence" or type(v) == "table" end
+  if effectiveTypeId == "17" then return t == "NumberRange" or type(v) == "table" end
+  if effectiveTypeId == "18" then return t == "Rect" or type(v) == "table" end
+  if effectiveTypeId == "19" then return t == "PhysicalProperties" or type(v) == "table" or type(v) == "boolean" end
+  if effectiveTypeId == "20" then return t == "Font" or type(v) == "table" end
+  if effectiveTypeId == "22" then return t == "Content" or type(v) == "string" or type(v) == "number" end
+  return false
+end
+
+local function siEncodeColumn(typeId, values, ctx)
+  local parts = {}
+  local function push(s) parts[#parts + 1] = s end
+  if typeId == "01" or typeId == "1d" then
+    for i = 1, #values do push(siStrBytes(tostringSafe(values[i]))) end
+  elseif typeId == "02" then
+    for i = 1, #values do push(values[i] == true and "\1" or "\0") end
+  elseif typeId == "03" then
+    local enc = {}
+    for i = 1, #values do enc[i] = siI32BETransformed(siNum(values[i])) end
+    push(siInterleave(enc, 4))
+  elseif typeId == "04" then
+    local enc = {}
+    for i = 1, #values do enc[i] = siRobloxF32BE(values[i]) end
+    push(siInterleave(enc, 4))
+  elseif typeId == "05" then
+    for i = 1, #values do push(siF64LE(values[i])) end
+  elseif typeId == "06" then
+    local scales, offsets = {}, {}
+    for i = 1, #values do
+      local sc, off = siUDim(values[i])
+      scales[i] = siRobloxF32BE(sc)
+      offsets[i] = siI32BETransformed(off)
+    end
+    push(siInterleave(scales, 4))
+    push(siInterleave(offsets, 4))
+  elseif typeId == "07" then
+    local xs, ys, xo, yo = {}, {}, {}, {}
+    for i = 1, #values do
+      local a, b, c, d = siUDim2Parts(values[i])
+      xs[i] = siRobloxF32BE(a)
+      ys[i] = siRobloxF32BE(b)
+      xo[i] = siI32BETransformed(c)
+      yo[i] = siI32BETransformed(d)
+    end
+    push(siInterleave(xs, 4))
+    push(siInterleave(ys, 4))
+    push(siInterleave(xo, 4))
+    push(siInterleave(yo, 4))
+  elseif typeId == "08" then
+    for i = 1, #values do
+      local ox, oy, oz = siVec3(siComp(values[i], "Origin"))
+      local dx, dy, dz = siVec3(siComp(values[i], "Direction"))
+      push(siF32LE(ox) .. siF32LE(oy) .. siF32LE(oz) .. siF32LE(dx) .. siF32LE(dy) .. siF32LE(dz))
+    end
+  elseif typeId == "09" then
+    for i = 1, #values do push(siU8(siFacesByte(values[i]) or 0)) end
+  elseif typeId == "0a" then
+    for i = 1, #values do push(siU8(siAxesByte(values[i]) or 0)) end
+  elseif typeId == "0b" then
+    local enc = {}
+    for i = 1, #values do
+      local v = values[i]
+      local num = v
+      if type(v) ~= "number" then num = siNum(siComp(v, "Number")) end
+      enc[i] = siU32BE(num)
+    end
+    push(siInterleave(enc, 4))
+  elseif typeId == "0c" then
+    local rs, gs, bs = {}, {}, {}
+    for i = 1, #values do
+      rs[i] = siRobloxF32BE(siNum(siComp(values[i], "R")))
+      gs[i] = siRobloxF32BE(siNum(siComp(values[i], "G")))
+      bs[i] = siRobloxF32BE(siNum(siComp(values[i], "B")))
+    end
+    push(siInterleave(rs, 4))
+    push(siInterleave(gs, 4))
+    push(siInterleave(bs, 4))
+  elseif typeId == "0d" then
+    local xs, ys = {}, {}
+    for i = 1, #values do
+      local x, y = siVec2(values[i])
+      xs[i] = siRobloxF32BE(x)
+      ys[i] = siRobloxF32BE(y)
+    end
+    push(siInterleave(xs, 4))
+    push(siInterleave(ys, 4))
+  elseif typeId == "0e" then
+    local xs, ys, zs = {}, {}, {}
+    for i = 1, #values do
+      local x, y, z = siVec3(values[i])
+      xs[i] = siRobloxF32BE(x)
+      ys[i] = siRobloxF32BE(y)
+      zs[i] = siRobloxF32BE(z)
+    end
+    push(siInterleave(xs, 4))
+    push(siInterleave(ys, 4))
+    push(siInterleave(zs, 4))
+  elseif typeId == "10" or typeId == "1e" then
+    local compsList = {}
+    for i = 1, #values do compsList[i] = siCFrameComponents(values[i]) end
+    if typeId == "1e" then push("\16") end
+    for i = 1, #compsList do
+      push("\0")
+      for k = 4, 12 do push(siF32LE(compsList[i][k])) end
+    end
+    local xs, ys, zs = {}, {}, {}
+    for i = 1, #compsList do
+      xs[i] = siRobloxF32BE(compsList[i][1])
+      ys[i] = siRobloxF32BE(compsList[i][2])
+      zs[i] = siRobloxF32BE(compsList[i][3])
+    end
+    push(siInterleave(xs, 4))
+    push(siInterleave(ys, 4))
+    push(siInterleave(zs, 4))
+    if typeId == "1e" then
+      push("\2")
+      for i = 1, #values do push((values[i] == nil or values[i] == SI_ABSENT) and "\0" or "\1") end
+    end
+  elseif typeId == "12" then
+    local enc = {}
+    for i = 1, #values do enc[i] = siU32BE(siEnumNumber(values[i])) end
+    push(siInterleave(enc, 4))
+  elseif typeId == "13" then
+    local refs = {}
+    for i = 1, #values do
+      local v = values[i]
+      if type(v) == "number" then
+        refs[i] = math.floor(v)
+      elseif v == nil then
+        refs[i] = -1
+      else
+        refs[i] = ctx.refByInst[v]
+        if refs[i] == nil then refs[i] = -1 end
+      end
+    end
+    push(siEncodeReferents(refs))
+  elseif typeId == "14" then
+    for i = 1, #values do
+      local x, y, z = siVec3(values[i])
+      push(siI16BE(math.floor(x)) .. siI16BE(math.floor(y)) .. siI16BE(math.floor(z)))
+    end
+  elseif typeId == "15" then
+    for i = 1, #values do
+      local kps = siComp(values[i], "Keypoints")
+      if type(kps) ~= "table" then kps = {} end
+      push(siU32LE(#kps))
+      for j = 1, #kps do
+        push(siF32LE(siNum(siComp(kps[j], "Time"))) .. siF32LE(siNum(siComp(kps[j], "Value"))) .. siF32LE(siNum(siComp(kps[j], "Envelope"))))
+      end
+    end
+  elseif typeId == "16" then
+    for i = 1, #values do
+      local kps = siComp(values[i], "Keypoints")
+      if type(kps) ~= "table" then kps = {} end
+      push(siU32LE(#kps))
+      for j = 1, #kps do
+        local cv = siComp(kps[j], "Value")
+        push(siF32LE(siNum(siComp(kps[j], "Time"))) .. siF32LE(siNum(siComp(cv, "R"))) .. siF32LE(siNum(siComp(cv, "G"))) .. siF32LE(siNum(siComp(cv, "B"))) .. siF32LE(siNum(siComp(kps[j], "Envelope"))))
+      end
+    end
+  elseif typeId == "17" then
+    for i = 1, #values do
+      push(siF32LE(siNum(siComp(values[i], "Min"))) .. siF32LE(siNum(siComp(values[i], "Max"))))
+    end
+  elseif typeId == "18" then
+    local a1, a2, a3, a4 = {}, {}, {}, {}
+    for i = 1, #values do
+      local mnx, mny = siVec2(siComp(values[i], "Min"))
+      local mxx, mxy = siVec2(siComp(values[i], "Max"))
+      a1[i] = siRobloxF32BE(mnx)
+      a2[i] = siRobloxF32BE(mny)
+      a3[i] = siRobloxF32BE(mxx)
+      a4[i] = siRobloxF32BE(mxy)
+    end
+    push(siInterleave(a1, 4))
+    push(siInterleave(a2, 4))
+    push(siInterleave(a3, 4))
+    push(siInterleave(a4, 4))
+  elseif typeId == "19" then
+    for i = 1, #values do
+      local v = values[i]
+      if v == nil or v == false then
+        push("\0")
+      else
+        local absorb = siComp(v, "AcousticAbsorption")
+        local hasAbsorb = type(absorb) == "number"
+        push(siU8(1 + (hasAbsorb and 2 or 0)))
+        push(siF32LE(siNum(siComp(v, "Density"))) .. siF32LE(siNum(siComp(v, "Friction"))) .. siF32LE(siNum(siComp(v, "Elasticity"))) .. siF32LE(siNum(siComp(v, "FrictionWeight"))) .. siF32LE(siNum(siComp(v, "ElasticityWeight"))))
+        if hasAbsorb then push(siF32LE(absorb)) end
+      end
+    end
+  elseif typeId == "1a" then
+    local rs, gs, bs = {}, {}, {}
+    for i = 1, #values do
+      local r, g, b = siColor3Bytes255(values[i])
+      rs[i] = siU8(r)
+      gs[i] = siU8(g)
+      bs[i] = siU8(b)
+    end
+    push(table.concat(rs))
+    push(table.concat(gs))
+    push(table.concat(bs))
+  elseif typeId == "1b" then
+    local enc = {}
+    for i = 1, #values do enc[i] = siI64BETransformed(values[i]) end
+    push(siInterleave(enc, 8))
+  elseif typeId == "1c" then
+    local enc = {}
+    for i = 1, #values do
+      local s = values[i]
+      if type(s) ~= "string" then s = tostringSafe(s) end
+      local idx = ctx.sstrIndex[s]
+      if idx == nil then idx = 0 end
+      enc[i] = siU32BE(idx)
+    end
+    push(siInterleave(enc, 4))
+  elseif typeId == "1f" then
+    for i = 1, #values do push(string.rep("\0", 16)) end
+  elseif typeId == "20" then
+    for i = 1, #values do
+      local v = values[i]
+      local fam = siComp(v, "Family")
+      if type(fam) ~= "string" then fam = tostringSafe(fam) end
+      if fam == "<unprintable>" then fam = "" end
+      local weight = siEnumNumber(siComp(v, "Weight"))
+      local style = siEnumNumber(siComp(v, "Style"))
+      if type(siComp(v, "Weight")) == "number" then weight = siComp(v, "Weight") end
+      if type(siComp(v, "Style")) == "number" then style = siComp(v, "Style") end
+      push(siStrBytes(fam) .. siU16LE(weight) .. siU8(style) .. siStrBytes(""))
+    end
+  elseif typeId == "22" then
+    -- Content column (A1 §2.1): SourceTypes zigzag BE lane-interleaved,
+    -- UriCount + URI strings (Uri values only, instance order), then
+    -- ObjectCount=0 and ExternalCount=0 (Object values degrade to None
+    -- upstream in siContentNormalize, counted per-value there).
+    local trans, uris = {}, {}
+    for i = 1, #values do
+      local s = values[i]
+      if type(s) ~= "string" then s = "" end
+      trans[i] = siI32BETransformed(s == "" and 0 or 1)
+      if s ~= "" then uris[#uris + 1] = s end
+    end
+    local head = siInterleave(trans, 4) .. siU32LE(#uris)
+    push(head)
+    for i = 1, #uris do push(siStrBytes(uris[i])) end
+    push(siU32LE(0))
+    push(siU32LE(0))
+  else
+    for i = 1, #values do push(siStrBytes("")) end
+  end
+  return table.concat(parts)
+end
+
+local function siLooksLikeDecompileError(s)
+  if type(s) ~= "string" then return true end
+  local t = string.lower(trimString(s))
+  if t == "" then return true end
+  if string.sub(t, 1, 7) == "-- error" then return true end
+  if string.sub(t, 1, 6) == "error:" then return true end
+  if string.find(t, "failed to decompile", 1, true) ~= nil then return true end
+  local firstLine = string.match(t, "^[^\n]*") or t
+  if string.sub(firstLine, 1, 2) == "--" then
+    local hasDecompile = string.find(firstLine, "decompile", 1, true) ~= nil
+    local hasFail = string.find(firstLine, "fail", 1, true) ~= nil
+      or string.find(firstLine, "http 4", 1, true) ~= nil
+      or string.find(firstLine, "http 5", 1, true) ~= nil
+    if hasDecompile and hasFail then return true end
+  end
+  return false
+end
+
+local function siScriptPlaceholder(reason, className, inst)
+  local path = ""
+  local okP, p = pcall(function() return instancePath(inst) end)
+  if okP and type(p) == "string" then path = p end
+  -- Header-injection sanitize (A2 §2.3): an instance name containing
+  -- "]]" or a newline would terminate the block comment early.
+  local function cleanField(s)
+    s = tostring(s or "")
+    s = string.gsub(s, "\r", " ")
+    s = string.gsub(s, "\n", " ")
+    s = string.gsub(s, "%]%]", "] ]")
+    return s
+  end
+  return "--[[\n  saveinstance: source unavailable (reason=" .. cleanField(reason) .. ")\n  class=" .. cleanField(className) .. " path=" .. cleanField(path) .. "\n]]"
+end
+
+-- Decompiler attribution swap (user requirement): strip up to the first
+-- 3 leading COMMENT lines that match decompiler-attribution patterns, then
+-- prepend our own header. Non-comment first lines and code are
+-- never touched; sources without matching headers just gain ours.
+local SI_SOURCE_HEADER = "-- Decompiled by Roblox-MCP (github.com/Code-Leafy/Roblox-MCP, MIT)\n"
+local SI_DECOMPILER_PATTERNS = {
+  "decompiled", "frost", "synapse", "krnl", "fluxus",
+  "delta", "solara", "wave", "codex", "instrumentality",
+}
+local function siSwapDecompilerHeader(src)
+  if type(src) ~= "string" then return src end
+  local rest = src
+  for _ = 1, 3 do
+    local nl = string.find(rest, "\n", 1, true)
+    local line = nl ~= nil and string.sub(rest, 1, nl - 1) or rest
+    local trimmed = string.match(line, "^%s*(.*)$") or line
+    if string.sub(trimmed, 1, 2) ~= "--" then break end
+    if string.sub(trimmed, 1, 4) == "--[[" then break end
+    local lower = string.lower(trimmed)
+    local hit = string.find(lower, "decompiled", 1, true) ~= nil
+      or string.match(lower, "in [%d%.]+s") ~= nil
+    if not hit then
+      for pi = 1, #SI_DECOMPILER_PATTERNS do
+        if string.find(lower, SI_DECOMPILER_PATTERNS[pi], 1, true) ~= nil then
+          hit = true
+          break
+        end
+      end
+    end
+    if not hit then break end
+    if nl == nil then return SI_SOURCE_HEADER end
+    rest = string.sub(rest, nl + 1)
+  end
+  return SI_SOURCE_HEADER .. rest
+end
+
+local function siCaptureScript(inst, className, ctx)
+  ctx.scripts.total = ctx.scripts.total + 1
+  local function placeholder(reason)
+    ctx.scripts.placeholders[reason] = (ctx.scripts.placeholders[reason] or 0) + 1
+    if reason == "server_only" then ctx.scripts.serverAbsent = ctx.scripts.serverAbsent + 1 end
+    -- Split timeout reasons (A3 §1.5): timeoutsByReason counts instances
+    -- by final reason here, the single counting point for every
+    -- placeholder emitted below (plain or embedded).
+    if ctx.scripts.timeoutsByReason ~= nil then
+      if reason == "decompile_timeout_budget_exhausted" then
+        ctx.scripts.timeoutsByReason.budget_exhausted = (ctx.scripts.timeoutsByReason.budget_exhausted or 0) + 1
+      elseif reason == "decompile_timeout_alloc_exceeded" then
+        ctx.scripts.timeoutsByReason.alloc_exceeded = (ctx.scripts.timeoutsByReason.alloc_exceeded or 0) + 1
+      elseif reason == "decompile_timeout_orphan_gate" then
+        ctx.scripts.timeoutsByReason.orphan_gate = (ctx.scripts.timeoutsByReason.orphan_gate or 0) + 1
+      elseif reason == "decompile_timeout_race" then
+        ctx.scripts.timeoutsByReason.race = (ctx.scripts.timeoutsByReason.race or 0) + 1
+      end
+    end
+    return siScriptPlaceholder(reason, className, inst), "placeholder"
+  end
+  if ctx.noscripts then return placeholder("noscripts") end
+  -- Hash-keyed decompile dedupe (B1, bounded; stall-fixed): identical
+  -- scripts in a 44,864-module collection decompile ONCE per unique
+  -- source. Key = scan-gated getscripthash, else crypt.hash over
+  -- getscriptbytecode output, else nil (no dedupe). STALL FIX: the key
+  -- computation itself is raced with a bounded timeout in a spawned
+  -- thread (a synchronous getscripthash/getscriptbytecode hang froze
+  -- the column with no slice ticks); timed-out threads are registered
+  -- as orphans. A3 §1.2: key/fetch races and decompile races use
+  -- SEPARATE orphan pools (cap 4 each) so neither can close the other
+  -- gate; the decompile gate drain-waits (bounded, A3 §1.1) instead of
+  -- placeholder-skipping, and both cache stages run before any gate.
+  -- Cache eviction drops the oldest half instead of clearing all
+  -- (clear-all thrashed below the clone working set).
+  local capturedBc = nil
+  local capturedBcLen = nil
+  local function orphanPoolFor(pool)
+    if pool == "key" then
+      if ctx.scriptOrphansKey == nil then ctx.scriptOrphansKey = {} end
+      return ctx.scriptOrphansKey
+    end
+    if ctx.scriptOrphansDecompile == nil then ctx.scriptOrphansDecompile = {} end
+    return ctx.scriptOrphansDecompile
+  end
+  local function pruneOrphans(pool)
+    local orphans = orphanPoolFor(pool)
+    local alive = 0
+    for i = 1, #orphans do
+      if not orphans[i].done then
+        alive = alive + 1
+        orphans[alive] = orphans[i]
+      end
+    end
+    for i = alive + 1, #orphans do orphans[i] = nil end
+    -- Episode tracking (A3 §1.1): first >=cap observation opens an
+    -- episode (decompile-pool transitions count orphanGateEpisodes);
+    -- dropping below cap clears it.
+    if ctx.orphanEpisodeSinceMs == nil then ctx.orphanEpisodeSinceMs = {} end
+    local poolName = (pool == "key") and "key" or "decompile"
+    if alive >= 4 then
+      if ctx.orphanEpisodeSinceMs[poolName] == nil then
+        ctx.orphanEpisodeSinceMs[poolName] = osClockMs()
+        if poolName == "decompile" and ctx.scripts ~= nil then
+          ctx.scripts.orphanGateEpisodes = (ctx.scripts.orphanGateEpisodes or 0) + 1
+        end
+      end
+    else
+      ctx.orphanEpisodeSinceMs[poolName] = nil
+    end
+    return alive
+  end
+  local function raceSpawn(fn, timeoutMs, pool)
+    -- Returns (finished, packedResults) ; on timeout the child keeps
+    -- running as a tracked orphan in its pool (done observed via state).
+    local state = { done = false, packed = nil }
+    local started = spawnThread(function()
+      state.packed = packResults(pcall(fn))
+      state.done = true
+    end)
+    if not started then return false, nil, state end
+    local deadline = osClockMs() + timeoutMs
+    while not state.done and osClockMs() < deadline do
+      ctx.yieldSlice()
+    end
+    if not state.done then
+      local orphans = orphanPoolFor(pool)
+      orphans[#orphans + 1] = state
+      if ctx.scripts ~= nil then
+        if pool == "key" then
+          ctx.scripts.orphanPeakKey = math.max(ctx.scripts.orphanPeakKey or 0, #orphans)
+        else
+          ctx.scripts.orphanPeakDecompile = math.max(ctx.scripts.orphanPeakDecompile or 0, #orphans)
+        end
+      end
+      return false, nil, state
+    end
+    return true, state.packed, state
+  end
+  local function drainWait(pool)
+    -- Bounded drain-wait (A3 §1.1): 500ms per capture, 5000ms per
+    -- continuous gate-closed episode, drainBudgetRemainingMs per export
+    -- (<=120000, 20% of the effective budget), 250ms hard-budget reserve.
+    -- Returns true when the pool is below cap. Waited time is deducted
+    -- from the export drain budget whenever the loop iterated.
+    if pruneOrphans(pool) < 4 then return true end
+    local poolName = (pool == "key") and "key" or "decompile"
+    if (ctx.drainBudgetRemainingMs or 0) <= 0 then
+      if ctx.drainBudgetCounted == nil then ctx.drainBudgetCounted = {} end
+      local epSince = ctx.orphanEpisodeSinceMs[poolName]
+      if ctx.drainBudgetCounted[poolName] ~= epSince then
+        ctx.drainBudgetCounted[poolName] = epSince
+        ctx.scripts.drainBudgetExhaustedEpisodes = (ctx.scripts.drainBudgetExhaustedEpisodes or 0) + 1
+      end
+      return false
+    end
+    local now0 = osClockMs()
+    local episodeSince = ctx.orphanEpisodeSinceMs[poolName] or now0
+    local deadline = math.min(now0 + 500, episodeSince + 5000, now0 + (ctx.drainBudgetRemainingMs or 0), (ctx.startMs or 0) + (ctx.timeBudgetMs or 0) - 250)
+    local waitStartMs = now0
+    local iterated = false
+    while pruneOrphans(pool) >= 4 and osClockMs() < deadline do
+      iterated = true
+      ctx.yieldSlice()
+    end
+    if iterated then
+      local waitedMs = osClockMs() - waitStartMs
+      ctx.drainBudgetRemainingMs = (ctx.drainBudgetRemainingMs or 0) - waitedMs
+      ctx.scripts.drainWaits = (ctx.scripts.drainWaits or 0) + 1
+      ctx.scripts.drainWaitMsTotal = (ctx.scripts.drainWaitMsTotal or 0) + waitedMs
+      ctx.scripts.drainWaitMsMax = math.max(ctx.scripts.drainWaitMsMax or 0, waitedMs)
+    end
+    return pruneOrphans(pool) < 4
+  end
+  local function computeBcMd5(bc)
+    -- md5 hex of bytecode via probe-proven crypt.hash (A2 §3.5): accepts
+    -- a 32-hex result or a 16-raw-byte result (normalized to hex); the
+    -- (bc, "md5") shape is tried first, then the no-algo default shape.
+    if type(bc) ~= "string" or bc == "" then return nil end
+    if ctx.cryptHashFn == nil or not ctx.cryptHashWorks then return nil end
+    local okH, h = pcall(ctx.cryptHashFn, bc, "md5")
+    if not (okH and type(h) == "string" and h ~= "") then
+      local okH2, h2 = pcall(ctx.cryptHashFn, bc)
+      if okH2 and type(h2) == "string" and h2 ~= "" then h = h2 else h = nil end
+    end
+    if type(h) ~= "string" then return nil end
+    if #h == 32 and string.match(h, "^[0-9a-fA-F]+$") ~= nil then return string.lower(h) end
+    if #h == 16 then
+      local parts = {}
+      for i = 1, 16 do parts[i] = string.format("%02x", string.byte(h, i)) end
+      return table.concat(parts)
+    end
+    return nil
+  end
+  local function sampleDecompileDuration(ms)
+    if ctx.decompileDurationsMs == nil then ctx.decompileDurationsMs = {} end
+    ctx.decompileDurationsMs[#ctx.decompileDurationsMs + 1] = math.floor(ms)
+  end
+  local function captureBcOnce()
+    -- Capture bytecode exactly once per capture (A3 §2.2): reuse the key
+    -- race's retained fetch when present; else one raced
+    -- getscriptbytecode on the KEY pool (250ms, skipped at pool >= 4).
+    -- Presence is not callable: the fetch is pcall-wrapped and proven by
+    -- a string result with length > 0 (probe-once ctx.bytecodeFnWorks).
+    if capturedBc ~= nil then return true end
+    if ctx.bytecodeFn == nil then
+      ctx.scripts.bytecodeCaptureUnavailable = (ctx.scripts.bytecodeCaptureUnavailable or 0) + 1
+      return false
+    end
+    if pruneOrphans("key") >= 4 then
+      ctx.scripts.bytecodeSkippedOrphanGate = (ctx.scripts.bytecodeSkippedOrphanGate or 0) + 1
+      return false
+    end
+    local finishedBc, packedBc = raceSpawn(function()
+      local okBc, bc = pcall(ctx.bytecodeFn, inst)
+      if not okBc or type(bc) ~= "string" or #bc == 0 then return nil end
+      return bc
+    end, 250, "key")
+    if not finishedBc then
+      ctx.scripts.bytecodeFetchTimeouts = (ctx.scripts.bytecodeFetchTimeouts or 0) + 1
+      return false
+    end
+    if packedBc ~= nil and packedBc[1] == true and type(packedBc[2]) == "string" and #packedBc[2] > 0 then
+      capturedBc = packedBc[2]
+      capturedBcLen = #capturedBc
+      ctx.bytecodeFnWorks = true
+      return true
+    end
+    ctx.scripts.bytecodeCaptureUnavailable = (ctx.scripts.bytecodeCaptureUnavailable or 0) + 1
+    return false
+  end
+  local function siEmbedBcPlaceholder(reason)
+    -- Embedded-bytecode placeholder (A2 §2/§5, exact roblox-mcp-bc-b64/v1
+    -- contract): base64 body wrapped at 76 chars (alphabet has no "]",
+    -- so the block comment can never terminate early), md5+len header
+    -- for host-side verify-before-trust extraction. Caller guarantees
+    -- ctx.saveBytecode; embed also requires remainingMs > 0 and a
+    -- probe-proven md5. Separate bounded b64 cache keyed by md5hex --
+    -- never ctx.scriptDedupe (32MiB source cache must not thrash).
+    if not ctx.saveBytecode then return nil end
+    if capturedBc == nil then return nil end
+    local remainingMsNow = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
+    if remainingMsNow <= 0 then
+      ctx.scripts.bytecodeSkippedBudget = (ctx.scripts.bytecodeSkippedBudget or 0) + 1
+      return nil
+    end
+    local md5hex = computeBcMd5(capturedBc)
+    if md5hex == nil then
+      ctx.scripts.bytecodeCaptureUnavailable = (ctx.scripts.bytecodeCaptureUnavailable or 0) + 1
+      return nil
+    end
+    if ctx.bcB64Cache == nil then ctx.bcB64Cache = {} end
+    local b64 = ctx.bcB64Cache[md5hex]
+    if b64 ~= nil then
+      ctx.scripts.bytecodeDedupeHits = (ctx.scripts.bytecodeDedupeHits or 0) + 1
+    else
+      if ctx.bcB64Fn == nil then return nil end
+      local encStartMs = osClockMs()
+      local okE, enc = pcall(ctx.bcB64Fn, capturedBc)
+      ctx.scripts.bytecodeEncodeMs = (ctx.scripts.bytecodeEncodeMs or 0) + (osClockMs() - encStartMs)
+      if not okE or type(enc) ~= "string" then
+        ctx.scripts.bytecodeEncodeFailures = (ctx.scripts.bytecodeEncodeFailures or 0) + 1
+        return nil
+      end
+      b64 = enc
+      ctx.bcB64Cache[md5hex] = b64
+      if ctx.bcB64Order == nil then ctx.bcB64Order = {} end
+      ctx.bcB64Order[#ctx.bcB64Order + 1] = md5hex
+      local cachedCount = #ctx.bcB64Order - (ctx.bcB64Head or 1) + 1
+      if cachedCount >= 8192 then
+        local dropTo = (ctx.bcB64Head or 1) + math.floor(cachedCount / 2)
+        for oi = (ctx.bcB64Head or 1), dropTo - 1 do
+          local victim = ctx.bcB64Order[oi]
+          if victim ~= nil and victim ~= md5hex then ctx.bcB64Cache[victim] = nil end
+        end
+        ctx.bcB64Head = dropTo
+      end
+      ctx.scripts.bytecodeCaptured = (ctx.scripts.bytecodeCaptured or 0) + 1
+      ctx.scripts.bytecodeBytes = (ctx.scripts.bytecodeBytes or 0) + #capturedBc
+    end
+    local path = ""
+    local okP, p = pcall(function() return instancePath(inst) end)
+    if okP and type(p) == "string" then path = p end
+    local function cleanField(s)
+      s = tostring(s or "")
+      s = string.gsub(s, "\r", " ")
+      s = string.gsub(s, "\n", " ")
+      s = string.gsub(s, "%]%]", "] ]")
+      return s
+    end
+    local bodyParts = {}
+    for bi = 1, #b64, 76 do
+      bodyParts[#bodyParts + 1] = string.sub(b64, bi, bi + 75)
+    end
+    ctx.scripts.bytecodeInstances = (ctx.scripts.bytecodeInstances or 0) + 1
+    return "--[[\n  saveinstance: source unavailable (reason=" .. cleanField(reason) .. ")\n  class=" .. cleanField(className) .. " path=" .. cleanField(path) .. "\n  bytecode-format: roblox-mcp-bc-b64/v1\n  bytecode-hash-alg: md5\n  bytecode-hash: b:" .. md5hex .. "\n  bytecode-len: " .. tostring(#capturedBc) .. "\n  bytecode-data:\n" .. table.concat(bodyParts, "\n") .. "\n]]"
+  end
+  local function negativeStore(key, entry)
+    -- Negative cache (A3 §1.4 + live-retention fix): reason + bc hash/len
+    -- metadata, plus OPTIONAL retained bytecode bytes (entry.bc) so clones
+    -- of a failed unique embed without refetching. Bounds: per-entry
+    -- #bc <= 262144 retained (larger kept metadata-only), retained total
+    -- ctx.scriptNegativeBcBytes <= 33554432 across the 8192-entry cache;
+    -- oldest-half eviction releases retained bytes. Separate from the
+    -- 32MiB source cache so failures can never evict real sources.
+    if ctx.scriptNegative == nil then ctx.scriptNegative = {} end
+    if ctx.scriptNegativeOrder == nil then ctx.scriptNegativeOrder = {} end
+    local oldEntry = ctx.scriptNegative[key]
+    if oldEntry ~= nil and type(oldEntry.bc) == "string" then
+      ctx.scriptNegativeBcBytes = math.max(0, (ctx.scriptNegativeBcBytes or 0) - #oldEntry.bc)
+    end
+    if ctx.scriptNegative[key] == nil then
+      ctx.scriptNegativeOrder[#ctx.scriptNegativeOrder + 1] = key
+      local cachedCount = #ctx.scriptNegativeOrder - (ctx.scriptNegativeHead or 1) + 1
+      if cachedCount >= 8192 then
+        local dropTo = (ctx.scriptNegativeHead or 1) + math.floor(cachedCount / 2)
+        for oi = (ctx.scriptNegativeHead or 1), dropTo - 1 do
+          local victim = ctx.scriptNegativeOrder[oi]
+          if victim ~= nil then
+            local victimEntry = ctx.scriptNegative[victim]
+            if victimEntry ~= nil and type(victimEntry.bc) == "string" then
+              ctx.scriptNegativeBcBytes = math.max(0, (ctx.scriptNegativeBcBytes or 0) - #victimEntry.bc)
+            end
+            ctx.scriptNegative[victim] = nil
+          end
+        end
+        ctx.scriptNegativeHead = dropTo
+      end
+    end
+    if type(entry.bc) == "string" and entry.bc ~= "" and #entry.bc <= 262144 then
+      if (ctx.scriptNegativeBcBytes or 0) + #entry.bc > 33554432 then
+        entry.bc = nil
+      else
+        ctx.scriptNegativeBcBytes = (ctx.scriptNegativeBcBytes or 0) + #entry.bc
+      end
+    else
+      entry.bc = nil
+    end
+    ctx.scriptNegative[key] = entry
+    ctx.scripts.negativeStores = (ctx.scripts.negativeStores or 0) + 1
+  end
+  local function emitFailurePlaceholder(reason)
+    -- Capture-before-placeholder for every failure exit (live fix for the
+    -- orphan_gate embed gap, si-18063175): when embed is armed, capture
+    -- bytecode once via the raced key-pool fetch and embed BEFORE the
+    -- plain placeholder is returned -- including drain-exhausted gate
+    -- exits, where the decompile pool is full but the key pool is
+    -- independent. Skips counted distinctly: budget (remainingMs<=0,
+    -- no time to capture), capture unavailable/timeout/gate (in
+    -- captureBcOnce), encode failure (in siEmbedBcPlaceholder).
+    local text, kind = placeholder(reason)
+    if not ctx.saveBytecode then return text, kind end
+    local remainingNow = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
+    if remainingNow <= 0 then
+      ctx.scripts.bytecodeSkippedBudget = (ctx.scripts.bytecodeSkippedBudget or 0) + 1
+      return text, kind
+    end
+    if capturedBc == nil then captureBcOnce() end
+    if capturedBc == nil then return text, kind end
+    local embText = siEmbedBcPlaceholder(reason)
+    if embText ~= nil then return embText, "placeholder" end
+    return text, kind
+  end
+  local dedupeKey = nil
+  if ctx.scriptHashFn ~= nil or (ctx.bytecodeFn ~= nil and ctx.cryptHashFn ~= nil) then
+    local keyTimeoutMs = math.min(250, ctx.perScriptTimeoutMs or SI_DEFAULT_SCRIPT_TIMEOUT_MS)
+    -- Key stage (A3 §1.2): races on the KEY pool only. At key-pool >= 4
+    -- the key is simply nil (keySkippedOrphanGate) -- never a placeholder
+    -- from this stage, and decompile orphans can no longer deny the
+    -- cache lookup. The bytecode+hash fallback's bc0 is RETAINED in
+    -- capturedBc for template verify, the retry ladder, and embedding.
+    if pruneOrphans("key") >= 4 then
+      ctx.scripts.keySkippedOrphanGate = (ctx.scripts.keySkippedOrphanGate or 0) + 1
+    else
+      local finished, packedKey = raceSpawn(function()
+        if ctx.scriptHashFn ~= nil then
+          local okH, h = pcall(ctx.scriptHashFn, inst)
+          if okH and (type(h) == "string" or type(h) == "number") and tostring(h) ~= "" then
+            return "h:" .. tostring(h), nil
+          end
+        end
+        if ctx.bytecodeFn ~= nil and ctx.cryptHashFn ~= nil then
+          local okBc0, bc0 = pcall(ctx.bytecodeFn, inst)
+          if okBc0 and type(bc0) == "string" and #bc0 > 0 then
+            local okH2, h2 = pcall(ctx.cryptHashFn, bc0, "md5")
+            if not (okH2 and type(h2) == "string" and h2 ~= "") then
+              local okH3, h3 = pcall(ctx.cryptHashFn, bc0)
+              if okH3 and type(h3) == "string" and h3 ~= "" then h2 = h3 else h2 = nil end
+            end
+            if type(h2) == "string" and h2 ~= "" then return "b:" .. h2, bc0 end
+          end
+        end
+        return nil, nil
+      end, keyTimeoutMs, "key")
+      if not finished then
+        ctx.scripts.keyRaceTimeouts = (ctx.scripts.keyRaceTimeouts or 0) + 1
+      elseif packedKey ~= nil and packedKey[1] == true and type(packedKey[2]) == "string" then
+        dedupeKey = packedKey[2]
+        if type(packedKey[3]) == "string" and #packedKey[3] > 0 then
+          capturedBc = packedKey[3]
+          capturedBcLen = #capturedBc
+          ctx.bytecodeFnWorks = true
+        end
+      end
+    end
+  end
+  if dedupeKey ~= nil and ctx.scriptDedupe ~= nil then
+    local cachedSrc = ctx.scriptDedupe[dedupeKey]
+    if cachedSrc ~= nil then
+      ctx.scripts.decompiled = ctx.scripts.decompiled + 1
+      ctx.scripts.dedupHits = (ctx.scripts.dedupHits or 0) + 1
+      return cachedSrc, "decompiled"
+    end
+  end
+  -- Negative-cache hit (A3 §1.4): a clone of a known-failed unique
+  -- regenerates its per-instance placeholder with the stored reason and
+  -- NO decompile race (one key race + at most one bytecode refetch for
+  -- embedding). Runs before template/budget/gate stages, so a closed
+  -- decompile gate can never placeholder a known-failed clone either.
+  if dedupeKey ~= nil and ctx.scriptNegative ~= nil then
+    local negEntry = ctx.scriptNegative[dedupeKey]
+    if negEntry ~= nil then
+      ctx.scripts.negativeHits = (ctx.scripts.negativeHits or 0) + 1
+      local negText, negKind = placeholder(negEntry.reason)
+      if ctx.saveBytecode then
+        -- Reuse bytecode retained in the negative entry (bounded, see
+        -- negativeStore) when its hash verifies; else refetch once.
+        if capturedBc == nil and type(negEntry.bc) == "string" and negEntry.bc ~= "" then
+          local retainedMd5 = computeBcMd5(negEntry.bc)
+          if negEntry.bcHash == nil or retainedMd5 == nil or retainedMd5 == negEntry.bcHash then
+            capturedBc = negEntry.bc
+            capturedBcLen = #capturedBc
+          end
+        end
+        if capturedBc == nil then captureBcOnce() end
+        if capturedBc ~= nil then
+          local negMd5 = computeBcMd5(capturedBc)
+          if negEntry.bcHash ~= nil and negMd5 ~= nil and negMd5 ~= negEntry.bcHash then
+            ctx.scripts.bytecodeFetchTimeouts = (ctx.scripts.bytecodeFetchTimeouts or 0) + 1
+          else
+            local embText = siEmbedBcPlaceholder(negEntry.reason)
+            if embText ~= nil then return embText, "placeholder" end
+          end
+        end
+      end
+      return negText, negKind
+    end
+  end
+  -- Template dedupe (placeholder fix): per-player clones share a relative
+  -- path under their Player ancestor (e.g. PlayerScripts/.../Abilities.X),
+  -- while getscripthash keys may be unique per clone and bytecode+hash
+  -- keying per instance is costly. Cheap key FIRST: relative path under
+  -- Player/root + class + name (no executor calls to build it). Reuse is
+  -- verified cheaply against a raced bytecode fetch (length, plus md5
+  -- when crypt.hash is proven); mismatch decompiles separately and marks
+  -- the template unsafe. Cache shares the bounded dedupe table (32MiB,
+  -- oldest-first eviction -- no wholesale clear on the clone path).
+  local function siTemplateKeyFor()
+    local parts = {}
+    local cur = inst
+    for _ = 1, 8 do
+      local parent = instanceParent(cur)
+      if parent == nil then break end
+      if instanceClass(parent) == "Player" then break end
+      if ctx.rootInst ~= nil and parent == ctx.rootInst then break end
+      table.insert(parts, 1, instanceName(cur))
+      cur = parent
+    end
+    if #parts == 0 then parts[1] = instanceName(inst) end
+    return className .. "|" .. table.concat(parts, "/")
+  end
+  local function siFetchBcIdentity()
+    -- Reuse bytecode retained by the key race (A3 §1.2) instead of
+    -- refetching; otherwise one raced fetch on the KEY pool (250ms,
+    -- skipped at pool >= 4 -> templateSkippedOrphanGate, no drain).
+    if capturedBc ~= nil then return capturedBcLen, computeBcMd5(capturedBc) end
+    if ctx.bytecodeFn == nil then return nil, nil end
+    if pruneOrphans("key") >= 4 then
+      ctx.scripts.templateSkippedOrphanGate = (ctx.scripts.templateSkippedOrphanGate or 0) + 1
+      return nil, nil
+    end
+    local finishedBc, packedBc = raceSpawn(function()
+      local okBc, bc = pcall(ctx.bytecodeFn, inst)
+      if not okBc or type(bc) ~= "string" then return nil, nil end
+      local h = nil
+      if ctx.cryptHashWorks and ctx.cryptHashFn ~= nil then
+        local okH, hv = pcall(ctx.cryptHashFn, bc, "md5")
+        if okH and type(hv) == "string" and hv ~= "" then h = hv end
+        if type(h) == "string" and #h == 16 then
+          local hp = {}
+          for hi = 1, 16 do hp[hi] = string.format("%02x", string.byte(h, hi)) end
+          h = table.concat(hp)
+        elseif type(h) == "string" and #h == 32 then
+          h = string.lower(h)
+        end
+      end
+      return #bc, h
+    end, 250, "key")
+    if finishedBc and packedBc ~= nil and packedBc[1] == true then
+      return packedBc[2], packedBc[3]
+    end
+    return nil, nil
+  end
+  local templateKey = siTemplateKeyFor()
+  local templateCacheKey = "t:" .. templateKey
+  local candBcLen, candBcHash = nil, nil
+  if ctx.scriptDedupe ~= nil and ctx.scriptTemplateMeta ~= nil
+    and not (ctx.scriptTemplateUnsafe ~= nil and ctx.scriptTemplateUnsafe[templateKey]) then
+    local meta = ctx.scriptTemplateMeta[templateKey]
+    local cachedTpl = ctx.scriptDedupe[templateCacheKey]
+    if meta ~= nil and cachedTpl ~= nil then
+      -- Template demotion (A3 §1.9): place-root singletons (99.97% at
+      -- place scale) skip the stage entirely; the second sighting of a
+      -- key engages verification. Verify is MANDATORY-HASH: the old
+      -- length-only pass (either hash nil) is abolished.
+      if ctx.scriptTemplateSeen == nil then ctx.scriptTemplateSeen = {} end
+      ctx.scriptTemplateSeen[templateKey] = (ctx.scriptTemplateSeen[templateKey] or 0) + 1
+      local templateSeenCount = ctx.scriptTemplateSeen[templateKey]
+      if ctx.isPlace and templateSeenCount < 2 then
+        ctx.scripts.templateSkippedDemoted = (ctx.scripts.templateSkippedDemoted or 0) + 1
+      else
+        candBcLen, candBcHash = siFetchBcIdentity()
+        if candBcLen ~= nil and meta.bcHash ~= nil and candBcHash ~= nil and candBcHash == meta.bcHash then
+          ctx.scripts.decompiled = ctx.scripts.decompiled + 1
+          ctx.scripts.templateHits = (ctx.scripts.templateHits or 0) + 1
+          return cachedTpl, "decompiled"
+        end
+        if candBcLen ~= nil then
+          if ctx.scriptTemplateUnsafe == nil then ctx.scriptTemplateUnsafe = {} end
+          ctx.scriptTemplateUnsafe[templateKey] = true
+        end
+      end
+    end
+  end
+  -- Per-script timeout budget allocation (A3 §1.6): fair-share allocMs
+  -- over the attempt-based estimator; rung-1 cap1 = min(1000, callerCap)
+  -- floor when allocMs is below it -- a smaller caller cap always wins
+  -- (the old max(200, allocMs) override silently raised sub-200ms caps
+  -- and replaced 3000ms caller caps with 200ms at place scale), and a
+  -- known-large (>64KiB captured) script gets a 2000ms floor when the
+  -- caller cap allows. Cache stages above already ran, so budget/gate
+  -- placeholders here can never deny a cache-servable clone.
+  local callerCap = ctx.perScriptTimeoutMs or SI_DEFAULT_SCRIPT_TIMEOUT_MS
+  local cap1 = callerCap
+  do
+    local remainingMs = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
+    local remainingScripts = (ctx.expectedScripts or 0) - ctx.scripts.total + 1
+    if remainingScripts < 1 then remainingScripts = 1 end
+    -- Allocate by estimated UNIQUE remaining sources (observed attempted
+    -- ratio, A3 §1.7), not instances or successes: a failure streak can
+    -- no longer collapse the ratio and inflate the cap to 3000ms/script.
+    local captures = ctx.scripts.total or 1
+    local ratio = 1
+    if captures > 16 then
+      ratio = (ctx.scripts.attempted or 0) / captures
+      if ratio < 0.02 then ratio = 0.02 end
+      if ratio > 1 then ratio = 1 end
+    end
+    local remainingUniques = math.max(1, math.floor(remainingScripts * ratio))
+    if remainingMs <= 0 then
+      if className == "Script" then return placeholder("server_only") end
+      return emitFailurePlaceholder("decompile_timeout_budget_exhausted")
+    end
+    local allocMs = math.floor(remainingMs / remainingUniques)
+    local floor1 = math.min(1000, callerCap)
+    if allocMs < floor1 then cap1 = floor1 else cap1 = math.min(allocMs, callerCap) end
+    if capturedBcLen ~= nil and capturedBcLen > 65536 then
+      cap1 = math.min(math.max(cap1, 2000), callerCap)
+    end
+    if remainingMs < cap1 then
+      if className == "Script" then return placeholder("server_only") end
+      return emitFailurePlaceholder("decompile_timeout_alloc_exceeded")
+    end
+  end
+  if not drainWait("decompile") then
+    if className == "Script" then return placeholder("server_only") end
+    return emitFailurePlaceholder("decompile_timeout_orphan_gate")
+  end
+  -- Attempt-based estimator (A3 §1.7): count distinct attempted uniques
+  -- BEFORE rung 1 spawns -- once per first-seen dedupeKey, once per
+  -- keyless capture (no set possible; conservative).
+  if dedupeKey ~= nil then
+    if ctx.scriptAttemptedKeys == nil then ctx.scriptAttemptedKeys = {} end
+    if not ctx.scriptAttemptedKeys[dedupeKey] then
+      ctx.scriptAttemptedKeys[dedupeKey] = true
+      ctx.scripts.attempted = (ctx.scripts.attempted or 0) + 1
+    end
+  else
+    ctx.scripts.attempted = (ctx.scripts.attempted or 0) + 1
+  end
+  local decompileFn = ctx.decompileFn
+  if decompileFn ~= nil then
+    -- Retry ladder (A3 §2.2): rung1 decompile(inst) at cap1; on TIMEOUT
+    -- only, capture bytecode once, then rung2 at 1s->3s ceiling and
+    -- rung3 at min(callerCap, 10s) when the caller cap unlocks them,
+    -- each gated on remainingMs > cap and a successful drain-wait.
+    -- A race that FINISHES with error/non-string/error-string is final
+    -- (decompile_failed, no further rungs). Bytecode overload honesty:
+    -- decompile(bytecode) is per-executor variance, never assumed -- a
+    -- rung-2/3 bytecode-mode race finishing <50ms with error/string
+    -- increments bytecodeRetryUnsupported; at 3 the breaker flips the
+    -- export to decompile(inst) for all later attempts. A timeout in
+    -- bytecode-mode proves nothing and does not trip the breaker.
+    local cap2 = 0
+    if callerCap > 1000 then cap2 = math.min(3000, callerCap) end
+    local cap3 = 0
+    if callerCap > 3000 then cap3 = math.min(callerCap, 10000) end
+    local rungCaps = { cap1, cap2, cap3 }
+    local packed = nil
+    local succeeded = false
+    local finalReason = nil
+    local finalStoreNegative = true
+    for rung = 1, 3 do
+      local rungCap = rungCaps[rung]
+      if rungCap <= 0 then
+        if rung == 1 then finalReason = "decompile_timeout_race" end
+        break
+      end
+      if rung > 1 then
+        local remainingNow = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
+        if remainingNow <= rungCap then
+          finalReason = "decompile_timeout_alloc_exceeded"
+          finalStoreNegative = false
+          break
+        end
+        if not drainWait("decompile") then
+          finalReason = "decompile_timeout_orphan_gate"
+          finalStoreNegative = false
+          break
+        end
+      end
+      local useBc = false
+      local decompileArg = inst
+      if rung > 1 and capturedBc ~= nil and not ctx.bcRetryUnsupported then
+        useBc = true
+        decompileArg = capturedBc
+      end
+      if useBc then ctx.scripts.bytecodeRetryAttempts = (ctx.scripts.bytecodeRetryAttempts or 0) + 1 end
+      ctx.scripts.attemptsTotal = (ctx.scripts.attemptsTotal or 0) + 1
+      if ctx.scripts.attemptsByRung ~= nil then
+        ctx.scripts.attemptsByRung[rung] = (ctx.scripts.attemptsByRung[rung] or 0) + 1
+      end
+      local raceStartMs = osClockMs()
+      local finished, packedRung = raceSpawn(function()
+        return decompileFn(decompileArg)
+      end, rungCap, "decompile")
+      if finished then
+        local raceDurMs = osClockMs() - raceStartMs
+        sampleDecompileDuration(raceDurMs)
+        if packedRung ~= nil and packedRung[1] == true and type(packedRung[2]) == "string" and not siLooksLikeDecompileError(packedRung[2]) then
+          if ctx.scripts.successesByRung ~= nil then
+            ctx.scripts.successesByRung[rung] = (ctx.scripts.successesByRung[rung] or 0) + 1
+          end
+          if useBc then
+            ctx.scripts.bytecodeRetrySuccess = (ctx.scripts.bytecodeRetrySuccess or 0) + 1
+          end
+          packed = packedRung
+          succeeded = true
+          break
+        end
+        if useBc and raceDurMs < 50 then
+          ctx.scripts.bytecodeRetryUnsupported = (ctx.scripts.bytecodeRetryUnsupported or 0) + 1
+          if ctx.scripts.bytecodeRetryUnsupported >= 3 then ctx.bcRetryUnsupported = true end
+        end
+        finalReason = "decompile_failed"
+        break
+      end
+      ctx.decompileCensoredTimeouts = (ctx.decompileCensoredTimeouts or 0) + 1
+      finalReason = "decompile_timeout_race"
+      if rung == 1 then captureBcOnce() end
+    end
+    if succeeded and packed ~= nil then
+      ctx.scripts.decompiled = ctx.scripts.decompiled + 1
+      ctx.scripts.uniquesSeen = (ctx.scripts.uniquesSeen or 0) + 1
+      local srcOut = siSwapDecompilerHeader(packed[2])
+      -- Shared bounded cache (hash + template entries), 32MiB cap sized
+      -- to the unique working set (~3.3k uniques/11.7MB live-measured),
+      -- oldest-first eviction via insertion-order head pointer: never
+      -- wholesale-clear on the clone path.
+      local function siStoreCache(cacheKey)
+        local capBytes = 33554432
+        if #srcOut > capBytes then return end
+        if ctx.scriptDedupe[cacheKey] == nil then
+          if ctx.scriptDedupeOrder == nil then ctx.scriptDedupeOrder = {} end
+          ctx.scriptDedupeOrder[#ctx.scriptDedupeOrder + 1] = cacheKey
+          ctx.scriptDedupeBytes = (ctx.scriptDedupeBytes or 0) + #srcOut
+        end
+        ctx.scriptDedupe[cacheKey] = srcOut
+        while (ctx.scriptDedupeBytes or 0) > capBytes do
+          local head = ctx.scriptDedupeHead or 1
+          local victim = ctx.scriptDedupeOrder[head]
+          if victim == nil then break end
+          ctx.scriptDedupeHead = head + 1
+          local vlen = ctx.scriptDedupe[victim]
+          if vlen ~= nil and victim ~= cacheKey then
+            ctx.scriptDedupeBytes = ctx.scriptDedupeBytes - #vlen
+            ctx.scriptDedupe[victim] = nil
+            if string.sub(victim, 1, 2) == "t:" and ctx.scriptTemplateMeta ~= nil then
+              ctx.scriptTemplateMeta[string.sub(victim, 3)] = nil
+            end
+          end
+        end
+      end
+      if dedupeKey ~= nil and ctx.scriptDedupe ~= nil then
+        siStoreCache(dedupeKey)
+      end
+      if ctx.scriptDedupe ~= nil and not (ctx.scriptTemplateUnsafe ~= nil and ctx.scriptTemplateUnsafe[templateKey]) then
+        local storeBcLen, storeBcHash = candBcLen, candBcHash
+        if storeBcLen == nil then
+          storeBcLen, storeBcHash = siFetchBcIdentity()
+        end
+        -- Mandatory-hash store (A3 §1.9): template meta/cache entries are
+        -- written only when a bytecode hash was proven this capture.
+        if type(storeBcLen) == "number" and storeBcLen > 0 and storeBcHash ~= nil then
+          if ctx.scriptTemplateMeta == nil then ctx.scriptTemplateMeta = {} end
+          ctx.scriptTemplateMeta[templateKey] = { bcLen = storeBcLen, bcHash = storeBcHash }
+          siStoreCache(templateCacheKey)
+        end
+      end
+      return srcOut, "decompiled"
+    end
+    -- Final failure: negative-store (hash-keyed only; gate/alloc stops
+    -- store nothing so the next clone retries fresh), then embed
+    -- bytecode when saveBytecodeIfNoDecompile opted in (A3 §1.10) --
+    -- this is the path that makes the old :10941 flag inertness gone:
+    -- embed works WITH a decompiler present, on failure only.
+    -- bytecodeMode's raw-bytecode-as-Source path below is unchanged and
+    -- remains the only counter for scripts.bytecodeStored.
+    if finalReason == nil then finalReason = "decompile_timeout_race" end
+    if className == "Script" and (finalReason == "decompile_failed" or finalReason == "decompile_timeout_alloc_exceeded" or finalReason == "decompile_timeout_orphan_gate") then
+      return placeholder("server_only")
+    end
+    local finalText, finalKind = emitFailurePlaceholder(finalReason)
+    if finalStoreNegative then
+      if dedupeKey ~= nil then
+        local retainBc = nil
+        if ctx.saveBytecode then retainBc = capturedBc end
+        negativeStore(dedupeKey, { reason = finalReason, bcHash = computeBcMd5(capturedBc), bcLen = capturedBcLen, bc = retainBc })
+      else
+        ctx.scripts.negativeSkippedNoKey = (ctx.scripts.negativeSkippedNoKey or 0) + 1
+      end
+    end
+    return finalText, finalKind
+  end
+  if ctx.bytecodeMode and ctx.bytecodeFn ~= nil then
+    local okBc, bc = pcall(ctx.bytecodeFn, inst)
+    if okBc and type(bc) == "string" then
+      ctx.scripts.bytecodeStored = ctx.scripts.bytecodeStored + 1
+      return bc, "bytecode"
+    end
+    if className == "Script" then return placeholder("server_only") end
+    return emitFailurePlaceholder("decompile_failed")
+  end
+  if className == "Script" then return placeholder("server_only") end
+  return emitFailurePlaceholder("decompile_unavailable")
+end
+
+-- GENERATED from rojo-rbx/rbx-dom@9b2a1d286a23f997e2f106b66132842b02408275 database.json + patches/*.yml (MIT, The Rojo Developers) by scripts/gen-saveinstance-db.mjs — do not edit by hand. See attribution.md.
+-- Compact subset: {[class]={service,superclass,{{serial,typeHex,readName?,hidden?},...ownProps}}} Tier0/1 + services + ancestors; superclass chain merged at load.
+local SI_DB={
+["AccountService"]={1,"Instance",{}},
+["AchievementService"]={1,"Instance",{}},
+["ActivityHistoryEventService"]={1,"Instance",{}},
+["AdGui"]={0,"SurfaceGuiBase",{{"AdShape","12"},{"EnableVideoAds","02"},{"FallbackImageContent","22"}}},
+["AdService"]={1,"Instance",{}},
+["AlignOrientation"]={0,"Constraint",{{"AlignType","12"},{"CFrame","10"},{"MaxAngularVelocity","04"},{"MaxTorque","04"},{"Mode","12"},{"PrimaryAxisOnly","02"},{"ReactionTorqueEnabled","02"},{"Responsiveness","04"},{"RigidityEnabled","02"}}},
+["AlignPosition"]={0,"Constraint",{{"ApplyAtCenterOfMass","02"},{"ForceLimitMode","12"},{"ForceRelativeTo","12"},{"MaxAxesForce","0e"},{"MaxForce","04"},{"MaxVelocity","04"},{"Mode","12"},{"Position","0e"},{"ReactionForceEnabled","02"},{"Responsiveness","04"},{"RigidityEnabled","02"}}},
+["AnalyticsService"]={1,"Instance",{{"ApiKey","01"}}},
+["AngularVelocity"]={0,"Constraint",{{"AngularVelocity","0e"},{"MaxTorque","04"},{"ReactionTorqueEnabled","02"},{"RelativeTo","12"}}},
+["AnimatedImageService"]={1,"Instance",{}},
+["Animation"]={0,"Instance",{{"AnimationContent","22"}}},
+["AnimationClipProvider"]={1,"Instance",{}},
+["AnimationConstraint"]={0,"Constraint",{{"AngularDamping","04"},{"AngularStrength","04"},{"IsKinematic","02"},{"LinearDamping","04"},{"LinearStrength","04"},{"MaxForce","04"},{"MaxTorque","04"},{"Transform","10"}}},
+["AnimationFromVideoCreatorService"]={1,"Instance",{}},
+["AnimationFromVideoCreatorStudioService"]={1,"Instance",{}},
+["Animator"]={0,"Instance",{{"PreferLodEnabled","02"}}},
+["AnnotationsService"]={1,"Instance",{}},
+["AppAgeSignalsService"]={1,"Instance",{}},
+["AppLifecycleObserverService"]={1,"Instance",{}},
+["AppRatingPromptService"]={1,"Instance",{}},
+["AppStorageService"]={1,"LocalStorageService",{}},
+["AppUpdateService"]={1,"Instance",{}},
+["AssetCounterService"]={1,"Instance",{}},
+["AssetDeliveryProxy"]={1,"Instance",{{"Interface","01"},{"Port","03"},{"StartServer","02"}}},
+["AssetImportService"]={1,"Instance",{}},
+["AssetManagerService"]={1,"Instance",{}},
+["AssetQualityService"]={1,"Instance",{}},
+["AssetService"]={1,"Instance",{{"AllowInsertFreeAssets","02"}}},
+["Atmosphere"]={0,"Instance",{{"Color","0c"},{"Decay","0c"},{"Density","04"},{"Glare","04"},{"Haze","04"},{"Offset","04"},{"StartDistance","04"}}},
+["Attachment"]={0,"Instance",{{"CFrame","10"},{"Visible","02"}}},
+["AudioFocusService"]={1,"Instance",{}},
+["AuroraScript"]={0,"LuaSourceContainer",{{"AuroraScriptBindingsSerialize","01",1},{"EnableCulling","02"},{"EnableLOD","02"},{"LODCriticality","03"},{"Priority","03"},{"Source","01"}}},
+["AuroraScriptService"]={1,"Instance",{}},
+["AuroraService"]={1,"Instance",{{"HashRoundingPoint","05"},{"IgnoreRotation","02"},{"LockStepIdOffset","02"},{"RollbackOffset","03"}}},
+["AuthService"]={1,"Instance",{}},
+["AvatarChatService"]={1,"Instance",{}},
+["AvatarCreationService"]={1,"Instance",{}},
+["AvatarEditorService"]={1,"Instance",{}},
+["AvatarImportService"]={1,"Instance",{}},
+["AvatarSettings"]={1,"Instance",{{"RulesSchemaVersion","03"}}},
+["BackendReplicatedStorage"]={1,"Instance",{}},
+["BackendServerScriptService"]={1,"Instance",{}},
+["BackendServerStorage"]={1,"Instance",{}},
+["BadgeService"]={1,"Instance",{}},
+["BallSocketConstraint"]={0,"Constraint",{{"LimitsEnabled","02"},{"MaxFrictionTorqueXml","04",1},{"Radius","04"},{"Restitution","04"},{"TwistLimitsEnabled","02"},{"TwistLowerAngle","04"},{"TwistUpperAngle","04"},{"UpperAngle","04"}}},
+["BasePart"]={0,"PVInstance",{{"Anchored","02"},{"AudioCanCollide","02"},{"BackParamA","04",1},{"BackParamB","04",1},{"BackSurface","12"},{"BackSurfaceInput","12",1},{"BottomParamA","04",1},{"BottomParamB","04",1},{"BottomSurface","12"},{"BottomSurfaceInput","12",1},{"CFrame","10"},{"CanCollide","02"},{"CanQuery","02"},{"CanTouch","02"},{"CastShadow","02"},{"CollisionGroup","01"},{"CollisionGroupId","03"},{"CustomPhysicalProperties","19"},{"EnableFluidForces","02"},{"FrontParamA","04",1},{"FrontParamB","04",1},{"FrontSurface","12"},{"FrontSurfaceInput","12",1},{"LeftParamA","04",1},{"LeftParamB","04",1},{"LeftSurface","12"},{"LeftSurfaceInput","12",1},{"Locked","02"},{"Massless","02"},{"Material","12"},{"MaterialVariantSerialized","01","MaterialVariant"},{"PivotOffset","10"},{"Reflectance","04"},{"RightParamA","04",1},{"RightParamB","04",1},{"RightSurface","12"},{"RightSurfaceInput","12",1},{"RootPriority","03"},{"RotVelocity","0e",1},{"size","0e","Size"},{"TopParamA","04",1},{"TopParamB","04",1},{"TopSurface","12"},{"TopSurfaceInput","12",1},{"Transparency","04"},{"Velocity","0e",1},{"Color","1a","Color3uint8",1}}},
+["BasePlayerGui"]={0,"Instance",{}},
+["BaseScript"]={0,"LuaSourceContainer",{{"Disabled","02"},{"LinkedSource","01"},{"RunContext","12"}}},
+["Beam"]={0,"Instance",{{"Attachment0","13"},{"Attachment1","13"},{"Brightness","04"},{"Color","16"},{"CurveSize0","04"},{"CurveSize1","04"},{"Enabled","02"},{"FaceCamera","02"},{"LightEmission","04"},{"LightInfluence","04"},{"Segments","03"},{"TextureContent","22"},{"TextureLength","04"},{"TextureMode","12"},{"TextureSpeed","04"},{"Transparency","15"},{"Width0","04"},{"Width1","04"},{"ZOffset","04"}}},
+["BillboardGui"]={0,"LayerCollector",{{"Active","02"},{"Adornee","13"},{"AlwaysOnTop","02"},{"Brightness","04"},{"ClipsDescendants","02"},{"DistanceLowerLimit","04"},{"DistanceUpperLimit","04"},{"ExtentsOffset","0e"},{"ExtentsOffsetWorldSpace","0e"},{"LightInfluence","04"},{"MaxDistance","04"},{"PlayerToHideFrom","13"},{"Size","07"},{"SizeOffset","0d"},{"StudsOffset","0e"},{"StudsOffsetWorldSpace","0e"}}},
+["BinaryStringValue"]={0,"ValueBase",{{"Value","01",1}}},
+["BloomEffect"]={0,"PostEffect",{{"Intensity","04"},{"Size","04"},{"Threshold","04"}}},
+["BlurEffect"]={0,"PostEffect",{{"Size","04"}}},
+["Bone"]={0,"Attachment",{}},
+["BoolValue"]={0,"ValueBase",{{"Value","02"}}},
+["BranchService"]={1,"Instance",{{"MergeSessionBlob","01",1}}},
+["BrickColorValue"]={0,"ValueBase",{{"Value","0b"}}},
+["BrowserService"]={1,"Instance",{}},
+["BugReporterService"]={1,"Instance",{}},
+["CFrameValue"]={0,"ValueBase",{{"Value","10"}}},
+["CSGDictionaryService"]={1,"FlyweightService",{}},
+["CacheableContentProvider"]={1,"Instance",{}},
+["CallingService"]={1,"Instance",{}},
+["CalloutService"]={1,"Instance",{}},
+["Camera"]={0,"PVInstance",{{"CFrame","10"},{"CameraSubject","13"},{"CameraType","12"},{"FieldOfView","04"},{"FieldOfViewMode","12"},{"Focus","10"},{"HeadLocked","02"},{"HeadScale","04"},{"OrthographicMode","12"},{"OrthographicSize","04"},{"ProjectionType","12"},{"VRTiltAndRollEnabled","02"},{"ViewStretch","04"}}},
+["CanvasGroup"]={0,"GuiObject",{{"GroupColor3","0c"},{"GroupTransparency","04"}}},
+["CaptureService"]={1,"Instance",{}},
+["ChangeHistoryService"]={1,"Instance",{}},
+["ChangeHistoryStreamingService"]={1,"Instance",{}},
+["Chat"]={1,"Instance",{{"BubbleChatEnabled","02"},{"IsAutoMigrated","02",1},{"LoadDefaultChat","02"}}},
+["ClientStorageService"]={1,"Instance",{}},
+["CloudCRUDService"]={1,"Instance",{}},
+["CloudClientService"]={1,"Instance",{{"RobloxRealityFilterEnabled","02"}}},
+["CloudExecutionService"]={1,"Instance",{}},
+["ClusterPacketCache"]={1,"Instance",{}},
+["CollaboratorsService"]={1,"Instance",{}},
+["CollectionService"]={1,"Instance",{}},
+["Color3Value"]={0,"ValueBase",{{"Value","0c"}}},
+["ColorCorrectionEffect"]={0,"PostEffect",{{"Brightness","04"},{"ColorLutContent","22"},{"ColorLutIntensity","04"},{"Contrast","04"},{"Saturation","04"},{"TintColor","0c"}}},
+["ColorGradingEffect"]={0,"PostEffect",{{"TonemapperPreset","12"}}},
+["CommerceService"]={1,"Instance",{}},
+["ComputeFunctionEditingService"]={1,"Instance",{}},
+["ComputeFunctionService"]={1,"Instance",{}},
+["ConfigService"]={1,"Instance",{}},
+["ConfigureServerService"]={1,"Instance",{}},
+["ConnectivityService"]={1,"Instance",{}},
+["Constraint"]={0,"Instance",{{"Attachment0","13"},{"Attachment1","13"},{"Color","0b"},{"Enabled","02"},{"Visible","02"}}},
+["ContentProvider"]={1,"Instance",{}},
+["ContextActionService"]={1,"Instance",{}},
+["ControllerService"]={1,"Instance",{}},
+["CookiesService"]={1,"Instance",{}},
+["CoreGui"]={1,"BasePlayerGui",{{"SelectionImageObject","13"}}},
+["CoreGuiConfiguration"]={1,"Instance",{{"CapturesViewConfiguration","13"},{"PlayerListConfiguration","13"},{"SelfViewConfiguration","13"}}},
+["CorePackages"]={1,"Instance",{}},
+["CoreScript"]={0,"BaseScript",{}},
+["CoreScriptDebuggingManagerHelper"]={1,"Instance",{}},
+["CoreScriptSyncService"]={1,"Instance",{}},
+["CornerWedgePart"]={0,"BasePart",{}},
+["CreationDBService"]={1,"Instance",{}},
+["CreatorStoreService"]={1,"Instance",{}},
+["CrossDMCommandService"]={1,"Instance",{}},
+["CrossDMScriptChangeListener"]={1,"Instance",{}},
+["CylindricalConstraint"]={0,"SlidingBallConstraint",{{"AngularActuatorType","12"},{"AngularLimitsEnabled","02"},{"AngularResponsiveness","04"},{"AngularRestitution","04"},{"AngularSpeed","04"},{"AngularVelocity","04"},{"InclinationAngle","04"},{"LowerAngle","04"},{"MotorMaxAngularAcceleration","04"},{"MotorMaxTorque","04"},{"RotationAxisVisible","02"},{"ServoMaxTorque","04"},{"SoftlockAngularServoUponReachingTarget","02"},{"TargetAngle","04"},{"UpperAngle","04"}}},
+["DataModel"]={0,"ServiceProvider",{}},
+["DataModelChangeLogService"]={1,"Instance",{}},
+["DataStoreService"]={1,"Instance",{{"AutomaticRetry","02"},{"LegacyNamingScheme","02",1}}},
+["Debris"]={1,"Instance",{{"MaxItems","03"}}},
+["DebugSettings"]={1,"Instance",{{"IsScriptStackTracingEnabled","02"},{"ReportSoundWarnings","02"},{"TickCountPreciseOverride","12"}}},
+["DebuggablePluginWatcher"]={1,"Instance",{}},
+["DebuggerConnectionManager"]={1,"Instance",{{"Timeout","05",1}}},
+["DebuggerManager"]={1,"Instance",{}},
+["DebuggerUIService"]={1,"Instance",{}},
+["Decal"]={0,"FaceInstance",{{"AutoLocalize","02"},{"Color3","0c"},{"EmissiveMaskContent","22"},{"EmissiveStrength","04"},{"EmissiveTint","0c"},{"MetalnessMapContent","22"},{"NormalMapContent","22"},{"ResampleMode","12"},{"Rotation","04"},{"RoughnessMapContent","22"},{"TextureContent","22"},{"TexturePackContent","22"},{"TexturePackMetadata","01",1},{"Transparency","04"},{"UVOffset","0d"},{"UVScale","0d"},{"ZIndex","03"}}},
+["DeferredAssetManagerService"]={1,"Instance",{{"JoiningPlaceId","1b"},{"JoiningUniverseId","1b"},{"PregameLoadingScreenOnly","02"}}},
+["DepthOfFieldEffect"]={0,"PostEffect",{{"FarIntensity","04"},{"FocusDistance","04"},{"InFocusRadius","04"},{"NearIntensity","04"}}},
+["DesignFoundationsService"]={1,"Instance",{}},
+["DeviceDisplayService"]={1,"Instance",{}},
+["DeviceIdService"]={1,"Instance",{}},
+["DockWidgetPluginGui"]={0,"PluginGui",{}},
+["DoubleConstrainedValue"]={0,"ValueBase",{{"MaxValue","05"},{"MinValue","05"},{"value","05",1}}},
+["DraftsService"]={1,"Instance",{}},
+["DraggerService"]={1,"Instance",{}},
+["DynamicRotate"]={0,"JointInstance",{{"BaseAngle","04"}}},
+["EditableService"]={1,"Instance",{}},
+["EditorSourceService"]={1,"Instance",{}},
+["EncodingService"]={1,"Instance",{}},
+["EventIngestService"]={1,"Instance",{}},
+["ExampleV2Service"]={1,"Instance",{}},
+["ExperienceAuthService"]={1,"Instance",{}},
+["ExperienceNotificationService"]={1,"Instance",{}},
+["ExperienceService"]={1,"Instance",{}},
+["ExperienceStateCaptureService"]={1,"Instance",{}},
+["ExperienceStateRecordingService"]={1,"Instance",{}},
+["ExplorerServiceVisibilityService"]={1,"Instance",{}},
+["ExternalIdentityService"]={1,"Instance",{}},
+["FaceAnimatorService"]={1,"Instance",{}},
+["FaceInstance"]={0,"Instance",{{"Face","12"}}},
+["FacialAgeEstimationService"]={1,"Instance",{}},
+["FacialAnimationRecordingService"]={1,"Instance",{}},
+["FacialAnimationStreamingServiceV2"]={1,"Instance",{{"ServiceState","03",1}}},
+["FeatureMatchingService"]={1,"Instance",{}},
+["FeatureRestrictionManager"]={1,"Instance",{}},
+["FileManagerService"]={1,"Instance",{}},
+["FilePickerService"]={1,"Instance",{}},
+["FileSyncReplicationService"]={1,"Instance",{}},
+["Fire"]={0,"Instance",{{"Color","0c"},{"Enabled","02"},{"heat_xml","04","Heat"},{"SecondaryColor","0c"},{"size_xml","04","Size"},{"TimeScale","04"}}},
+["FlagStand"]={0,"Part",{{"TeamColor","0b"}}},
+["FlagStandService"]={1,"Instance",{}},
+["FlyweightService"]={1,"Instance",{}},
+["Folder"]={0,"Instance",{{"ExplorerIconContent","22"},{"IconTint","0c"}}},
+["FormFactorPart"]={0,"BasePart",{{"formFactorRaw","12","FormFactor"}}},
+["Frame"]={0,"GuiObject",{{"Style","12"}}},
+["FriendService"]={1,"Instance",{}},
+["FriendsCallingService"]={1,"Instance",{}},
+["GameDownloaderService"]={1,"Instance",{}},
+["GamePassService"]={1,"Instance",{}},
+["GameSettings"]={1,"Instance",{{"VideoCaptureEnabled","02"}}},
+["GamepadService"]={1,"Instance",{{"GamepadCursorEnabled","02"}}},
+["GeneratedFolder"]={0,"Folder",{}},
+["GenerationService"]={1,"Instance",{}},
+["GenericChallengeService"]={1,"Instance",{}},
+["Geometry"]={1,"Instance",{}},
+["GeometryService"]={1,"Instance",{}},
+["Glue"]={0,"JointInstance",{{"F0","0e"},{"F1","0e"},{"F2","0e"},{"F3","0e"}}},
+["GongService"]={1,"Instance",{}},
+["GroupService"]={1,"Instance",{}},
+["GuiBase"]={0,"Instance",{}},
+["GuiBase2d"]={0,"GuiBase",{{"AutoLocalize","02"},{"RootLocalizationTable","13"},{"SelectionBehaviorDown","12"},{"SelectionBehaviorLeft","12"},{"SelectionBehaviorRight","12"},{"SelectionBehaviorUp","12"},{"SelectionGroup","02"}}},
+["GuiButton"]={0,"GuiObject",{{"AutoButtonColor","02"},{"HoverHapticEffect","13"},{"Modal","02"},{"PressHapticEffect","13"},{"Selected","02"},{"Style","12"}}},
+["GuiLabel"]={0,"GuiObject",{}},
+["GuiMain"]={0,"ScreenGui",{}},
+["GuiObject"]={0,"GuiBase2d",{{"Active","02"},{"AnchorPoint","0d"},{"AutomaticSize","12"},{"BackgroundColor3","0c"},{"BackgroundTransparency","04"},{"BorderColor3","0c"},{"BorderMode","12"},{"BorderSizePixel","03"},{"ClipsDescendants","02"},{"Draggable","02"},{"Interactable","02"},{"LayoutOrder","03"},{"NextSelectionDown","13"},{"NextSelectionLeft","13"},{"NextSelectionRight","13"},{"NextSelectionUp","13"},{"Position","07"},{"Rotation","04"},{"Selectable","02"},{"SelectionImageObject","13"},{"SelectionOrder","03"},{"Sink","12",1},{"Size","07"},{"SizeConstraint","12"},{"Visible","02"},{"ZIndex","03"}}},
+["GuiService"]={1,"Instance",{{"AutoSelectGuiEnabled","02"},{"DisplayScalingMode","12",1},{"GuiNavigationEnabled","02"},{"SelectedObject","13"}}},
+["GuidRegistryService"]={1,"Instance",{}},
+["HSRDataContentProvider"]={1,"CacheableContentProvider",{}},
+["HapticService"]={1,"Instance",{}},
+["HarmonyService"]={1,"Instance",{}},
+["HeapProfilerService"]={1,"Instance",{}},
+["HeatmapQueryService"]={1,"Instance",{}},
+["HeatmapService"]={1,"Instance",{}},
+["HeightmapImporterService"]={1,"Instance",{}},
+["HiddenPlayerService"]={1,"Instance",{}},
+["HingeConstraint"]={0,"Constraint",{{"ActuatorType","12"},{"AngularResponsiveness","04"},{"AngularSpeed","04"},{"AngularVelocity","04"},{"LimitsEnabled","02"},{"LowerAngle","04"},{"MotorMaxAcceleration","04"},{"MotorMaxTorque","04"},{"Radius","04"},{"Restitution","04"},{"ServoMaxTorque","04"},{"SoftlockServoUponReachingTarget","02"},{"TargetAngle","04"},{"UpperAngle","04"}}},
+["Hopper"]={1,"Instance",{}},
+["HttpRbxApiService"]={1,"Instance",{}},
+["HttpService"]={1,"Instance",{{"HttpEnabled","02"}}},
+["Humanoid"]={0,"Instance",{{"AutoJumpEnabled","02"},{"AutoRotate","02"},{"AutomaticScalingEnabled","02"},{"BreakJointsOnDeath","02"},{"CollisionType","12"},{"DisplayDistanceType","12"},{"DisplayName","01"},{"EvaluateStateMachine","02"},{"HealthDisplayDistance","04"},{"HealthDisplayType","12"},{"Health_XML","04",1},{"HipHeight","04"},{"InternalBodyScale","0e",1},{"InternalHeadScale","04",1},{"JumpHeight","04"},{"JumpPower","04"},{"MaxHealth","04"},{"MaxSlopeAngle","04"},{"NameDisplayDistance","04"},{"NameOcclusion","12"},{"RequiresNeck","02"},{"RigType","12"},{"UseJumpPower","02"},{"WalkSpeed","04"}}},
+["ILegacyStudioBridge"]={1,"Instance",{}},
+["IXPService"]={1,"Instance",{}},
+["ImageButton"]={0,"GuiButton",{{"HoverImageContent","22"},{"ImageColor3","0c"},{"ImageContent","22"},{"ImageRectOffset","0d"},{"ImageRectSize","0d"},{"ImageTransparency","04"},{"PressedImageContent","22"},{"ResampleMode","12"},{"ScaleType","12"},{"SliceCenter","18"},{"SliceScale","04"},{"TileSize","07"}}},
+["ImageLabel"]={0,"GuiLabel",{{"ImageColor3","0c"},{"ImageContent","22"},{"ImageRectOffset","0d"},{"ImageRectSize","0d"},{"ImageTransparency","04"},{"ResampleMode","12"},{"ScaleType","12"},{"SliceCenter","18"},{"SliceScale","04"},{"TileSize","07"}}},
+["ImageScreenCaptureService"]={1,"Instance",{}},
+["IncrementalPatchBuilder"]={1,"Instance",{{"AddPathsToBundle","02"},{"BuildDebouncePeriod","05"},{"HighCompression","02"},{"SerializePatch","02"},{"UseFileLevelCompressionInsteadOfChunk","02"},{"ZstdCompression","02"}}},
+["InputActionLabel"]={0,"GuiObject",{{"FontFace","20"},{"ImageColor3","0c"},{"ImageTransparency","04"},{"InputAction","13"},{"TextColor3","0c"},{"TextSize","04"},{"TextTransparency","04"},{"TextWrapped","02"},{"TextXAlignment","12"},{"TextYAlignment","12"}}},
+["InputDebugService"]={1,"Instance",{}},
+["InputReplayService"]={1,"Instance",{}},
+["InsertService"]={1,"Instance",{{"AllowInsertFreeModels","02"}}},
+["Instance"]={0,"Object",{{"archivable","02","Archivable"},{"HistoryId","1f",1},{"Name","01"},{"DefinesCapabilities","02","Sandboxed"},{"SourceAssetId","1b",1},{"UniqueId","1f"}}},
+["InstanceExtensionsService"]={1,"Instance",{}},
+["InstanceFileSyncService"]={1,"Instance",{}},
+["InstanceRegistryService"]={1,"Instance",{}},
+["IntConstrainedValue"]={0,"ValueBase",{{"MaxValue","1b"},{"MinValue","1b"},{"value","1b",1}}},
+["IntValue"]={0,"ValueBase",{{"Value","1b"}}},
+["IntegrityService"]={1,"Instance",{}},
+["IntentService"]={1,"Instance",{}},
+["InternalMessagingService"]={1,"Instance",{}},
+["InternalMessagingServiceVerifier"]={1,"Instance",{}},
+["InternalSyncService"]={1,"Instance",{}},
+["IntersectOperation"]={0,"PartOperation",{}},
+["JointInstance"]={0,"Instance",{{"C0","10"},{"C1","10"},{"Enabled","02"},{"Part0","13"},{"Part1","13"}}},
+["JointsService"]={1,"Instance",{}},
+["KeyboardService"]={1,"Instance",{}},
+["KeyframeSequenceProvider"]={1,"Instance",{}},
+["LanguageService"]={1,"Instance",{}},
+["LayerCollector"]={0,"GuiBase2d",{{"Enabled","02"},{"InputSinkEnabled","12"},{"ResetOnSpawn","02"},{"ZIndexBehavior","12"}}},
+["LegacyStudioBridge"]={1,"ILegacyStudioBridge",{}},
+["Light"]={0,"Instance",{{"Brightness","04"},{"Color","0c"},{"Enabled","02"},{"Shadows","02"}}},
+["Lighting"]={1,"Instance",{{"Ambient","0c"},{"AmbientOcclusionIntensity","04"},{"Brightness","04"},{"ClockTime","04"},{"ColorShift_Bottom","0c"},{"ColorShift_Top","0c"},{"EnvironmentDiffuseScale","04"},{"EnvironmentSpecularScale","04"},{"ExposureCompensation","04"},{"ExtendLightRangeTo120","12",1},{"FogColor","0c"},{"FogEnd","04"},{"FogStart","04"},{"GeographicLatitude","04"},{"GlobalShadows","02"},{"LightAttenuationMode","12"},{"LightingStyle","12"},{"OutdoorAmbient","0c"},{"Outlines","02"},{"PrioritizeLightingQuality","02"},{"ShadowSoftness","04"},{"Technology","12"},{"TimeOfDay","01"}}},
+["LineForce"]={0,"Constraint",{{"ApplyAtCenterOfMass","02"},{"InverseSquareLaw","02"},{"Magnitude","04"},{"MaxForce","04"},{"ReactionForceEnabled","02"}}},
+["LinearVelocity"]={0,"Constraint",{{"ForceLimitMode","12"},{"ForceLimitsEnabled","02"},{"LineDirection","0e"},{"LineVelocity","04"},{"MaxAxesForce","0e"},{"MaxForce","04"},{"MaxPlanarAxesForce","0d"},{"PlaneVelocity","0d"},{"PrimaryTangentAxis","0e"},{"ReactionForceEnabled","02"},{"RelativeTo","12"},{"SecondaryTangentAxis","0e"},{"VectorVelocity","0e"},{"VelocityConstraintMode","12"}}},
+["LinkedInstanceService"]={1,"Instance",{}},
+["LinkingService"]={1,"Instance",{}},
+["LiveScriptingService"]={1,"Instance",{}},
+["LiveSyncService"]={1,"Instance",{}},
+["LoadedFileService"]={1,"Instance",{}},
+["LocalScript"]={0,"Script",{}},
+["LocalStorageService"]={1,"Instance",{}},
+["LocalizationService"]={1,"Instance",{}},
+["LodDataService"]={1,"Instance",{}},
+["LogReporterService"]={1,"Instance",{}},
+["LogService"]={1,"Instance",{}},
+["LoginService"]={1,"Instance",{}},
+["LuaSettings"]={1,"Instance",{}},
+["LuaSourceContainer"]={0,"Instance",{{"ScriptGuid","01",1}}},
+["LuaWebService"]={1,"Instance",{}},
+["LuauExpressionService"]={1,"Instance",{}},
+["LuauScriptAnalyzerService"]={1,"Instance",{}},
+["MLModelDeliveryService"]={1,"Instance",{}},
+["MLService"]={1,"Instance",{}},
+["ManualGlue"]={0,"ManualSurfaceJointInstance",{}},
+["ManualSurfaceJointInstance"]={0,"JointInstance",{}},
+["ManualWeld"]={0,"ManualSurfaceJointInstance",{}},
+["MarketplaceService"]={1,"Instance",{}},
+["MatchmakingService"]={1,"Instance",{}},
+["MaterialGenerationService"]={1,"Instance",{}},
+["MaterialService"]={1,"Instance",{{"AsphaltName","01",1},{"BasaltName","01",1},{"BrickName","01",1},{"CardboardName","01",1},{"CarpetName","01",1},{"CeramicTilesName","01",1},{"ClayRoofTilesName","01",1},{"CobblestoneName","01",1},{"ConcreteName","01",1},{"CorrodedMetalName","01",1},{"CrackedLavaName","01",1},{"DiamondPlateName","01",1},{"FabricName","01",1},{"FoilName","01",1},{"GlacierName","01",1},{"GraniteName","01",1},{"GrassName","01",1},{"GroundName","01",1},{"IceName","01",1},{"LeafyGrassName","01",1},{"LeatherName","01",1},{"LimestoneName","01",1},{"MarbleName","01",1},{"MetalName","01",1},{"MudName","01",1},{"PavementName","01",1},{"PebbleName","01",1},{"PlasterName","01",1},{"PlasticName","01",1},{"RockName","01",1},{"RoofShinglesName","01",1},{"RubberName","01",1},{"SaltName","01",1},{"SandName","01",1},{"SandstoneName","01",1},{"SlateName","01",1},{"SmoothPlasticName","01",1},{"SnowName","01",1},{"Use2022MaterialsXml","02","Use2022Materials"},{"Use2022MaterialsXml","02",1},{"WoodName","01",1},{"WoodPlanksName","01",1}}},
+["MemStorageService"]={1,"Instance",{}},
+["MemoryStoreService"]={1,"Instance",{}},
+["MeshContentProvider"]={1,"CacheableContentProvider",{}},
+["MeshPart"]={0,"TriangleMeshPart",{{"DoubleSided","02"},{"HasJointOffset","02",1},{"HasSkinnedMesh","02",1},{"InitialSize","0e",1},{"JointOffset","0e",1},{"MeshContent","22"},{"PhysicsData","01",1},{"RenderFidelity","12"},{"TextureContent","22"},{"VertexCount","03",1}}},
+["MessageBusService"]={1,"Instance",{}},
+["MessagingService"]={1,"Instance",{}},
+["MetaBreakpointManager"]={1,"Instance",{}},
+["MicroProfilerService"]={1,"Instance",{{"ContextLabel","01"}}},
+["Model"]={0,"PVInstance",{{"ExplorerIconContent","22"},{"LevelOfDetail","12"},{"ModelMeshCFrame","10",1},{"ModelMeshData","1c",1},{"ModelMeshSize","0e",1},{"ModelStreamingMode","12"},{"NeedsPivotMigration","02",1},{"PrimaryPart","13"},{"ScaleFactor","04","Scale",1},{"SlimHash","1c",1},{"SlimNormalizationData","1c",1},{"WorldPivotData","1e",1}}},
+["ModelInfoService"]={1,"Instance",{}},
+["ModerationService"]={1,"Instance",{}},
+["ModuleScript"]={0,"LuaSourceContainer",{{"LinkedSource","01"},{"Source","01"}}},
+["MomentsService"]={1,"Instance",{}},
+["Motor"]={0,"JointInstance",{{"DesiredAngle","04"},{"MaxVelocity","04"}}},
+["Motor6D"]={0,"Motor",{}},
+["MouseService"]={1,"Instance",{}},
+["NavigationService"]={1,"Instance",{}},
+["NegateOperation"]={0,"PartOperation",{{"PreviousOperation","12",1}}},
+["NetworkClient"]={1,"NetworkPeer",{}},
+["NetworkPeer"]={0,"Instance",{}},
+["NetworkServer"]={1,"NetworkPeer",{}},
+["NetworkSettings"]={1,"Instance",{{"HttpProxyEnabled","02"},{"HttpProxyURL","01"},{"InboundNetworkJitterMs","04"},{"InboundNetworkLossPercent","04"},{"InboundNetworkMinDelayMs","04"},{"IncomingReplicationLag","05"},{"OutboundNetworkJitterMs","04"},{"OutboundNetworkLossPercent","04"},{"OutboundNetworkMinDelayMs","04"},{"PrintJoinSizeBreakdown","02"},{"PrintPhysicsErrors","02"},{"PrintStreamInstanceQuota","02"},{"RandomizeJoinInstanceOrder","02"},{"RenderStreamedRegions","02"},{"ShowActiveAnimationAsset","02"}}},
+["NonReplicatedCSGDictionaryService"]={1,"FlyweightService",{}},
+["NotificationService"]={1,"Instance",{}},
+["NumberValue"]={0,"ValueBase",{{"Value","05"}}},
+["Object"]={0,"",{}},
+["ObjectValue"]={0,"ValueBase",{{"Value","13"}}},
+["OmniRecommendationsService"]={1,"Instance",{}},
+["OpenCloudService"]={1,"Instance",{}},
+["PVInstance"]={0,"Instance",{}},
+["PackageService"]={1,"Instance",{}},
+["PackageUIService"]={1,"Instance",{}},
+["Packages"]={1,"Instance",{{"IsDehydrated","02",1},{"OverridesRecalculated","02",1},{"ShellPackagesCount","03",1},{"SkippedInstancesCount","03",1}}},
+["Part"]={0,"FormFactorPart",{{"shape","12","Shape"}}},
+["PartOperation"]={0,"TriangleMeshPart",{{"ChildData","01",1},{"ChildData2","1c",1},{"ComponentIndex","03",1},{"Content","22",1},{"FormFactor","12",1},{"InitialSize","0e",1},{"MeshData","01",1},{"MeshData2","1c",1},{"OffCentered","02",1},{"PhysicsData","01",1},{"RenderFidelity","12"},{"SmoothingAngle","04"},{"SolidMeshHolder","1c",1},{"TriangleCount","03"},{"UsePartColor","02"}}},
+["ParticleEmitter"]={0,"Instance",{{"Acceleration","0e"},{"AlphaErosion","15"},{"BaseWarpStrength","15"},{"Brightness","04"},{"Color","16"},{"DetailContent","22"},{"DetailEnabled","02"},{"DetailRotSpeed","17"},{"DetailRotation","17"},{"DetailScrollSpeedX","15"},{"DetailScrollSpeedY","15"},{"DetailSize","15"},{"DetailSquash","15"},{"DetailWarpStrength","15"},{"Drag","04"},{"EmissionDirection","12"},{"Enabled","02"},{"FlipbookBlendFrames","02"},{"FlipbookFramerate","17"},{"FlipbookIncompatible","01"},{"FlipbookLayout","12"},{"FlipbookMode","12"},{"FlipbookSizeX","03"},{"FlipbookSizeY","03"},{"FlipbookStartRandom","02"},{"Lifetime","17"},{"LightEmission","04"},{"LightInfluence","04"},{"LockedToPart","02"},{"Orientation","12"},{"Rate","04"},{"RotSpeed","17"},{"Rotation","17"},{"Shape","12"},{"ShapeInOut","12"},{"ShapePartial","04"},{"ShapeStyle","12"},{"Size","15"},{"Speed","17"},{"SpreadAngle","0d"},{"Squash","15"},{"TextureContent","22"},{"TimeScale","04"},{"Transparency","15"},{"VelocityInheritance","04"},{"WarpContent","22"},{"WarpEnabled","02"},{"WarpRotSpeed","17"},{"WarpRotation","17"},{"WarpScrollSpeedX","15"},{"WarpScrollSpeedY","15"},{"WarpSize","15"},{"WarpSquash","15"},{"WindAffectsDrag","02"},{"ZOffset","04"}}},
+["PartyEmulatorService"]={1,"Instance",{}},
+["PatchBundlerFileWatch"]={1,"Instance",{}},
+["PathfindingService"]={1,"Instance",{}},
+["PerformanceControlService"]={1,"Instance",{}},
+["PermissionsService"]={1,"Instance",{}},
+["PhysicsService"]={1,"Instance",{}},
+["PhysicsSettings"]={1,"Instance",{{"AllowSleep","02"},{"AreAnchorsShown","02"},{"AreAssembliesShown","02"},{"AreAssemblyCentersOfMassShown","02"},{"AreAwakePartsHighlighted","02"},{"AreBodyTypesShown","02"},{"AreCollisionCostsShown","02"},{"AreConstraintForcesShownForSelectedOrHoveredInstances","02"},{"AreConstraintTorquesShownForSelectedOrHoveredInstances","02"},{"AreContactForcesShownForSelectedOrHoveredAssemblies","02"},{"AreContactIslandsShown","02"},{"AreContactPointsShown","02"},{"AreGravityForcesShownForSelectedOrHoveredAssemblies","02"},{"AreJointCoordinatesShown","02"},{"AreMagnitudesShownForDrawnForcesAndTorques","02"},{"AreMechanismsShown","02"},{"AreModelCoordsShown","02"},{"AreNonAnchorsShown","02"},{"AreOwnersShown","02"},{"ArePartCoordsShown","02"},{"AreRegionsShown","02"},{"AreSolverIslandsShown","02"},{"AreTerrainReplicationRegionsShown","02"},{"AreTimestepsShown","02"},{"AreUnalignedPartsShown","02"},{"AreWorldCoordsShown","02"},{"CollisionGeomColorByMemory","02"},{"CollisionGeomDrawOriginalParts","02"},{"CollisionGeomMatchPartTransparency","02"},{"CollisionGeomOverlayTransparency","04"},{"CollisionGeomShowCollidableParts","02"},{"CollisionGeomShowCollisionGroup","01"},{"CollisionGeomShowQueryableParts","02"},{"CollisionGeomShowTouchableParts","02"},{"DisableCSGv2","02"},{"DisableCSGv3ForPlugins","02"},{"DrawConstraintsNetForce","02"},{"DrawContactsNetForce","02"},{"DrawShapecast","02"},{"DrawTotalNetForce","02"},{"EnableForceVisualizationSmoothing","02"},{"FluidForceDrawScale","04"},{"ForceCSGv2","02",1},{"ForceDrawScale","04"},{"ForceVisualizationSmoothingSteps","03"},{"IsInterpolationThrottleShown","02"},{"IsReceiveAgeShown","02"},{"IsTreeShown","02"},{"PhysicsEnvironmentalThrottle","12"},{"ShowDecompositionGeometry","02"},{"ShowFluidForcesForSelectedOrHoveredMechanisms","02"},{"ShowInstanceNamesForDrawnForcesAndTorques","02"},{"SolverConvergenceMetricType","12"},{"SolverConvergenceVisualizationMode","12"},{"ThrottleAdjustTime","05"},{"TorqueDrawScale","04"},{"UseCSGv2","02"}}},
+["PinShortcutService"]={1,"Instance",{}},
+["PlaceAssetIdsService"]={1,"Instance",{}},
+["PlaceSettings"]={1,"Instance",{}},
+["PlaceStatsService"]={1,"Instance",{}},
+["PlacesService"]={1,"Instance",{}},
+["Plane"]={0,"PlaneConstraint",{}},
+["PlaneConstraint"]={0,"Constraint",{}},
+["Platform"]={0,"Part",{}},
+["PlatformCloudStorageService"]={1,"Instance",{}},
+["PlatformFriendsService"]={1,"Instance",{}},
+["PlatformLibraries"]={1,"Instance",{}},
+["PlayerDataService"]={1,"Instance",{}},
+["PlayerEmulatorService"]={1,"Instance",{{"CustomPoliciesEnabled","02",1},{"EmulatedCountryCode","01",1},{"EmulatedGameLocale","01",1},{"PlayerEmulationEnabled","02",1},{"PrerollAdEnabled","02",1},{"PseudolocalizationEnabled","02",1},{"SerializedEmulatedPolicyInfo","01",1},{"TextElongationFactor","03",1}}},
+["PlayerHydrationService"]={1,"Instance",{}},
+["PlayerViewService"]={1,"Instance",{}},
+["Players"]={1,"Instance",{{"BanningEnabled","02"},{"CharacterAutoLoads","02"},{"MaxPlayersInternal","03","MaxPlayers"},{"PreferredPlayersInternal","03","PreferredPlayers"},{"RespawnTime","04"},{"UseStrafingAnimations","02"}}},
+["PluginConnectionService"]={1,"Instance",{}},
+["PluginDebugService"]={1,"Instance",{}},
+["PluginGui"]={0,"LayerCollector",{{"Title","01"}}},
+["PluginGuiService"]={1,"Instance",{}},
+["PluginManagementService"]={1,"Instance",{}},
+["PluginPolicyService"]={1,"Instance",{}},
+["PluginService"]={1,"Instance",{}},
+["PointLight"]={0,"Light",{{"Range","04"}}},
+["PointsService"]={1,"Instance",{}},
+["PolicyService"]={1,"Instance",{{"IsLuobuServer","12",1},{"LuobuWhitelisted","12",1}}},
+["PopLatencyService"]={1,"Instance",{}},
+["PostEffect"]={0,"Instance",{{"Enabled","02"}}},
+["Preloaded"]={1,"Instance",{}},
+["PrismaticConstraint"]={0,"SlidingBallConstraint",{}},
+["ProceduralBehaviorSchedulerService"]={1,"Instance",{}},
+["ProcessInstancePhysicsService"]={1,"Instance",{}},
+["ProjectService"]={1,"Instance",{{"ContentMap","1c",1}}},
+["ProximityPromptService"]={1,"Instance",{{"Enabled","02"},{"MaxIndicatorsVisible","03"},{"MaxPromptsVisible","03"}}},
+["PublishService"]={1,"Instance",{}},
+["QWidgetPluginGui"]={0,"PluginGui",{}},
+["QueueService"]={1,"Instance",{}},
+["RayValue"]={0,"ValueBase",{{"Value","08"}}},
+["RbxAnalyticsService"]={1,"Instance",{}},
+["RecommendationService"]={1,"Instance",{}},
+["ReflectionService"]={1,"Instance",{}},
+["RelativeGui"]={0,"GuiObject",{}},
+["RemoteCommandService"]={1,"Instance",{}},
+["RemoteCursorService"]={1,"Instance",{}},
+["RemoteDebuggerServer"]={1,"Instance",{}},
+["RenderSettings"]={1,"Instance",{{"AutoFRMLevel","03"},{"EagerBulkExecution","02"},{"EditQualityLevel","12"},{"Enable VR Mode","02"},{"ExportMergeByMaterial","02"},{"FrameRateManager","12"},{"GraphicsMode","12"},{"MeshCacheSize","03"},{"MeshPartDetailLevel","12"},{"QualityLevel","12"},{"ReloadAssets","02"},{"RenderCSGTrianglesDebug","02"},{"ShowBoundingBoxes","02"},{"ViewMode","12"}}},
+["ReplicatedFirst"]={1,"Instance",{}},
+["ReplicatedStorage"]={1,"Instance",{}},
+["RequestOrchestratorService"]={1,"Instance",{}},
+["RibbonNotificationService"]={1,"Instance",{}},
+["RigidConstraint"]={0,"Constraint",{}},
+["RobloxPluginGuiService"]={1,"Instance",{}},
+["RobloxReplicatedStorage"]={1,"Instance",{}},
+["RobloxServerStorage"]={1,"Instance",{}},
+["RodConstraint"]={0,"Constraint",{{"Length","04"},{"LimitAngle0","04"},{"LimitAngle1","04"},{"LimitsEnabled","02"},{"Thickness","04"}}},
+["RolloutValidationService"]={1,"Instance",{}},
+["RomarkRbxAnalyticsService"]={1,"Instance",{}},
+["RomarkService"]={1,"Instance",{}},
+["RopeConstraint"]={0,"Constraint",{{"Length","04"},{"Restitution","04"},{"Thickness","04"},{"WinchEnabled","02"},{"WinchForce","04"},{"WinchResponsiveness","04"},{"WinchSpeed","04"},{"WinchTarget","04"}}},
+["Rotate"]={0,"JointInstance",{}},
+["RotateP"]={0,"DynamicRotate",{}},
+["RotateV"]={0,"DynamicRotate",{}},
+["RtMessagingService"]={1,"Instance",{}},
+["RunService"]={1,"Instance",{}},
+["RuntimeContentService"]={1,"Instance",{}},
+["RuntimeScriptService"]={1,"Instance",{}},
+["SafetyService"]={1,"Instance",{{"IsCaptureModeForReport","02"}}},
+["SceneAnalysisService"]={1,"Instance",{}},
+["ScreenGui"]={0,"LayerCollector",{{"ClipToDeviceSafeArea","02"},{"DisplayOrder","03"},{"SafeAreaCompatibility","12"},{"ScreenInsets","12"}}},
+["Script"]={0,"BaseScript",{{"Source","01"}}},
+["ScriptChangeService"]={1,"Instance",{}},
+["ScriptCloneWatcher"]={1,"Instance",{}},
+["ScriptCloneWatcherHelper"]={1,"Instance",{}},
+["ScriptCommitService"]={1,"Instance",{}},
+["ScriptContext"]={1,"Instance",{}},
+["ScriptDebuggerService"]={1,"Instance",{}},
+["ScriptDiagnosticsService"]={1,"Instance",{}},
+["ScriptEditorService"]={1,"Instance",{}},
+["ScriptProfilerService"]={1,"Instance",{}},
+["ScriptRegistrationService"]={1,"Instance",{}},
+["ScriptScannerService"]={1,"Instance",{}},
+["ScriptService"]={1,"Instance",{}},
+["ScrollingFrame"]={0,"GuiObject",{{"AutomaticCanvasSize","12"},{"BottomImageContent","22"},{"CanvasPosition","0d"},{"CanvasSize","07"},{"ElasticBehavior","12"},{"HorizontalScrollBarInset","12"},{"MidImageContent","22"},{"ScrollBarImageColor3","0c"},{"ScrollBarImageTransparency","04"},{"ScrollBarThickness","03"},{"ScrollingDirection","12"},{"ScrollingEnabled","02"},{"TopImageContent","22"},{"VerticalScrollBarInset","12"},{"VerticalScrollBarPosition","12"}}},
+["Seat"]={0,"Part",{{"Disabled","02"}}},
+["Selection"]={1,"Instance",{}},
+["SelectionHighlightManager"]={1,"Instance",{}},
+["SerializationService"]={1,"Instance",{}},
+["ServerScriptService"]={1,"Instance",{{"LoadStringEnabled","02",1}}},
+["ServerStorage"]={1,"Instance",{}},
+["ServiceProvider"]={0,"Instance",{}},
+["ServiceVisibilityService"]={1,"Instance",{{"HiddenServices","01"},{"VisibleServices","01"}}},
+["SessionCheckService"]={1,"Instance",{}},
+["SessionService"]={1,"Instance",{}},
+["SessionStorage"]={1,"Instance",{}},
+["SharedTableRegistry"]={1,"Instance",{}},
+["SkateboardPlatform"]={0,"Part",{{"Steer","03"},{"StickyWheels","02"},{"Throttle","03"}}},
+["Sky"]={0,"Instance",{{"CelestialBodiesShown","02"},{"MoonAngularSize","04"},{"MoonTextureContent","22"},{"SkyboxBackContent","22"},{"SkyboxDownContent","22"},{"SkyboxFrontContent","22"},{"SkyboxLeftContent","22"},{"SkyboxOrientation","0e"},{"SkyboxRightContent","22"},{"SkyboxUpContent","22"},{"StarCount","03"},{"SunAngularSize","04"},{"SunTextureContent","22"}}},
+["SlidingBallConstraint"]={0,"Constraint",{{"ActuatorType","12"},{"LimitsEnabled","02"},{"LinearResponsiveness","04"},{"LowerLimit","04"},{"MotorMaxAcceleration","04"},{"MotorMaxForce","04"},{"Restitution","04"},{"ServoMaxForce","04"},{"Size","04"},{"SoftlockServoUponReachingTarget","02"},{"Speed","04"},{"TargetPosition","04"},{"UpperLimit","04"},{"Velocity","04"}}},
+["SlimAnimationReplicationService"]={1,"Instance",{}},
+["SlimContentProvider"]={1,"CacheableContentProvider",{}},
+["SlimDebugSettings"]={1,"Instance",{}},
+["SlimReplicationService"]={1,"Instance",{}},
+["SlimService"]={1,"Instance",{}},
+["Smoke"]={0,"Instance",{{"Color","0c"},{"Enabled","02"},{"opacity_xml","04","Opacity"},{"riseVelocity_xml","04","RiseVelocity"},{"size_xml","04","Size"},{"TimeScale","04"}}},
+["SmoothVoxelsUpgraderService"]={1,"Instance",{}},
+["Snap"]={0,"JointInstance",{}},
+["SocialService"]={1,"Instance",{}},
+["SolidModelContentProvider"]={1,"CacheableContentProvider",{}},
+["Sound"]={0,"Instance",{{"AcousticSimulationEnabled","02"},{"AudioContent","22"},{"LoopRegion","17"},{"Looped","02"},{"xmlRead_MaxDistance_3","04","MaxDistance"},{"PlayOnRemove","02"},{"PlaybackRegion","17"},{"PlaybackRegionsEnabled","02"},{"PlaybackSpeed","04"},{"Playing","02"},{"xmlRead_MaxDistance_3","04","RollOffMaxDistance"},{"EmitterSize","04","RollOffMinDistance"},{"RollOffMode","12"},{"SoundGroup","13"},{"TimePosition","05"},{"Volume","04"}}},
+["SoundService"]={1,"Instance",{{"AcousticSimulationEnabled","02"},{"AmbientReverb","12"},{"AudioApiByDefault","12",1},{"CharacterSoundsUseNewApi","12"},{"DefaultListenerLocation","12"},{"DiffractionEnabled","02"},{"DistanceFactor","04"},{"DopplerScale","04"},{"IsNewExpForAudioApiByDefault","02",1},{"ListenerCFrame","10"},{"ListenerObject","13"},{"ListenerType","12"},{"OcclusionEnabled","02"},{"RespectFilteringEnabled","02"},{"ReverbEnabled","02"},{"RolloffScale","04"},{"VolumetricAudio","12",1}}},
+["SoundShimService"]={1,"Instance",{}},
+["Sparkles"]={0,"Instance",{{"Enabled","02"},{"SparkleColor","0c"},{"TimeScale","04"}}},
+["SpawnLocation"]={0,"Part",{{"AllowTeamChangeOnTouch","02"},{"Duration","03"},{"Enabled","02"},{"Neutral","02"},{"TeamColor","0b"}}},
+["SpawnerService"]={1,"Instance",{}},
+["SpotLight"]={0,"Light",{{"Angle","04"},{"Face","12"},{"Range","04"}}},
+["SpringConstraint"]={0,"Constraint",{{"Coils","04"},{"Damping","04"},{"FreeLength","04"},{"LimitsEnabled","02"},{"MaxForce","04"},{"MaxLength","04"},{"MinLength","04"},{"Radius","04"},{"Stiffness","04"},{"Thickness","04"}}},
+["StartPageService"]={1,"Instance",{}},
+["StarterGui"]={1,"BasePlayerGui",{{"ClipsDescendantsSupportsRotation","12",1},{"InteractionMode","12"},{"ResetPlayerGuiOnSpawn","02"},{"RtlTextSupport","12",1},{"ScreenOrientation","12"},{"ShowDevelopmentGui","02"},{"StudioDefaultStyleSheet","13",1},{"StudioInsertWidgetLayerCollectorAutoLinkStyleSheet","13",1},{"VirtualCursorMode","12"}}},
+["StarterPack"]={1,"Instance",{}},
+["StarterPlayer"]={1,"Instance",{{"AllowCustomAnimations","02",1},{"AutoJumpEnabled","02"},{"AvatarJointUpgrade_SerializedRollout","12","AvatarJointUpgrade"},{"CameraMaxZoomDistance","04"},{"CameraMinZoomDistance","04"},{"CameraMode","12"},{"CharacterBreakJointsOnDeath","02"},{"CharacterJumpHeight","04"},{"CharacterJumpPower","04"},{"CharacterMaxSlopeAngle","04"},{"CharacterUseJumpPower","02"},{"CharacterWalkSpeed","04"},{"ClassicDeath","02"},{"CreateDefaultPlayerModule","02"},{"DevCameraOcclusionMode","12"},{"DevComputerCameraMovementMode","12"},{"DevComputerMovementMode","12"},{"DevTouchCameraMovementMode","12"},{"DevTouchMovementMode","12"},{"EnableDynamicHeads","12",1},{"EnableMouseLockOption","02"},{"GameSettingsAvatar","12",1},{"GameSettingsR15Collision","12",1},{"HealthDisplayDistance","04"},{"LoadCharacterAppearance","02"},{"LoadCharacterLayeredClothing","12",1},{"LuaCharacterController","12"},{"NameDisplayDistance","04"},{"PlaceAvatarRules","13"},{"PlayerModuleStatus","03",1},{"UseImprovedCharacterEvents","12",1},{"UserEmotesEnabled","02"}}},
+["StartupMessageService"]={1,"Instance",{}},
+["Stats"]={1,"Instance",{}},
+["StopWatchReporter"]={1,"Instance",{}},
+["StringValue"]={0,"ValueBase",{{"Value","01"}}},
+["Studio"]={1,"Instance",{{"ActionOnAutoResumeSync","12"},{"ActionOnStopSync","12"},{"Active Color","0c"},{"Active Hover Over Color","0c"},{"Allow Local Plugins To Create Assets","02"},{"Always Save Script Changes","02"},{"Animate Hover Over","02"},{"Animation Skeleton Scale","04"},{"Animation Skeleton Transparency","04"},{"Auto Clean Empty Line","02"},{"Auto Closing Brackets","02"},{"Auto Closing Quotes","02"},{"Auto Delete Closing Brackets and Quotes","02"},{"Auto Indent Rule","12"},{"Auto-Recovery Enabled","02"},{"Auto-Recovery Interval (Minutes)","03"},{"AutoPlayAnimatedImages","02",1},{"AutoResumeSyncOnPlaceOpen","02"},{"AutoUpdateEnabled","02"},{"AutocompleteAcceptanceBehavior","12"},{"Automatically trigger AI Code Completion","02"},{"Basic Objects Display Mode","12"},{"Camera Mouse Wheel Speed","04"},{"Camera Orbit Speed","04"},{"Camera Pan Speed","04"},{"Camera Shift Speed","04"},{"Camera Speed","04"},{"Camera Speed Adjust Binding","12"},{"Camera Zoom to Mouse Position","02"},{"CameraAltLeftMouseToRotate","02"},{"CameraFocusFillPercent","04"},{"CameraKeyMoveSmoothing","02"},{"CameraLogarithmicZoom","02"},{"CameraMouseMultiplier","04"},{"CameraNavigationModel","12"},{"CameraNavigationModelLocked","02"},{"CameraRotateCursorLock","12"},{"CameraRotateShiftFactor","04"},{"CameraShiftFactor","04"},{"CameraTweenFocus","02"},{"CameraZoomStep","04"},{"CameraZoomToMousePosition","02"},{"Clear Output On Start","02"},{"CommandBarEnterExec","02"},{"CommandBarHistoryLen","03"},{"CommandBarLocalState","02"},{"DefaultScriptSyncFileType","12"},{"DeprecatedObjectsShown","02"},{"DisplayLanguage","01"},{"DraggerActiveColor","0c"},{"DraggerLengthFactor","04"},{"DraggerMajorGridIncrement","03"},{"DraggerMaxSoftSnaps","03"},{"DraggerPassiveColor","0c"},{"DraggerScaleFactor","04"},{"DraggerShowAxisTicks","02"},{"DraggerShowDraggedPoint","02"},{"DraggerShowHoverRuler","02"},{"DraggerShowMeasurement","02"},{"DraggerShowNegativeAxes","02"},{"DraggerShowPlanes","02"},{"DraggerShowTargetSnap","02"},{"DraggerShowTrackball","02"},{"DraggerShowWhileDragging","02"},{"DraggerSoftSnapMarginFactor","04"},{"DraggerSummonMarginFactor","04"},{"DraggerTiltRotateDuration","04"},{"Enable Autocomplete","02"},{"Enable Autocomplete Doc View","02"},{"Enable Client/Server MDI","02"},{"Enable CoreScript Debugger","02"},{"Enable Flag Editor","02"},{"Enable Http Sandboxing","02"},{"Enable Internal Beta Features","02"},{"Enable Internal Features","02"},{"Enable Script Analysis","02"},{"Enable Scrollbar Markers","02"},{"Enable Signature Help","02"},{"Enable Signature Help Doc View","02"},{"Enable Temporary Tabs","02"},{"Enable Temporary Tabs In Explorer","02"},{"Enable Type Hover","02"},{"EnableCodeAssist","02"},{"EnableFindOnType","02"},{"EnableIndentationRulers","02"},{"EnableOnTypeAutocomplete","02",1},{"EnableOvertypeMode","02"},{"EnableSelectionTooltips","02"},{"EnableStudioStreaming","02"},{"ExternalEditorMode","12"},{"Format On Paste","02"},{"Format On Type","02"},{"Highlight Current Line","02"},{"Highlight Occurances","02"},{"Hover Animate Speed","12"},{"Hover Box Thickness","04"},{"Hover Line Thickness","03"},{"Hover Over Color","0c"},{"Indent Using Spaces","02"},{"LargeFileLineCountThreshold","03"},{"LargeFileThreshold","03"},{"Line Thickness","04"},{"LoadAllBuiltinPluginsInRunModes","02"},{"LoadInternalPlugins","02"},{"LoadUserPluginsInRunModes","02"},{"LuaDebuggerEnabled","02"},{"Main Volume","04"},{"MaxFindReplaceAllResults","03"},{"Maximum Output Lines","03"},{"Only Play Audio from Window in Focus","02"},{"Output Layout Mode","12"},{"PermissionLevelShown","12"},{"Physical Draggers Select Scope By Default","02"},{"Pivot Snap To Geometry Color","0c"},{"PluginDebuggingEnabled","02"},{"PreferredTextSize","12"},{"ReloadBuiltinPluginsOnChange","02"},{"ReloadLocalPluginsOnChange","02"},{"Respect Studio shortcuts when game has focus","02"},{"Rulers","01"},{"RuntimeUndoBehavior","12"},{"Script Editor Color Preset","12"},{"ScriptEditorShouldShowPluginMethods","02",1},{"ScriptTimeoutLength","03"},{"Scroll Past Last Line","02"},{"Select Color","0c"},{"Select/Hover Color","0c"},{"Selection Box Thickness","04"},{"Selection Line Thickness","03"},{"Set Pivot of Imported Parts","02"},{"Show Animation Skeleton","02"},{"Show Animation Skeleton Attachments","02"},{"Show Animation Skeleton Axes","02"},{"Show Animation Skeleton Rotations","02"},{"Show Animation Skeleton Text","02"},{"Show Core GUI in Explorer while Playing","02"},{"Show Diagnostics Bar","02"},{"Show FileSyncService","02"},{"Show Hidden Objects in Explorer","02"},{"Show Hover Over","02"},{"Show Light Guides","02"},{"Show Navigation Labels","02"},{"Show Navigation Mesh","02"},{"Show Pathfinding Links","02"},{"Show Plugin GUI Service in Explorer","02"},{"Show Singly Selected Attachment Parent Frame","02"},{"Show Whitespace","02"},{"Show plus button on hover in Explorer","02"},{"ShowCorePackagesInExplorer","02"},{"Skip Closing Brackets and Quotes","02"},{"Tab Width","03"},{"Text Wrapping","02"},{"Use Bounding Box Move Handles","02"},{"UseDefaultExternalEditor","02"},{"VAxisColor","0c"},{"XAxisColor","0c"},{"YAxisColor","0c"},{"ZAxisColor","0c"}}},
+["StudioAssetService"]={1,"Instance",{}},
+["StudioCameraService"]={1,"Instance",{{"FocusDistance","04"},{"GraspDistance","04"},{"LoggingEnabled","02"}}},
+["StudioCaptureService"]={1,"Instance",{}},
+["StudioData"]={1,"Instance",{{"EnableScriptCollabByDefaultOnLoad","02",1}}},
+["StudioDeviceEmulatorService"]={1,"Instance",{}},
+["StudioDeviceSimulatorService"]={1,"Instance",{}},
+["StudioPublishService"]={1,"Instance",{{"PublishLocked","02"}}},
+["StudioScriptDebugEventListener"]={1,"Instance",{}},
+["StudioSdkService"]={1,"Instance",{}},
+["StudioService"]={1,"Instance",{{"Secrets","01"}}},
+["StudioTestService"]={1,"Instance",{{"EditModeActive","02"}}},
+["StudioUserService"]={1,"Instance",{}},
+["StudioWidgetsService"]={1,"Instance",{}},
+["StylingService"]={1,"Instance",{}},
+["SunRaysEffect"]={0,"PostEffect",{{"Intensity","04"},{"Spread","04"}}},
+["SurfaceGui"]={0,"SurfaceGuiBase",{{"AlwaysOnTop","02"},{"Brightness","04"},{"CanvasSize","0d"},{"ClipsDescendants","02"},{"LightInfluence","04"},{"MaxDistance","04"},{"PixelsPerStud","04"},{"SizingMode","12"},{"ToolPunchThroughDistance","04"},{"ZOffset","04"}}},
+["SurfaceGuiBase"]={0,"LayerCollector",{{"Active","02"},{"Adornee","13"},{"Face","12"}}},
+["SurfaceLight"]={0,"Light",{{"Angle","04"},{"Face","12"},{"Range","04"}}},
+["SystemThemeService"]={1,"Instance",{}},
+["TaskScheduler"]={1,"Instance",{{"ThreadPoolConfig","12"}}},
+["Team"]={0,"Instance",{{"AutoAssignable","02"},{"TeamColor","0b"}}},
+["TeamCreateData"]={1,"Instance",{}},
+["TeamCreatePublishService"]={1,"Instance",{}},
+["TeamCreateService"]={1,"Instance",{}},
+["Teams"]={1,"Instance",{}},
+["TelemetryService"]={1,"Instance",{}},
+["TeleportService"]={1,"Instance",{}},
+["TemporaryCageMeshProvider"]={1,"Instance",{}},
+["TemporaryScriptService"]={1,"Instance",{}},
+["Terrain"]={0,"BasePart",{{"AcquisitionMethod","12",1},{"Decoration","02"},{"GrassLength","04"},{"Materials","1c",1},{"PhysicsGrid","01",1},{"SmoothGrid","01",1},{"SmoothVoxelsUpgraded","02",1},{"WaterColor","0c"},{"WaterReflectance","04"},{"WaterTransparency","04"},{"WaterWaveSize","04"},{"WaterWaveSpeed","04"}}},
+["TestCoordinatorService"]={1,"Instance",{}},
+["TestService"]={1,"Instance",{{"AutoRuns","02"},{"Description","01"},{"ExecuteWithStudioRun","02"},{"IsPhysicsEnvironmentalThrottled","02"},{"IsSleepAllowed","02"},{"NumberOfPlayers","03"},{"SimulateSecondsLag","05"},{"ThrottlePhysicsToRealtime","02"},{"Timeout","05"}}},
+["TextBox"]={0,"GuiObject",{{"ClearTextOnFocus","02"},{"FontFace","20"},{"LineHeight","04"},{"LocalizationMatchIdentifier","01",1},{"LocalizationMatchedSourceText","01",1},{"MaxVisibleGraphemes","03"},{"MultiLine","02"},{"OpenTypeFeatures","01"},{"PlaceholderColor3","0c"},{"PlaceholderText","01"},{"RichText","02"},{"ShowNativeInput","02"},{"Text","01"},{"TextColor3","0c"},{"TextDirection","12"},{"TextEditable","02"},{"TextScaled","02"},{"TextSize","04"},{"TextStrokeColor3","0c"},{"TextStrokeTransparency","04"},{"TextTransparency","04"},{"TextTruncate","12"},{"TextWrapped","02"},{"TextXAlignment","12"},{"TextYAlignment","12"}}},
+["TextBoxService"]={1,"Instance",{}},
+["TextButton"]={0,"GuiButton",{{"FontFace","20"},{"LineHeight","04"},{"LocalizationMatchIdentifier","01",1},{"LocalizationMatchedSourceText","01",1},{"MaxVisibleGraphemes","03"},{"OpenTypeFeatures","01"},{"RichText","02"},{"Text","01"},{"TextColor3","0c"},{"TextDirection","12"},{"TextScaled","02"},{"TextSize","04"},{"TextStrokeColor3","0c"},{"TextStrokeTransparency","04"},{"TextTransparency","04"},{"TextTruncate","12"},{"TextWrapped","02"},{"TextXAlignment","12"},{"TextYAlignment","12"}}},
+["TextChannelWindow"]={0,"GuiObject",{{"FontFace","20"},{"ShowAvatars","02"},{"Target","13"},{"UseDefaultFont","02"}}},
+["TextChatService"]={1,"Instance",{{"ChatTranslationFTUXShown","02",1},{"ChatTranslationToggleEnabled","02",1},{"ChatVersion","12"},{"CreateDefaultCommands","02"},{"CreateDefaultTextChannels","02"},{"HasSeenDeprecationDialog","02",1},{"IsLegacyChatDisabled","02",1},{"PlatformIntegratedChat","12"}}},
+["TextLabel"]={0,"GuiLabel",{{"FontFace","20"},{"LineHeight","04"},{"LocalizationMatchIdentifier","01",1},{"LocalizationMatchedSourceText","01",1},{"MaxVisibleGraphemes","03"},{"OpenTypeFeatures","01"},{"RichText","02"},{"Text","01"},{"TextColor3","0c"},{"TextDirection","12"},{"TextScaled","02"},{"TextSize","04"},{"TextStrokeColor3","0c"},{"TextStrokeTransparency","04"},{"TextTransparency","04"},{"TextTruncate","12"},{"TextWrapped","02"},{"TextXAlignment","12"},{"TextYAlignment","12"}}},
+["TextService"]={1,"Instance",{}},
+["Texture"]={0,"Decal",{{"OffsetStudsU","04"},{"OffsetStudsV","04"},{"StudsPerTileU","04"},{"StudsPerTileV","04"}}},
+["TextureGenerationService"]={1,"Instance",{}},
+["ThirdPartyUserService"]={1,"Instance",{}},
+["TimerService"]={1,"Instance",{}},
+["ToastNotificationService"]={1,"Instance",{}},
+["Torque"]={0,"Constraint",{{"RelativeTo","12"},{"Torque","0e"}}},
+["TorsionSpringConstraint"]={0,"Constraint",{{"Coils","04"},{"Damping","04"},{"LimitEnabled","02",1},{"LimitsEnabled","02"},{"MaxAngle","04"},{"MaxTorque","04"},{"Radius","04"},{"Restitution","04"},{"Stiffness","04"}}},
+["TouchInputService"]={1,"Instance",{}},
+["TraceRouteService"]={1,"Instance",{}},
+["TracerService"]={1,"Instance",{}},
+["Trail"]={0,"Instance",{{"Attachment0","13"},{"Attachment1","13"},{"Brightness","04"},{"Color","16"},{"Enabled","02"},{"FaceCamera","02"},{"Lifetime","04"},{"LightEmission","04"},{"LightInfluence","04"},{"MaxLength","04"},{"MinLength","04"},{"TextureContent","22"},{"TextureLength","04"},{"TextureMode","12"},{"Transparency","15"},{"WidthScale","15"}}},
+["TriangleMeshPart"]={0,"BasePart",{{"AeroMeshData","1c",1},{"FluidFidelityInternal","12",1},{"InertiaMigrated","02",1},{"PhysicalConfigData","1c",1},{"UnscaledCofm","0e",1},{"UnscaledVolInertiaDiags","0e",1},{"UnscaledVolInertiaOffDiags","0e",1},{"UnscaledVolume","04",1}}},
+["TrussPart"]={0,"BasePart",{{"style","12",1}}},
+["TutorialService"]={1,"Instance",{}},
+["TweenService"]={1,"Instance",{}},
+["UGCAvatarService"]={1,"Instance",{}},
+["UGCValidationService"]={1,"Instance",{}},
+["UIAspectRatioConstraint"]={0,"UIConstraint",{{"AspectRatio","04"},{"AspectType","12"},{"DominantAxis","12"}}},
+["UIBase"]={0,"Instance",{}},
+["UIBlur"]={0,"UIComponent",{{"Color","0c"},{"Enabled","02"},{"Strength","12"},{"Transparency","04"}}},
+["UIComponent"]={0,"UIBase",{}},
+["UIConstraint"]={0,"UIComponent",{}},
+["UICorner"]={0,"UIComponent",{{"BottomLeftRadius","06"},{"BottomRightRadius","06"},{"TopLeftRadius","06"},{"TopRightRadius","06"}}},
+["UIDragDetector"]={0,"UIComponent",{{"ActivatedCursorIconContent","22"},{"BoundingBehavior","12"},{"BoundingUI","13"},{"CursorIconContent","22"},{"DragAxis","0d"},{"DragRelativity","12"},{"DragRotation","04"},{"DragSpace","12"},{"DragStyle","12"},{"DragUDim2","07"},{"Enabled","02"},{"MaxDragAngle","04"},{"MaxDragTranslation","07"},{"MinDragAngle","04"},{"MinDragTranslation","07"},{"ReferenceUIInstance","13"},{"ResponseStyle","12"},{"Selectable","02"},{"SelectionModeDragSpeed","07"},{"SelectionModeRotateSpeed","04"},{"UIDragSpeedAxisMapping","12"}}},
+["UIDragDetectorService"]={1,"Instance",{}},
+["UIFlexItem"]={0,"UIComponent",{{"FlexMode","12"},{"GrowRatio","04"},{"ItemLineAlignment","12"},{"ShrinkRatio","04"}}},
+["UIGradient"]={0,"UIComponent",{{"Color","16"},{"Enabled","02"},{"Offset","0d"},{"Rotation","04"},{"Scale","04"},{"TileMode","12"},{"Transparency","15"},{"Type","12"}}},
+["UIGridLayout"]={0,"UIGridStyleLayout",{{"CellPadding","07"},{"CellSize","07"},{"FillDirectionMaxCells","03"},{"StartCorner","12"}}},
+["UIGridStyleLayout"]={0,"UILayout",{{"FillDirection","12"},{"HorizontalAlignment","12"},{"SortOrder","12"},{"VerticalAlignment","12"}}},
+["UILayout"]={0,"UIComponent",{}},
+["UIListLayout"]={0,"UIGridStyleLayout",{{"HorizontalFlex","12"},{"ItemLineAlignment","12"},{"Padding","06"},{"VerticalFlex","12"},{"Wraps","02"}}},
+["UIPadding"]={0,"UIComponent",{{"PaddingBottom","06"},{"PaddingLeft","06"},{"PaddingRight","06"},{"PaddingTop","06"}}},
+["UIPageLayout"]={0,"UIGridStyleLayout",{{"Animated","02"},{"Circular","02"},{"EasingDirection","12"},{"EasingStyle","12"},{"GamepadInputEnabled","02"},{"Padding","06"},{"ScrollWheelInputEnabled","02"},{"TouchInputEnabled","02"},{"TweenTime","04"}}},
+["UIScale"]={0,"UIComponent",{{"Scale","04"}}},
+["UIShadow"]={0,"UIComponent",{{"BlurRadius","06"},{"Color","0c"},{"Enabled","02"},{"Inset","02"},{"Mode","12"},{"Offset","07"},{"ShowBehindParent","02"},{"Spread","07"},{"Transparency","04"},{"ZIndex","03"}}},
+["UISizeConstraint"]={0,"UIConstraint",{{"MaxSize","0d"},{"MinSize","0d"}}},
+["UIStroke"]={0,"UIComponent",{{"ApplyStrokeMode","12"},{"BorderOffset","06"},{"BorderStrokePosition","12"},{"Color","0c"},{"Enabled","02"},{"LineJoinMode","12"},{"StrokeSizingMode","12"},{"Thickness","04"},{"Transparency","04"},{"ZIndex","03"}}},
+["UITableLayout"]={0,"UIGridStyleLayout",{{"FillEmptySpaceColumns","02"},{"FillEmptySpaceRows","02"},{"MajorAxis","12"},{"Padding","07"}}},
+["UITextSizeConstraint"]={0,"UIConstraint",{{"MaxTextSize","03"},{"MinTextSize","03"}}},
+["UnionOperation"]={0,"PartOperation",{}},
+["UniqueIdLookupService"]={1,"Instance",{}},
+["UniversalConstraint"]={0,"Constraint",{{"LimitsEnabled","02"},{"MaxAngle","04"},{"Radius","04"},{"Restitution","04"}}},
+["UnvalidatedAssetService"]={1,"Instance",{{"CachedData","01",1}}},
+["UserGameSettings"]={1,"Instance",{{"AllTutorialsDisabled","02"},{"BadgeVisible","02"},{"CameraMode","12"},{"CameraYInverted","02",1},{"ChatTranslationEnabled","02",1},{"ChatTranslationFTUXShown","02",1},{"ChatTranslationLocale","01",1},{"ChatTranslationToggleEnabled","02",1},{"ChatVisible","02"},{"CompletedTutorials","01",1},{"ComputerCameraMovementChanged","02",1},{"ComputerCameraMovementMode","12"},{"ComputerMovementChanged","02",1},{"ComputerMovementMode","12"},{"ControlMode","12"},{"DefaultCameraID","01",1},{"FramerateCap","03",1},{"Fullscreen","02"},{"GamepadCameraSensitivity","04"},{"GraphicsOptimizationMode","12"},{"GraphicsQualityLevel","03"},{"HapticStrength","04",1},{"HasEverUsedVR","02"},{"MasterVolume","04"},{"MasterVolumeStudio","04"},{"MaxQualityEnabled","02"},{"MicroProfilerWebServerEnabled","02",1},{"MouseSensitivity","04"},{"MouseSensitivityFirstPerson","0d",1},{"MouseSensitivityThirdPerson","0d",1},{"OnScreenProfilerEnabled","02",1},{"PartyVoiceVolume","04"},{"PeoplePageLayout","12"},{"PerformanceStatsVisible","02",1},{"PlayerHeight","04",1},{"PlayerListVisible","02"},{"PlayerNamesEnabled","02"},{"PreferredTextSize","12",1},{"PreferredTransparency","04",1},{"QualityResetLevel","03",1},{"RCCProfilerRecordFrameRate","03"},{"RCCProfilerRecordTimeFrame","03"},{"ReadAloud","02",1},{"ReducedMotion","02",1},{"SavedQualityLevel","12"},{"StartMaximized","02",1},{"StartScreenPosition","0d",1},{"StartScreenSize","0d",1},{"TouchCameraMovementChanged","02",1},{"TouchCameraMovementMode","12"},{"TouchMovementChanged","02",1},{"TouchMovementMode","12"},{"UIScaleMultiplierHundredths","03",1},{"UiNavigationKeyBindEnabled","02",1},{"UsedCoreGuiIsVisibleToggle","02"},{"UsedCustomGuiIsVisibleToggle","02"},{"UsedHideHudShortcut","02"},{"VRComfortSetting","12",1},{"VREnabled","02"},{"VRRotationIntensity","03"},{"VRSafetyBubbleMode","12",1},{"VRSmoothRotationEnabled","02"},{"VRSmoothRotationEnabledCustomOption","02",1},{"VRThirdPersonFollowCamEnabled","02",1},{"VRThirdPersonFollowCamEnabledCustomOption","02",1},{"VignetteEnabled","02"},{"VignetteEnabledCustomOption","02",1},{"VoiceChatVolume","04"},{"gaID","01",1}}},
+["UserInputService"]={1,"Instance",{{"LegacyInputEventsEnabled","02",1},{"MouseBehavior","12"},{"MouseIconContent","22"},{"MouseIconEnabled","02"}}},
+["UserService"]={1,"Instance",{}},
+["UserStorageService"]={1,"LocalStorageService",{}},
+["VRService"]={1,"Instance",{{"AutomaticScaling","12"},{"AvatarGestures","02"},{"ControllerModels","12"},{"FadeOutViewOnCollision","02"},{"LaserPointer","12"}}},
+["VRStatusService"]={1,"Instance",{}},
+["ValueBase"]={0,"Instance",{}},
+["Vector3Value"]={0,"ValueBase",{{"Value","0e"}}},
+["VectorForce"]={0,"Constraint",{{"ApplyAtCenterOfMass","02"},{"Force","0e"},{"RelativeTo","12"}}},
+["VehicleSeat"]={0,"BasePart",{{"Disabled","02"},{"HeadsUpDisplay","02"},{"MaxSpeed","04"},{"Steer","03"},{"SteerFloat","04"},{"Throttle","03"},{"ThrottleFloat","04"},{"Torque","04"},{"TurnSpeed","04"}}},
+["VelocityMotor"]={0,"JointInstance",{{"CurrentAngle","04"},{"DesiredAngle","04"},{"Hole","13"},{"MaxVelocity","04"}}},
+["VersionControlService"]={1,"Instance",{}},
+["VideoCaptureService"]={1,"Instance",{}},
+["VideoDisplay"]={0,"GuiObject",{{"ResampleMode","12"},{"ScaleType","12"},{"TileSize","07"},{"VideoColor3","0c"},{"VideoRectOffset","0d"},{"VideoRectSize","0d"},{"VideoTransparency","04"}}},
+["VideoFrame"]={0,"GuiObject",{{"InternalVideoUsage","12",1},{"InternalVideoUsageLabel","01",1},{"Looped","02"},{"MaximumResolution","12",1},{"Playing","02"},{"RollOffMaxDistance","04"},{"RollOffMinDistance","04"},{"RollOffMode","12"},{"TimePosition","05"},{"VideoContent","22"},{"Volume","04"}}},
+["VideoScreenCaptureService"]={1,"Instance",{}},
+["VideoService"]={1,"Instance",{}},
+["ViewportCamera"]={0,"Camera",{}},
+["ViewportFrame"]={0,"GuiObject",{{"Ambient","0c"},{"CameraCFrame","10",1},{"CameraFieldOfView","04",1},{"ImageColor3","0c"},{"ImageTransparency","04"},{"LightColor","0c"},{"LightDirection","0e"}}},
+["VirtualFileSystem"]={1,"Instance",{}},
+["VirtualInputManager"]={1,"Instance",{}},
+["VirtualUser"]={1,"Instance",{}},
+["VisibilityCheckDispatcher"]={1,"Instance",{}},
+["Visit"]={1,"Instance",{}},
+["VisualizationModeService"]={1,"Instance",{}},
+["VoiceChatInternal"]={1,"Instance",{}},
+["VoiceChatService"]={1,"Instance",{{"DefaultDistanceAttenuation","12"},{"EnableDefaultVoice","02"},{"EnableVoiceVolumeControls","12"},{"UseAudioApi","12"}}},
+["WebSocketService"]={1,"Instance",{}},
+["WebViewService"]={1,"Instance",{}},
+["WedgePart"]={0,"FormFactorPart",{}},
+["Weld"]={0,"JointInstance",{}},
+["WeldConstraint"]={0,"Instance",{{"CFrame0","10",1},{"Part0Internal","13","Part0"},{"Part1Internal","13","Part1"},{"State","03",1}}},
+["WindowProtocolService"]={1,"Instance",{}},
+["Workspace"]={1,"WorldRoot",{{"AirDensity","04"},{"AirTurbulenceIntensity","04"},{"AllowThirdPartySales","02"},{"AuthorityMode","12"},{"AvatarUnificationMode","12",1},{"ClientAnimatorThrottling","12"},{"CollisionGroups","01",1},{"CurrentCamera","13"},{"DistributedGameTime","05"},{"EnableSLIMAvatars","12",1},{"ExpandedTerrain","12",1},{"ExplicitAutoJoints","02",1},{"FallHeightEnabled","02"},{"FallenPartsDestroyHeight","04"},{"FluidForces","12",1},{"GlobalWind","0e"},{"Gravity","04"},{"IKControlConstraintSupport","12",1},{"ImprovedPhysicsReplication","12",1},{"InputSinkEnabled","12"},{"LayeredClothingCacheOptimizations","12",1},{"LuauTypeCheckMode","12"},{"MapTVRemoteToGamepadKeycodes","12",1},{"MeshPartHeadsAndAccessories","12",1},{"MeshStreamingAndImprovedLods","12",1},{"ModelStreamingBehavior","12",1},{"NextGenerationPhysicsSolver","12"},{"NextGenerationReplication","12",1},{"ParticlesUseDynamicWind","12",1},{"PathfindingUseImprovedSearch","12",1},{"PhysicsSteppingMethod","12",1},{"PlayerCharacterDestroyBehavior","12",1},{"PlayerScriptsUseInputActionSystem","12"},{"PredictiveStreamingMode","12"},{"RejectCharacterDeletions","12",1},{"RenderingCacheOptimizations","12",1},{"ReplicationFrequency","12"},{"ReplicationThroughput","12"},{"Retargeting","12"},{"SandboxedInstanceMode","12",1},{"SignalBehavior2","12","SignalBehavior",1},{"StreamOutBehavior","12"},{"StreamingAdaptiveRadius","02"},{"StreamingEnabled","02"},{"StreamingIntegrityMode","12"},{"StreamingMinRadius","03"},{"StreamingTargetRadius","03"},{"TerrainWeldsFixed","02",1},{"TouchEventsUseCollisionGroups","12",1},{"TouchesUseCollisionGroups","02",1},{"UseFixedSimulation","12",1},{"UseNewLuauTypeSolver","12",1},{"ValidateEnabledProximityPrompt","12",1}}},
+["WorldRoot"]={0,"Model",{{"AutoSimulate","02",1},{"CollisionGroupData","01",1},{"GravityDirection","0e",1},{"SimulationRate","04",1},{"Wind","04",1},{"WindDirection","0e",1}}},
+["WrapContentProvider"]={1,"CacheableContentProvider",{}},
+-- B1 fidelity additions (A1 §1.1): Content-bearing classes missing from the
+-- generated subset + their superclass-chain ancestors, rows generated from
+-- the pinned database.json with the same rules verified byte-exact against
+-- the Decal/Sky/Sound rows above (Serializes/SerializesAs only; Migrate
+-- sources and DoesNotSerialize rows excluded; Hidden -> trailing 1).
+-- Decal.TexturePack 0x01 suppressed above: patches/decal.yml has NO
+-- TexturePack entry (checked), so suppress-by-default per A1 §1.3 --
+-- emitting both TexturePack (0x01) and TexturePackContent (0x22) would
+-- double-emit one asset.
+["AnimationPlayer"]={0,"Instance",{{"AnimationContent","22"},{"AutoPlay","02"},{"Enabled","02"},{"Loop","02"},{"ParametersSerialize","01",1},{"Speed","04"},{"Track","01"}}},
+["AudioPlayer"]={0,"Instance",{{"AudioContent","22"},{"AutoLoad","02"},{"AutoPlay","02"},{"LoopRegion","17"},{"Looping","02"},{"PlaybackRegion","17"},{"PlaybackSpeed","05"},{"TimePosition","05"},{"Volume","04"}}},
+["BackpackItem"]={0,"Model",{{"TextureContent","22"}}},
+["BaseWrap"]={0,"Instance",{{"CageMeshContent","22"},{"CageOrigin","10"},{"HSRContent","22"},{"HSRData","1c",1},{"HSRMeshIdData","1c",1},{"ImportOrigin","10"},{"TemporaryCageMeshContent","22",1}}},
+["CharacterAppearance"]={0,"Instance",{}},
+["CharacterMesh"]={0,"CharacterAppearance",{{"BaseTextureContent","22"},{"BodyPart","12"},{"MeshContent","22"},{"OverlayTextureContent","22"}}},
+["ClickDetector"]={0,"Instance",{{"CursorIconContent","22"},{"MaxActivationDistance","04"}}},
+["Clothing"]={0,"CharacterAppearance",{{"Color3","0c"}}},
+["DataModelMesh"]={0,"Instance",{{"Offset","0e"},{"Scale","0e"},{"VertexColor","0e"}}},
+["DragDetector"]={0,"ClickDetector",{{"ActivatedCursorIconContent","22"},{"ApplyAtCenterOfMass","02"},{"DragFrame","10"},{"DragStyle","12"},{"Enabled","02"},{"GamepadModeSwitchKeyCode","12"},{"KeyboardModeSwitchKeyCode","12"},{"MaxDragAngle","04"},{"MaxDragTranslation","0e"},{"MaxForce","04"},{"MaxTorque","04"},{"MinDragAngle","04"},{"MinDragTranslation","0e"},{"Orientation","0e"},{"PermissionPolicy","12"},{"ReferenceInstance","13"},{"ResponseStyle","12"},{"Responsiveness","04"},{"RunLocally","02"},{"TrackballRadialPullFactor","04"},{"TrackballRollFactor","04"},{"VRSwitchKeyCode","12"}}},
+["FileMesh"]={0,"DataModelMesh",{{"MeshContent","22"},{"TextureContent","22"}}},
+["GuiBase3d"]={0,"GuiBase",{{"Color3","0c"},{"Transparency","04"},{"Visible","02"}}},
+["HandleAdornment"]={0,"PVAdornment",{{"AdornCullingMode","12"},{"AlwaysOnTop","02"},{"CFrame","10"},{"SizeRelativeOffset","0e"},{"ZIndex","03"}}},
+["ImageHandleAdornment"]={0,"HandleAdornment",{{"DoubleSided","02"},{"ImageContent","22"},{"Size","0d"}}},
+["InputBinding"]={0,"Instance",{{"Backward","12"},{"ClampMagnitudeToOne","02"},{"Deadzone","17"},{"DisplayImage","22"},{"DisplayName","01"},{"Down","12"},{"Forward","12"},{"KeyCode","12"},{"Left","12"},{"PointerIndex","03"},{"PressedThreshold","04"},{"PrimaryModifier","12"},{"ReleasedThreshold","04"},{"ResponseCurve","04"},{"Right","12"},{"Scale","04"},{"SecondaryModifier","12"},{"Type","12"},{"UIButton","13"},{"UIModifier","13"},{"Up","12"},{"Vector2Scale","0d"},{"Vector3Scale","0e"}}},
+["MaterialVariant"]={0,"Instance",{{"AlphaMode","12"},{"BaseMaterial","12"},{"ColorMapContent","22"},{"CustomPhysicalProperties","19"},{"EmissiveMaskContent","22"},{"EmissiveStrength","04"},{"EmissiveTint","0c"},{"MaterialPattern","12"},{"MetalnessMapContent","22"},{"NormalMapContent","22"},{"RoughnessMapContent","22"},{"StudsPerTile","04"},{"TexturePackContent","22",1}}},
+["Mouse"]={0,"Instance",{{"IconContent","22"},{"TargetFilter","13"}}},
+["PVAdornment"]={0,"GuiBase3d",{{"Adornee","13"}}},
+["PackageLink"]={0,"Instance",{{"AutoUpdate","02"},{"DefaultName","01"},{"ModifiedState","03",1},{"PackageContentSerialize","22","PackageContent",1},{"SerializedDefaultAttributes","01"},{"VersionIdSerialize","1b",1}}},
+["Pants"]={0,"Clothing",{{"PantsTemplateContent","22"}}},
+["ParticleEmitter2D"]={0,"Instance",{{"Acceleration","0d"},{"AlphaErosion","15"},{"BaseWarpStrength","15"},{"Blend","04"},{"Brightness","04"},{"Color","16"},{"DetailContent","22"},{"DetailEnabled","02"},{"DetailRotSpeed","17"},{"DetailRotation","17"},{"DetailScrollSpeedX","15"},{"DetailScrollSpeedY","15"},{"DetailSize","15"},{"DetailSquash","15"},{"DetailWarpStrength","15"},{"Drag","04"},{"EmissionAngle","04"},{"EmissionMode","12"},{"EmissionOffset","0d"},{"EmissionSpread","0d"},{"Enabled","02"},{"FlipbookBlendFrames","02"},{"FlipbookFramerate","17"},{"FlipbookLayout","12"},{"FlipbookMode","12"},{"FlipbookSizeX","03"},{"FlipbookSizeY","03"},{"FlipbookStartRandom","02"},{"Lifetime","17"},{"LightInfluence","04"},{"LockedToParent","02"},{"Rate","04"},{"RotSpeed","17"},{"Rotation","17"},{"Size","15"},{"Speed","17"},{"SpreadAngle","04"},{"Squash","15"},{"TextureContent","22"},{"TimeScale","04"},{"Transparency","15"},{"WarpContent","22"},{"WarpEnabled","02"},{"WarpRotSpeed","17"},{"WarpRotation","17"},{"WarpScrollSpeedX","15"},{"WarpScrollSpeedY","15"},{"WarpSize","15"},{"WarpSquash","15"},{"ZIndex","03"}}},
+["ScreenshotHud"]={0,"Instance",{{"CameraButtonIconContent","22"},{"CameraButtonPosition","07"},{"CloseButtonPosition","07"},{"CloseWhenScreenshotTaken","02"},{"ExperienceNameOverlayEnabled","02",1},{"HideCoreGuiForCaptures","02"},{"HidePlayerGuiForCaptures","02"},{"OverlayFont","12",1},{"UsernameOverlayEnabled","02",1},{"Visible","02"}}},
+["Shirt"]={0,"Clothing",{{"ShirtTemplateContent","22"}}},
+["ShirtGraphic"]={0,"CharacterAppearance",{{"Color3","0c"},{"TextureContent","22"}}},
+["SpecialMesh"]={0,"FileMesh",{{"MeshType","12"}}},
+["SurfaceAppearance"]={0,"Instance",{{"AlphaMode","12"},{"Color","0c"},{"ColorMapContent","22"},{"EmissiveMaskContent","22"},{"EmissiveStrength","04"},{"EmissiveTint","0c"},{"MetalnessMapContent","22"},{"NormalMapContent","22"},{"ResampleMode","12"},{"RoughnessMapContent","22"},{"SurfaceSlot","03"},{"TexturePackContent","22"}}},
+["TerrainDetail"]={0,"Instance",{{"ColorMapContent","22"},{"EmissiveMaskContent","22"},{"EmissiveStrength","04"},{"EmissiveTint","0c"},{"Face","12"},{"MaterialPattern","12"},{"MetalnessMapContent","22"},{"NormalMapContent","22"},{"RoughnessMapContent","22"},{"StudsPerTile","04"},{"TexturePackContent","22",1}}},
+["TextDocument"]={0,"Instance",{{"TextContent","22"}}},
+["VideoPlayer"]={0,"Instance",{{"InternalVideoUsage","12",1},{"InternalVideoUsageLabel","01",1},{"Looping","02"},{"MaximumResolution","12",1},{"PlaybackSpeed","04"},{"TimePosition","05"},{"VideoContent","22"},{"Volume","04"}}},
+["WrapLayer"]={0,"BaseWrap",{{"AutoSkin","12"},{"BindOffset","10"},{"Enabled","02"},{"NonUniformScaleContent","22"},{"Order","03"},{"Puffiness","04"},{"ReferenceMeshContent","22"},{"ReferenceOrigin","10"},{"RotateUniformScaleContent","22"},{"ShrinkFactor","04"},{"TargetShaping","04"},{"TemporaryReferenceMeshContent","22",1},{"UniformScaleContent","22"}}},
+["WrapTextureTransfer"]={0,"Instance",{{"ReferenceCageMeshContent","22"},{"UVMaxBound","0d"},{"UVMinBound","0d"}}},
+}
+local siMergedCache = {}
+local function siMergedProps(className)
+  local cached = siMergedCache[className]
+  if cached ~= nil then return cached end
+  local entry = SI_DB[className]
+  local result = nil
+  if entry == nil then
+    result = {
+      known = false,
+      service = false,
+      props = {
+        { "Name", "01" },
+        { "archivable", "02", "Archivable" },
+      },
+    }
+  else
+    local chain = {}
+    local cur = className
+    local guard = 0
+    while cur ~= nil and cur ~= "" and guard < 32 do
+      guard = guard + 1
+      local e = SI_DB[cur]
+      if e == nil then break end
+      table.insert(chain, 1, e)
+      cur = e[2]
+    end
+    local props = {}
+    local posBySerial = {}
+    for ci = 1, #chain do
+      local own = chain[ci][3] or {}
+      for pi = 1, #own do
+        local prop = own[pi]
+        local serial = prop[1]
+        if posBySerial[serial] ~= nil then
+          props[posBySerial[serial]] = prop
+        else
+          posBySerial[serial] = #props + 1
+          props[#props + 1] = prop
+        end
+      end
+    end
+    -- Binary type correction (Studio-verified, chunks #1452 Terrain and
+    -- #1573 Part): the generated DB's BasePart Color row carries the
+    -- Color3uint8 alias type (0x1a, from the XML-era SerializesAs patch),
+    -- but Studio's binary reflection serializes Color properties as
+    -- Color3 (0x0c) on ALL BasePart subclasses ("Unexpected format 26
+    -- (expected 12)"). Retype every 0x1a merged prop to 0x0c at this
+    -- merge layer (read name preserved; Color3uint8 reads back a Color3).
+    -- XML mode likewise uses the Color3 element (the prop's DB datatype).
+    for i = 1, #props do
+      local prop = props[i]
+      if prop[2] == "1a" then
+        props[i] = { prop[1], "0c", prop[3], prop[4] }
+      end
+    end
+    result = { known = true, service = entry[1] == 1, props = props }
+  end
+  -- Script-class Source guarantee (merge layer): DB chain gaps must never
+  -- silently drop Source for Script/LocalScript/ModuleScript (live audit:
+  -- ModuleScript branched from LuaSourceContainer, outside the old
+  -- BaseScript-rooted DB subset, and shipped with only Name+archivable).
+  if isScriptClass(className) then
+    local hasSource = false
+    for i = 1, #result.props do
+      if result.props[i][1] == "Source" then hasSource = true break end
+    end
+    if not hasSource then
+      result.props[#result.props + 1] = { "Source", "01" }
+    end
+  end
+  -- Decal.TexturePack double-emit guard (A1 §1.3 flag): patches/decal.yml
+  -- has no TexturePack entry, so suppress-by-default -- if a merged class
+  -- carries both TexturePack (0x01) and TexturePackContent (0x22), drop
+  -- the legacy string row (one asset, one wire PROP, type 0x22).
+  do
+    local hasPackContent = false
+    local packIdx = nil
+    for i = 1, #result.props do
+      if result.props[i][1] == "TexturePackContent" and result.props[i][2] == "22" then hasPackContent = true end
+      if result.props[i][1] == "TexturePack" and result.props[i][2] == "01" then packIdx = i end
+    end
+    if hasPackContent and packIdx ~= nil then
+      local kept = {}
+      for i = 1, #result.props do
+        if i ~= packIdx then kept[#kept + 1] = result.props[i] end
+      end
+      result.props = kept
+    end
+  end
+  -- AttributesSerialize injection (A2 §5.1): every class (known or
+  -- unknown fallback) gains the String-type blob PROP; the generated DB
+  -- excludes it (Instance entry). readColumnValue special-cases it --
+  -- inst.AttributesSerialize is never read directly (NotScriptable).
+  do
+    local hasAttrs = false
+    for i = 1, #result.props do
+      if result.props[i][1] == "AttributesSerialize" then hasAttrs = true break end
+    end
+    if not hasAttrs then
+      result.props[#result.props + 1] = { "AttributesSerialize", "01" }
+    end
+  end
+  siMergedCache[className] = result
+  return result
+end
+
+local function siReadPropValue(inst, prop, ctx)
+  local serial = prop[1]
+  local readName = prop[3]
+  if type(readName) ~= "string" or readName == "" then readName = serial end
+  local ok, v = pcall(function() return inst[readName] end)
+  if ok then return true, v end
+  -- DB rows are {serial,tid,readName?,hidden?}; when readName equals the
+  -- serial name the generator emits {serial,tid,1} with hidden in slot 3.
+  if (prop[4] == 1 or prop[3] == 1) and ctx.hiddenFn ~= nil then
+    local okH, vh = pcall(ctx.hiddenFn, inst, readName)
+    if okH then return true, vh end
+    ctx.skipped.hiddenReadFailed = ctx.skipped.hiddenReadFailed + 1
+    return false, nil
+  end
+  ctx.skipped.propReadFailed = ctx.skipped.propReadFailed + 1
+  return false, nil
+end
+
+local function siProgress(ctx, phase)
+  local now = osClockMs()
+  if ctx.lastProgressMs ~= nil and now - ctx.lastProgressMs < 250 then return end
+  if ctx.progressSent ~= nil and ctx.progressSent >= 200 then return end
+  ctx.lastProgressMs = now
+  ctx.progressSent = (ctx.progressSent or 0) + 1
+  local msg = {
+    kind = "saveinstance_progress",
+    exportId = ctx.exportId,
+    phase = phase or ctx.progressPhase or "serialize",
+    instancesDone = ctx.progressDone or 0,
+    bytesWritten = ctx.bytesEmitted or 0,
+    elapsedMs = math.floor(now - (ctx.startMs or now)),
+  }
+  if ctx.records ~= nil then msg.instancesTotal = #ctx.records end
+  if ctx.currentColumn ~= nil then msg.column = ctx.currentColumn end
+  if ctx.scripts ~= nil then msg.scriptsDone = (ctx.scripts.decompiled or 0) + (ctx.scripts.dedupHits or 0) end
+  spawnThread(function()
+    pcall(httpPostJson, "/log", {
+      level = "info",
+      client_key = CLIENT_KEY,
+      message = jsonEncode(msg),
+    })
+  end)
+end
+
+local function siCheckDeadline(ctx)
+  if osClockMs() - ctx.startMs > ctx.timeBudgetMs then
+    siFailThrow("timeout", "time_budget")
+  end
+end
+
+local function siMakeYieldSlice(ctx)
+  if ctx.transport == "job-chunks" then
+    return function()
+      coroutine.yield("")
+    end
+  end
+  -- NOTE: waitSeconds(0) returns WITHOUT yielding (sec <= 0 early-out in
+  -- the main chunk), which busy-spins the decompile race and starves the
+  -- spawned child (live-verified: 55M spin iterations, never completes).
+  -- A real TASK.wait() is required here.
+  return function()
+    if TASK ~= nil and isFunctionValue(safeIndex(TASK, "wait")) then
+      pcall(function() TASK.wait() end)
+      return
+    end
+    waitSeconds(0.001)
+  end
+end
+
+local function siSliceTick(ctx, state)
+  state.sinceYield = state.sinceYield + 1
+  if state.sinceYield >= 2000 then
+    state.sinceYield = 0
+    state.lastYieldMs = osClockMs()
+    siCheckDeadline(ctx)
+    siProgress(ctx, ctx.progressPhase)
+    ctx.yieldSlice()
+  elseif state.sinceYield % 256 == 0 then
+    siCheckDeadline(ctx)
+    if osClockMs() - (state.lastYieldMs or 0) >= 16 then
+      state.lastYieldMs = osClockMs()
+      siProgress(ctx, ctx.progressPhase)
+      ctx.yieldSlice()
+    end
+  end
+end
+
+local function siHistogram(ctx)
+  local byClass = {}
+  local total = 0
+  local counted = 0
+  if ctx.records ~= nil then
+    total = #ctx.records
+    for i = 1, total do
+      if counted >= ctx.maxInstances then break end
+      local cn = ctx.records[i].className
+      byClass[cn] = (byClass[cn] or 0) + 1
+      counted = counted + 1
+    end
+  elseif GAME ~= nil then
+    local stack = { GAME }
+    local seen = {}
+    while #stack > 0 do
+      if counted >= ctx.maxInstances then break end
+      local inst = stack[#stack]
+      stack[#stack] = nil
+      if inst ~= GAME and not seen[inst] then
+        seen[inst] = true
+        local cn = instanceClass(inst)
+        byClass[cn] = (byClass[cn] or 0) + 1
+        counted = counted + 1
+      end
+      local kids = readonlyChildren(inst)
+      for i = #kids, 1, -1 do stack[#stack + 1] = kids[i] end
+    end
+    total = counted
+  end
+  return { total = total, counted = counted, capped = counted < total, byClass = byClass }
+end
+
+-- Shared typed taxonomy (export + retrieve, design section 5.7):
+-- "too_large" | "timeout" | "invalid_argument" | "not_found" | "io".
+-- Export paths emit the first three plus "io"; "not_found" is retrieve-side.
+local function siFailureResult(ctx, code, reason, attempts)
+  -- Phantom-partial guard: only claim an artifact path once at least one
+  -- slice has actually flushed (firstWrite cleared); bytesWritten counts
+  -- flushed bytes only, never buffered-but-unwritten bytes. When the
+  -- executor proves isfile, existence is verified before reporting.
+  -- Final-path cleanup: artifacts now write DIRECTLY to the final
+  -- .rbxl/.rbxm path, so on failure remove the truncated file best-effort
+  -- (scan-gated delfile) instead of leaving a partial file at a
+  -- user-facing final path. Partial info below then honestly reports
+  -- existence after cleanup.
+  if ctx.transport == "fs" and ctx.artifactPath ~= nil and ctx.firstWrite == false then
+    local delfileFn = resolveName("delfile")
+    if isFunctionValue(delfileFn) then
+      local okDel, delRes = pcall(delfileFn, ctx.artifactPath)
+      if not okDel or delRes == false then
+        -- Executor refused the delete (returns false): truncate then retry
+        -- once so no truncated artifact survives at the final path if we
+        -- can help it; existence is re-verified below regardless.
+        if ctx.writeFn ~= nil then pcall(ctx.writeFn, ctx.artifactPath, "") end
+        pcall(delfileFn, ctx.artifactPath)
+      end
+    end
+  end
+  local partial = nil
+  if ctx.transport == "fs" and ctx.artifactPath ~= nil and ctx.firstWrite == false and (ctx.bytesFlushed or 0) > 0 then
+    local exists = true
+    local isfileFn = resolveName("isfile")
+    if isFunctionValue(isfileFn) then
+      local okF, isF = pcall(isfileFn, ctx.artifactPath)
+      if okF then exists = isF == true end
+    end
+    if exists then
+      partial = { artifactPath = ctx.artifactPath, bytesWritten = ctx.bytesFlushed or 0, exists = exists }
+    end
+  end
+  local out = {
+    ok = false,
+    code = code,
+    reason = reason,
+    exportId = ctx.exportId,
+    engine = ctx.engine or "builtin",
+    attempts = attempts or {},
+    partial = partial,
+    histogram = siHistogram(ctx),
+  }
+  if ctx.mismatch ~= nil then
+    out.detail = ctx.mismatch
+    out.mismatch = ctx.mismatch
+  end
+  if ctx.progressPhase ~= nil then
+    out.progress = {
+      phase = ctx.progressPhase,
+      instancesDone = ctx.progressDone or 0,
+      instancesTotal = (ctx.records ~= nil) and #ctx.records or nil,
+      bytesWritten = ctx.bytesEmitted or 0,
+      elapsedMs = math.floor(osClockMs() - ctx.startMs),
+    }
+  end
+  return out
+end
+
+-- Sinks ------------------------------------------------------------------
+local function siWriteSlice(ctx, chunk)
+  -- Executor write/append may report failure by RETURNING false (pcall
+  -- still succeeds) instead of throwing; treat res==false as failure so
+  -- lost slices are never silently skipped (live-verified dropped flush).
+  local okCall, res
+  if not ctx.firstWrite then
+    okCall, res = pcall(ctx.appendFn, ctx.artifactPath, chunk)
+  else
+    okCall, res = pcall(ctx.writeFn, ctx.artifactPath, chunk)
+    if okCall and res ~= false then ctx.firstWrite = false end
+  end
+  return okCall and res ~= false
+end
+
+local function siSinkEmit(ctx, s)
+  if type(s) ~= "string" or s == "" then return end
+  -- Bound every sink part: a single huge emit (e.g. a 200MB Source column
+  -- framed as one string) must be sliced before buffering/flushing, or
+  -- table.concat copies it several times over and executor writes fail.
+  local sliceMax = (ctx.transport == "job-chunks") and ctx.chunkTarget or ctx.chunkBytes
+  if sliceMax ~= nil and sliceMax > 0 and #s > sliceMax then
+    local at = 1
+    while at <= #s do
+      siSinkEmit(ctx, string.sub(s, at, at + sliceMax - 1))
+      at = at + sliceMax
+    end
+    return
+  end
+  ctx.bytesEmitted = (ctx.bytesEmitted or 0) + #s
+  if ctx.bytesEmitted > ctx.maxBytes then
+    siFailThrow("too_large", "max_bytes")
+  end
+  if ctx.transport == "job-chunks" then
+    ctx.sinkParts[#ctx.sinkParts + 1] = s
+    ctx.sinkBytes = ctx.sinkBytes + #s
+    while ctx.sinkBytes >= ctx.chunkTarget do
+      local joined = table.concat(ctx.sinkParts)
+      local piece = string.sub(joined, 1, ctx.chunkTarget)
+      local rest = string.sub(joined, ctx.chunkTarget + 1)
+      ctx.sinkParts = {}
+      ctx.sinkBytes = #rest
+      if #rest > 0 then ctx.sinkParts[1] = rest end
+      ctx.bytesFlushed = (ctx.bytesFlushed or 0) + #piece
+      coroutine.yield(piece)
+    end
+    return
+  end
+  ctx.sinkParts[#ctx.sinkParts + 1] = s
+  ctx.sinkBytes = ctx.sinkBytes + #s
+  if ctx.sinkBytes >= ctx.chunkBytes then
+    local chunk = table.concat(ctx.sinkParts)
+    ctx.sinkParts = {}
+    ctx.sinkBytes = 0
+    if not siWriteSlice(ctx, chunk) then siFailThrow("io", "fs_write_failed") end
+    ctx.bytesFlushed = (ctx.bytesFlushed or 0) + #chunk
+    ctx.yieldSlice()
+  end
+end
+
+local function siSinkFlush(ctx)
+  if ctx.transport == "job-chunks" then
+    if ctx.sinkBytes > 0 then
+      local piece = table.concat(ctx.sinkParts)
+      ctx.sinkParts = {}
+      ctx.sinkBytes = 0
+      ctx.bytesFlushed = (ctx.bytesFlushed or 0) + #piece
+      coroutine.yield(piece)
+    end
+    return
+  end
+  if ctx.sinkBytes == 0 and not ctx.firstWrite then return end
+  local chunk = table.concat(ctx.sinkParts)
+  ctx.sinkParts = {}
+  ctx.sinkBytes = 0
+  if not siWriteSlice(ctx, chunk) then siFailThrow("io", "fs_write_failed") end
+  ctx.bytesFlushed = (ctx.bytesFlushed or 0) + #chunk
+end
+
+local function siEmitChunk(ctx, name, data)
+  -- Chunk names are exactly 4 bytes (zero-padded): "END" must be emitted
+  -- as "END\0". Without padding the END header is 15 bytes, shifting both
+  -- length fields (Studio: compressed size 150994944 = 0x09000000).
+  local name4 = string.sub(name .. "\0\0\0\0", 1, 4)
+  local framed = name4 .. siU32LE(0) .. siU32LE(#data) .. string.rep("\0", 4) .. data
+  siSinkEmit(ctx, framed)
+end
+
+-- Header-only emit for streamed columns: total uncompressed length is
+-- known upfront, values follow via siSinkEmit in bounded slices.
+local function siEmitChunkHeader(ctx, name, totalLen)
+  local name4 = string.sub(name .. "\0\0\0\0", 1, 4)
+  siSinkEmit(ctx, name4 .. siU32LE(0) .. siU32LE(totalLen) .. string.rep("\0", 4))
+end
+
+-- XML helpers --------------------------------------------------------------
+local function siXmlEscape(s)
+  s = tostringSafe(s)
+  s = string.gsub(s, "&", "&amp;")
+  s = string.gsub(s, "<", "&lt;")
+  s = string.gsub(s, ">", "&gt;")
+  s = string.gsub(s, '"', "&quot;")
+  return s
+end
+
+local function siXmlProp(ctx, serial, typeId, v, inst, className)
+  local nameAttr = ' name="' .. siXmlEscape(serial) .. '"'
+  if serial == "Source" and isScriptClass(className) then
+    return "<ProtectedString" .. nameAttr .. "><![CDATA[" .. string.gsub(tostringSafe(v), "%]%]>", "]]]]><![CDATA[>") .. "]]></ProtectedString>"
+  end
+  if typeId == "01" then
+    return "<string" .. nameAttr .. ">" .. siXmlEscape(tostringSafe(v)) .. "</string>"
+  elseif typeId == "02" then
+    return "<bool" .. nameAttr .. ">" .. (v == true and "true" or "false") .. "</bool>"
+  elseif typeId == "03" then
+    return "<int" .. nameAttr .. ">" .. tostring(math.floor(siNum(v))) .. "</int>"
+  elseif typeId == "04" then
+    return "<float" .. nameAttr .. ">" .. tostring(siNum(v)) .. "</float>"
+  elseif typeId == "05" then
+    return "<double" .. nameAttr .. ">" .. tostring(siNum(v)) .. "</double>"
+  elseif typeId == "06" then
+    local sc, off = siUDim(v)
+    return "<UDim" .. nameAttr .. "><XS>" .. tostring(sc) .. "</XS><XO>" .. tostring(off) .. "</XO></UDim>"
+  elseif typeId == "07" then
+    local xs, ys, xo, yo = siUDim2Parts(v)
+    return "<UDim2" .. nameAttr .. "><XS>" .. tostring(xs) .. "</XS><XO>" .. tostring(xo) .. "</XO><YS>" .. tostring(ys) .. "</YS><YO>" .. tostring(yo) .. "</YO></UDim2>"
+  elseif typeId == "08" then
+    local ox, oy, oz = siVec3(siComp(v, "Origin"))
+    local dx, dy, dz = siVec3(siComp(v, "Direction"))
+    return "<Ray" .. nameAttr .. "><origin><X>" .. tostring(ox) .. "</X><Y>" .. tostring(oy) .. "</Y><Z>" .. tostring(oz) .. "</Z></origin><direction><X>" .. tostring(dx) .. "</X><Y>" .. tostring(dy) .. "</Y><Z>" .. tostring(dz) .. "</Z></direction></Ray>"
+  elseif typeId == "09" then
+    return "<Faces" .. nameAttr .. "><faces>" .. tostring(siFacesByte(v) or 0) .. "</faces></Faces>"
+  elseif typeId == "0a" then
+    return "<Axes" .. nameAttr .. "><axes>" .. tostring(siAxesByte(v) or 0) .. "</axes></Axes>"
+  elseif typeId == "0b" then
+    local num = v
+    if type(v) ~= "number" then num = siNum(siComp(v, "Number")) end
+    return "<int" .. nameAttr .. ">" .. tostring(math.floor(num)) .. "</int>"
+  elseif typeId == "0c" then
+    return "<Color3" .. nameAttr .. "><R>" .. tostring(siNum(siComp(v, "R"))) .. "</R><G>" .. tostring(siNum(siComp(v, "G"))) .. "</G><B>" .. tostring(siNum(siComp(v, "B"))) .. "</B></Color3>"
+  elseif typeId == "1a" then
+    local r, g, b = siColor3Bytes255(v)
+    return "<Color3uint8" .. nameAttr .. ">" .. tostring(r * 65536 + g * 256 + b) .. "</Color3uint8>"
+  elseif typeId == "0d" then
+    local x, y = siVec2(v)
+    return "<Vector2" .. nameAttr .. "><X>" .. tostring(x) .. "</X><Y>" .. tostring(y) .. "</Y></Vector2>"
+  elseif typeId == "0e" then
+    local x, y, z = siVec3(v)
+    return "<Vector3" .. nameAttr .. "><X>" .. tostring(x) .. "</X><Y>" .. tostring(y) .. "</Y><Z>" .. tostring(z) .. "</Z></Vector3>"
+  elseif typeId == "10" then
+    local c = siCFrameComponents(v)
+    local tags = { "R00", "R01", "R02", "R10", "R11", "R12", "R20", "R21", "R22" }
+    local body = "<X>" .. tostring(c[1]) .. "</X><Y>" .. tostring(c[2]) .. "</Y><Z>" .. tostring(c[3]) .. "</Z>"
+    for i = 1, 9 do body = body .. "<" .. tags[i] .. ">" .. tostring(c[3 + i]) .. "</" .. tags[i] .. ">" end
+    return "<CoordinateFrame" .. nameAttr .. ">" .. body .. "</CoordinateFrame>"
+  elseif typeId == "12" then
+    return "<token" .. nameAttr .. ">" .. tostring(siEnumNumber(v)) .. "</token>"
+  elseif typeId == "13" then
+    if type(v) == "number" then
+      if v < 0 then return "<Ref" .. nameAttr .. "><null></null></Ref>" end
+      return "<Ref" .. nameAttr .. ">RBX" .. tostring(math.floor(v)) .. "</Ref>"
+    end
+    local ref = ctx.refByInst[v]
+    if ref == nil then return "<Ref" .. nameAttr .. "><null></null></Ref>" end
+    return "<Ref" .. nameAttr .. ">RBX" .. tostring(ref) .. "</Ref>"
+  elseif typeId == "14" then
+    local x, y, z = siVec3(v)
+    return "<Vector3int16" .. nameAttr .. "><X>" .. tostring(math.floor(x)) .. "</X><Y>" .. tostring(math.floor(y)) .. "</Y><Z>" .. tostring(math.floor(z)) .. "</Z></Vector3int16>"
+  elseif typeId == "15" then
+    local kps = siComp(v, "Keypoints")
+    if type(kps) ~= "table" then kps = {} end
+    local nums = {}
+    for j = 1, #kps do
+      nums[#nums + 1] = tostring(siNum(siComp(kps[j], "Time")))
+      nums[#nums + 1] = tostring(siNum(siComp(kps[j], "Value")))
+      nums[#nums + 1] = tostring(siNum(siComp(kps[j], "Envelope")))
+    end
+    return "<NumberSequence" .. nameAttr .. ">" .. table.concat(nums, " ") .. " </NumberSequence>"
+  elseif typeId == "16" then
+    local kps = siComp(v, "Keypoints")
+    if type(kps) ~= "table" then kps = {} end
+    local nums = {}
+    for j = 1, #kps do
+      local cv = siComp(kps[j], "Value")
+      nums[#nums + 1] = tostring(siNum(siComp(kps[j], "Time")))
+      nums[#nums + 1] = tostring(siNum(siComp(cv, "R")))
+      nums[#nums + 1] = tostring(siNum(siComp(cv, "G")))
+      nums[#nums + 1] = tostring(siNum(siComp(cv, "B")))
+      nums[#nums + 1] = tostring(siNum(siComp(kps[j], "Envelope")))
+    end
+    return "<ColorSequence" .. nameAttr .. ">" .. table.concat(nums, " ") .. " </ColorSequence>"
+  elseif typeId == "17" then
+    return "<NumberRange" .. nameAttr .. ">" .. tostring(siNum(siComp(v, "Min"))) .. " " .. tostring(siNum(siComp(v, "Max"))) .. " </NumberRange>"
+  elseif typeId == "18" then
+    local mnx, mny = siVec2(siComp(v, "Min"))
+    local mxx, mxy = siVec2(siComp(v, "Max"))
+    return "<Rect2D" .. nameAttr .. "><min><X>" .. tostring(mnx) .. "</X><Y>" .. tostring(mny) .. "</Y></min><max><X>" .. tostring(mxx) .. "</X><Y>" .. tostring(mxy) .. "</Y></max></Rect2D>"
+  elseif typeId == "19" then
+    if v == nil or v == false then
+      return "<PhysicalProperties" .. nameAttr .. "><CustomPhysics>false</CustomPhysics></PhysicalProperties>"
+    end
+    local absorb = siComp(v, "AcousticAbsorption")
+    local body = "<CustomPhysics>true</CustomPhysics>"
+      .. "<Density>" .. tostring(siNum(siComp(v, "Density"))) .. "</Density>"
+      .. "<Friction>" .. tostring(siNum(siComp(v, "Friction"))) .. "</Friction>"
+      .. "<Elasticity>" .. tostring(siNum(siComp(v, "Elasticity"))) .. "</Elasticity>"
+      .. "<FrictionWeight>" .. tostring(siNum(siComp(v, "FrictionWeight"))) .. "</FrictionWeight>"
+      .. "<ElasticityWeight>" .. tostring(siNum(siComp(v, "ElasticityWeight"))) .. "</ElasticityWeight>"
+    if type(absorb) == "number" then body = body .. "<AcousticAbsorption>" .. tostring(absorb) .. "</AcousticAbsorption>" end
+    return "<PhysicalProperties" .. nameAttr .. ">" .. body .. "</PhysicalProperties>"
+  elseif typeId == "1b" then
+    return "<int64" .. nameAttr .. ">" .. tostring(math.floor(siNum(v))) .. "</int64>"
+  elseif typeId == "1c" then
+    local s = v
+    if type(s) ~= "string" then s = tostringSafe(s) end
+    local idx = ctx.sstrIndex[s]
+    if idx == nil then idx = 0 end
+    return "<SharedString" .. nameAttr .. ">RBX" .. tostring(idx) .. "</SharedString>"
+  elseif typeId == "1d" then
+    return "<BinaryString" .. nameAttr .. ">" .. siB64Encode(tostringSafe(v)) .. "</BinaryString>"
+  elseif typeId == "1e" then
+    if v == nil or v == SI_ABSENT then return "<OptionalCoordinateFrame" .. nameAttr .. "><null></null></OptionalCoordinateFrame>" end
+    return "<OptionalCoordinateFrame" .. nameAttr .. ">" .. siXmlProp(ctx, serial, "10", v, inst, className) .. "</OptionalCoordinateFrame>"
+  elseif typeId == "1f" then
+    local s = tostringSafe(v)
+    s = string.gsub(s, "[^%x]", "")
+    s = string.lower(s)
+    if #s ~= 32 then s = string.rep("0", 32) end
+    return "<UniqueId" .. nameAttr .. ">" .. s .. "</UniqueId>"
+  elseif typeId == "20" then
+    local fam = siComp(v, "Family")
+    if type(fam) ~= "string" then fam = tostringSafe(fam) end
+    local wEnum = siComp(v, "Weight")
+    local sEnum = siComp(v, "Style")
+    local wName = siComp(wEnum, "Name")
+    local sName = siComp(sEnum, "Name")
+    local wText = siEnumNumber(wEnum)
+    local sText = sName or tostring(siEnumNumber(sEnum))
+    if type(wName) == "string" then wText = wName end
+    return "<Font" .. nameAttr .. "><Family><url>" .. siXmlEscape(fam) .. "</url></Family><Weight>" .. siXmlEscape(tostringSafe(wText)) .. "</Weight><Style>" .. siXmlEscape(tostringSafe(sText)) .. "</Style></Font>"
+  elseif typeId == "22" then
+    -- XML Content form (A1 §2.5): <Content><uri>/<null>, NOT legacy
+    -- <ContentId><url> (that element is only for genuine 0x01 ContentId).
+    local s = v
+    if type(s) ~= "string" then s = "" end
+    if s == "" then return "<Content" .. nameAttr .. "><null></null></Content>" end
+    return "<Content" .. nameAttr .. "><uri>" .. siXmlEscape(s) .. "</uri></Content>"
+  end
+  return "<string" .. nameAttr .. "></string>"
+end
+
+-- Main builtin run ----------------------------------------------------------
+local function siRunBuiltin(ctx)
+  ctx.progressPhase = "enumerate"
+  siProgress(ctx, "enumerate")
+  local rootInst = ctx.rootInst
+  local state = { sinceYield = 0, lastYieldMs = osClockMs() }
+  local records = {}
+  local refByInst = {}
+  local classOrder = {}
+  local classInfo = {}
+  local function ensureClass(cn)
+    local info = classInfo[cn]
+    if info == nil then
+      local merged = siMergedProps(cn)
+      info = { name = cn, id = #classOrder, refs = {}, service = merged.service }
+      classInfo[cn] = info
+      classOrder[#classOrder + 1] = cn
+      if not merged.known then ctx.skipped.unknownClass = ctx.skipped.unknownClass + 1 end
+    end
+    return info
+  end
+  ctx.refByInst = refByInst
+  local rootClass = instanceClass(rootInst)
+  -- Place files (root == game/DataModel): DataModel is NOT an instance in
+  -- Studio-written files (verified vs rbx-dom miners-haven.rbxl fixture:
+  -- no DataModel INST; services carry parent -1 in PRNT, Workspace is a
+  -- root). Including DataModel made Studio try to reparent Workspace
+  -- ("Parent property of Workspace is locked ... new parent NULL").
+  -- So for place roots, seed enumeration with a VIRTUAL root record
+  -- (ref -1, never written): its children become PRNT roots (parent -1).
+  local stack
+  if ctx.isPlace then
+    stack = { { inst = rootInst, ref = -1, className = rootClass, parentRef = -1, children = {} } }
+  else
+    records[1] = { inst = rootInst, ref = 0, className = rootClass, parentRef = -1, children = {} }
+    refByInst[rootInst] = 0
+    ensureClass(rootClass).refs[1] = 0
+    stack = { records[1] }
+  end
+  siSliceTick(ctx, state)
+  while #stack > 0 do
+    local rec = stack[#stack]
+    stack[#stack] = nil
+    ctx.progressDone = #records
+    local kids = readonlyChildren(rec.inst)
+    if kids == nil then ctx.skipped.vanished = ctx.skipped.vanished + 1 end
+    kids = kids or {}
+    local childRecs = {}
+    for i = 1, #kids do
+      local kid = kids[i]
+      if isInstanceValue(kid) then
+        if #records >= ctx.maxInstances then
+          ctx.records = records
+          siFailThrow("too_large", "max_instances")
+        end
+        local cn = instanceClass(kid)
+        local cref = #records
+        local crec = { inst = kid, ref = cref, className = cn, parentRef = rec.ref, children = {} }
+        records[cref + 1] = crec
+        refByInst[kid] = cref
+        rec.children[#rec.children + 1] = crec
+        childRecs[#childRecs + 1] = crec
+        local info = ensureClass(cn)
+        info.refs[#info.refs + 1] = cref
+        if isScriptClass(cn) then ctx.expectedScripts = (ctx.expectedScripts or 0) + 1 end
+        if cn == "Terrain" then
+          -- Terrain (A3): classic SmoothGrid/PhysicsGrid/Materials raw
+          -- passthrough is DB-wired + hidden-read (regression-pinned, no
+          -- voxel decoding). Expanded VoxelGridAssetContentMap (0x23,
+          -- opaque Data, populated surface unprobed) and MaterialColors
+          -- (binary type id unspecified in the pinned spec) are NEVER
+          -- faked -- honest tier2Deferred counters with A3 reasons.
+          ctx.skipped.tier2Deferred.materialColors = (ctx.skipped.tier2Deferred.materialColors or 0) + 1
+          local expandedPresent = nil
+          if ctx.hiddenFn ~= nil then
+            local okVox, vox = pcall(ctx.hiddenFn, kid, "VoxelGridAssetContentMap")
+            if okVox then expandedPresent = (vox ~= nil) end
+          end
+          if expandedPresent ~= false then
+            -- Also counts when the hidden probe is unavailable/failed:
+            -- expanded absence is then unprovable, loss stays visible.
+            ctx.skipped.tier2Deferred.terrainExpanded = (ctx.skipped.tier2Deferred.terrainExpanded or 0) + 1
+          end
+        end
+        if cn == "UnionOperation" then
+          ctx.skipped.tier2Deferred.unionMesh = (ctx.skipped.tier2Deferred.unionMesh or 0) + 1
+        end
+        -- Attributes: enumeration-time GetAttributes counting DELETED
+        -- (A2 §5.4) -- it allocated a dict per instance at 156k scale and
+        -- missed the root. siEncodeAttributes owns counting now.
+        siSliceTick(ctx, state)
+      end
+    end
+    for i = #childRecs, 1, -1 do stack[#stack + 1] = childRecs[i] end
+  end
+  ctx.records = records
+  -- Post-enumeration budget rescale (A3 §1.8): expectedScripts is exact
+  -- now. Auto-sentinel budgets (omitted or exactly 600000) scale to
+  -- estUniques x 250ms clamped at the 3600000 hard cap; any other
+  -- explicit budget is honored verbatim. Drain budget derives from the
+  -- EFFECTIVE budget at this same point.
+  ctx.timeBudgetRequestedMs = ctx.timeBudgetMs
+  if ctx.budgetAuto and (ctx.expectedScripts or 0) > 0 then
+    local estUniques = math.ceil(ctx.expectedScripts * 0.68)
+    local scaledMs = estUniques * 250
+    if scaledMs > ctx.timeBudgetMs then
+      ctx.timeBudgetMs = math.min(scaledMs, SI_HARD_TIME_BUDGET_MS)
+      ctx.scripts.budgetRescaled = true
+    end
+  end
+  ctx.drainBudgetRemainingMs = math.min(120000, math.floor(0.2 * ctx.timeBudgetMs))
+  ctx.progressDone = #records
+  siProgress(ctx, "enumerate")
+  ctx.progressPhase = "serialize"
+  local isPlace = ctx.isPlace
+  local ext
+  if ctx.format == "xml" then
+    ext = isPlace and ".rbxlx" or ".rbxmx"
+  else
+    ext = isPlace and ".rbxl" or ".rbxm"
+  end
+  ctx.artifactExt = ext
+  if ctx.transport == "fs" then
+    local hint = ctx.artifactRelHint
+    if type(hint) ~= "string" or hint == "" then hint = ".roblox-mcp/exports/" .. ctx.exportId end
+    hint = string.gsub(hint, "[^%w%-%_%.%/]", "_")
+    -- Final artifact path always: hint..ext (.rbxl place / .rbxm model).
+    -- No .partial suffix in any user-facing path (user fix); failures delete
+    -- the file best-effort (see siFailureResult) so a truncated file never
+    -- masquerades as a complete artifact at the final path.
+    ctx.artifactPath = hint .. ext
+    ctx.artifactName = string.match(ctx.artifactPath, "([^/]+)$") or (ctx.exportId .. ext)
+    local slash = string.match(ctx.artifactPath, "^(.+)/[^/]+$")
+    if slash ~= nil and ctx.makeFolderFn ~= nil then
+      pcall(ctx.makeFolderFn, slash)
+    end
+  end
+  local function readColumnValue(inst, className, prop, captured, hasCaptured)
+    local serial = prop[1]
+    local typeId = prop[2]
+    if serial == "Source" and isScriptClass(className) then
+      local capturedText, kind = siCaptureScript(inst, className, ctx)
+      if kind == "bytecode" and ctx.format == "xml" then
+        return capturedText, true, "01"
+      end
+      return capturedText, true, typeId
+    end
+    if serial == "AttributesSerialize" then
+      -- A2 integration point: blob via GetAttributes (never a direct
+      -- AttributesSerialize/Attributes read); binary eff-type "01"
+      -- (String column), XML eff-type "1d" (BinaryString+base64, A2 §7).
+      local okA, blob = pcall(siEncodeAttributes, inst, ctx)
+      if not okA or type(blob) ~= "string" then
+        blob = ""
+        if ctx.skipped.attributesDetail ~= nil then
+          ctx.skipped.attributesDetail.readFailed = ctx.skipped.attributesDetail.readFailed + 1
+        end
+        ctx.skipped.attributes = ctx.skipped.attributes + 1
+      end
+      if ctx.format == "xml" then return blob, true, "1d" end
+      return blob, true, "01"
+    end
+    local okRead, v = siReadPropValue(inst, prop, ctx)
+    if not okRead then
+      if hasCaptured then return captured, true, typeId end
+      return siZeroForType(typeId), true, typeId
+    end
+    -- Normalize accepted-nil reads (Ref unset, PhysicalProperties unset,
+    -- OptionalCFrame absent): a nil stored in the values[] column would
+    -- punch a hole and make #values undercount (prop_count_mismatch).
+    if v == nil then
+      if typeId == "13" then return -1, true, typeId, true end
+      if typeId == "19" then return false, true, typeId, true end
+      if typeId == "1e" then return SI_ABSENT, true, typeId, true end
+      return siZeroForType(typeId), true, typeId
+    end
+    if typeId == "22" then
+      -- Normalize BEFORE matches/captured comparison (A1 §3.2.2) so URI
+      -- defaults (Sky faces, ParticleEmitter) compare deterministically;
+      -- post-normalization values are always strings ("" = None).
+      return siContentNormalize(v, ctx), true, typeId, true
+    end
+    if not siValueMatches(typeId, v) then
+      ctx.skipped.typeMismatch = ctx.skipped.typeMismatch + 1
+      if hasCaptured then return captured, true, typeId end
+      return siZeroForType(typeId), true, typeId
+    end
+    return v, true, typeId, true
+  end
+  -- UniqueId zero check (fidelity2 B1): a 0x1f value is omittable only
+  -- when provably all-zero. "" is the siZeroForType zero representation
+  -- for type 1f; stringified values strip to hex digits (GUIDs may carry
+  -- dashes). Anything unparseable/unprintable is NON-zero (conservative:
+  -- the PROP emits exactly as today -- non-zero values are never omitted).
+  local function siUniqueIdIsZero(v)
+    if v == nil or v == "" or v == SI_ABSENT then return true end
+    local s = v
+    if type(s) ~= "string" then s = tostringSafe(s) end
+    if s == "<unprintable>" then return false end
+    s = string.lower(string.gsub(s, "[^%x]", ""))
+    if s == "" then return false end
+    for i = 1, #s do
+      if string.sub(s, i, i) ~= "0" then return false end
+    end
+    return true
+  end
+  -- SSTR real MD5 (fidelity2 B1, A3 §2.3): probe crypt.hash ONCE against
+  -- known MD5 vectors (scan-gated: ctx.cryptHashFn comes only from
+  -- resolveName("crypt.hash") in siNewCtx). A call shape is accepted only
+  -- when BOTH vectors match byte-for-byte, which kills the
+  -- default-algorithm (sha256/sha384) length trap. Probe failure keeps
+  -- the zero-hash deviation, reason-coded. Hashing is once per unique
+  -- SSTR string (the deduped sstrList), reusing the probed shape. Today
+  -- 0x1c reads collapse to "" (A3 §2.2.1) so the table usually holds only
+  -- ""; the probe still decides -> MD5("") -- no entries are fabricated.
+  local SI_MD5_VECTORS = {
+    { "", "d41d8cd98f00b204e9800998ecf8427e" },
+    { "abc", "900150983cd24fb0d6963f7d28e17f72" },
+  }
+  local function siMd5HexToRaw(hex)
+    if type(hex) ~= "string" or #hex ~= 32 then return nil end
+    local parts = {}
+    for j = 1, 32, 2 do
+      local byte = tonumber(string.sub(hex, j, j + 1), 16)
+      if byte == nil then return nil end
+      parts[#parts + 1] = string.char(byte)
+    end
+    return table.concat(parts)
+  end
+  local function siMd5ResultToRaw(h)
+    if type(h) ~= "string" then return nil end
+    if #h == 16 then return h end
+    if #h == 32 then return siMd5HexToRaw(h) end
+    return nil
+  end
+  local function siSstrProbe()
+    ctx.sstrHash = "zero"
+    ctx.sstrHashMode = "none"
+    ctx.sstrHashReason = "probe-mismatch"
+    ctx.sstrHashShapeAlgo = nil
+    ctx.sstrHashShapeHex = false
+    if ctx.cryptHashFn == nil then
+      ctx.sstrHashReason = "no-fn"
+      return
+    end
+    local shapes = {
+      { algo = "md5", modeRaw = "md5-raw", modeHex = "md5-hex" },
+      { algo = nil, modeRaw = "md5-default-raw", modeHex = "md5-default-hex" },
+      { algo = "MD5", modeRaw = "md5-raw", modeHex = "md5-hex" },
+    }
+    for si = 1, #shapes do
+      local shape = shapes[si]
+      local hexForm = nil
+      local shapeOk = true
+      for vi = 1, #SI_MD5_VECTORS do
+        local input = SI_MD5_VECTORS[vi][1]
+        local expected = siMd5HexToRaw(SI_MD5_VECTORS[vi][2])
+        local okH, h
+        if shape.algo ~= nil then
+          okH, h = pcall(ctx.cryptHashFn, input, shape.algo)
+        else
+          okH, h = pcall(ctx.cryptHashFn, input)
+        end
+        local raw = okH and siMd5ResultToRaw(h) or nil
+        local isHex = type(h) == "string" and #h == 32
+        if raw == nil or raw ~= expected then shapeOk = false break end
+        if hexForm == nil then hexForm = isHex elseif hexForm ~= isHex then shapeOk = false break end
+      end
+      if shapeOk then
+        ctx.sstrHash = "md5"
+        ctx.sstrHashMode = hexForm and shape.modeHex or shape.modeRaw
+        ctx.sstrHashReason = "ok"
+        ctx.sstrHashShapeAlgo = shape.algo
+        ctx.sstrHashShapeHex = hexForm == true
+        return
+      end
+    end
+  end
+  local function siSstrHash(s)
+    if ctx.sstrHash ~= "md5" then return string.rep("\0", 16) end
+    local okH, h
+    if ctx.sstrHashShapeAlgo ~= nil then
+      okH, h = pcall(ctx.cryptHashFn, s, ctx.sstrHashShapeAlgo)
+    else
+      okH, h = pcall(ctx.cryptHashFn, s)
+    end
+    local raw = nil
+    if okH and type(h) == "string" then
+      if ctx.sstrHashShapeHex then
+        if #h == 32 then raw = siMd5HexToRaw(h) end
+      elseif #h == 16 then
+        raw = h
+      end
+    end
+    if raw == nil then
+      ctx.sstrHashFailures = (ctx.sstrHashFailures or 0) + 1
+      return string.rep("\0", 16)
+    end
+    return raw
+  end
+  -- SSTR pre-pass (binary only): dedupe exact strings; "" at index 0.
+  ctx.sstrList = {}
+  ctx.sstrIndex = {}
+  ctx.sstrHash = "zero"
+  local function sstrRegister(s)
+    if ctx.sstrIndex[s] ~= nil then return ctx.sstrIndex[s] end
+    local idx = #ctx.sstrList
+    ctx.sstrList[idx + 1] = s
+    ctx.sstrIndex[s] = idx
+    return idx
+  end
+  do
+    sstrRegister("")
+    for ci = 1, #classOrder do
+      local cn = classOrder[ci]
+      local info = classInfo[cn]
+      local merged = siMergedProps(cn)
+      for pi = 1, #merged.props do
+        local prop = merged.props[pi]
+        if prop[2] == "1c" then
+          for ri = 1, #info.refs do
+            local inst = records[info.refs[ri] + 1].inst
+            -- Silent pre-read (no skipped.* counting here; the PROP column
+            -- pass below owns counting so failures are never double-counted).
+            local readName = prop[3]
+            if type(readName) ~= "string" or readName == "" then readName = prop[1] end
+            local okRead, v = pcall(function() return inst[readName] end)
+            if not okRead or type(v) ~= "string" then v = "" end
+            sstrRegister(v)
+            siSliceTick(ctx, state)
+          end
+        end
+      end
+    end
+    -- Probe once (A3 §2.3): the old #sstrList > 1 gate is deleted --
+    -- probe success alone decides; "" then correctly hashes to MD5("").
+    local sstrProbeStartMs = osClockMs()
+    siSstrProbe()
+    ctx.sstrHashMs = osClockMs() - sstrProbeStartMs
+  end
+  if ctx.format == "xml" then
+    -- UniqueId omission is binary-only (A3 §1.4): XML keeps emitting
+    -- <UniqueId> zero elements; the flag is recorded as ignored once.
+    if ctx.omitZeroUniqueIds and ctx.uniqueIdOmission ~= nil then ctx.uniqueIdOmission.xmlIgnored = 1 end
+    siSinkEmit(ctx, '<roblox version="4">\n')
+    if #ctx.sstrList > 0 then
+      siSinkEmit(ctx, "<SharedStrings>\n")
+      for i = 1, #ctx.sstrList do
+        siSinkEmit(ctx, '<SharedString md5="RBX' .. tostring(i - 1) .. '">' .. siB64Encode(ctx.sstrList[i]) .. "</SharedString>\n")
+      end
+      siSinkEmit(ctx, "</SharedStrings>\n")
+    end
+    local xmlDefaults = {}
+    local frames = {}
+    for ri = #records, 1, -1 do
+      if records[ri].parentRef == -1 then
+        frames[#frames + 1] = { rec = records[ri], childIdx = 0, opened = false }
+      end
+    end
+    while #frames > 0 do
+      local frame = frames[#frames]
+      local rec = frame.rec
+      if not frame.opened then
+        frame.opened = true
+        siSinkEmit(ctx, '<Item class="' .. siXmlEscape(rec.className) .. '" referent="RBX' .. tostring(rec.ref) .. '">\n<Properties>\n')
+        local merged = siMergedProps(rec.className)
+        for pi = 1, #merged.props do
+          local prop = merged.props[pi]
+          local serial = prop[1]
+          local typeId = prop[2]
+          -- 0x22 Content emits like every other type now (A1 §3.2.7);
+          -- only per-value Object degradations count (in the normalizer).
+          local key = rec.className .. "\0" .. serial
+          local hasDef = xmlDefaults[key] ~= nil
+          local v, _okM, effType, wasValid = readColumnValue(rec.inst, rec.className, prop, xmlDefaults[key], hasDef)
+          if wasValid then xmlDefaults[key] = v end
+          if serial == "Source" and isScriptClass(rec.className) then
+            ctx.propsWritten = ctx.propsWritten + 1
+          end
+          siSinkEmit(ctx, siXmlProp(ctx, serial, effType or typeId, v, rec.inst, rec.className) .. "\n")
+          ctx.propsWritten = (ctx.propsWritten or 0) + 1
+          siSliceTick(ctx, state)
+        end
+        siSinkEmit(ctx, "</Properties>\n")
+      end
+      if frame.childIdx < #rec.children then
+        frame.childIdx = frame.childIdx + 1
+        frames[#frames + 1] = { rec = rec.children[frame.childIdx], childIdx = 0, opened = false }
+      else
+        siSinkEmit(ctx, "</Item>\n")
+        frames[#frames] = nil
+        ctx.progressDone = ctx.progressDone + 1
+        siSliceTick(ctx, state)
+      end
+    end
+    siSinkEmit(ctx, "</roblox>")
+  else
+    local header = "<roblox!" .. string.char(0x89, 0xff, 0x0d, 0x0a, 0x1a, 0x0a)
+      .. siU16LE(0) .. siU32LE(#classOrder) .. siU32LE(#records) .. string.rep("\0", 8)
+    siSinkEmit(ctx, header)
+    -- SSTR chunk (version 0, count, entries with 16-byte hash field).
+    local sstrDataParts = { siU32LE(0), siU32LE(#ctx.sstrList) }
+    local sstrEmitStartMs = osClockMs()
+    for i = 1, #ctx.sstrList do
+      -- Once per unique string (sstrList is deduped), probed shape only;
+      -- per-string failures zero-fill that entry and count (never abort).
+      local hashBytes = siSstrHash(ctx.sstrList[i])
+      sstrDataParts[#sstrDataParts + 1] = hashBytes .. siStrBytes(ctx.sstrList[i])
+    end
+    ctx.sstrHashMs = (ctx.sstrHashMs or 0) + (osClockMs() - sstrEmitStartMs)
+    siEmitChunk(ctx, "SSTR", table.concat(sstrDataParts))
+    ctx.progressDone = 0
+    for ci = 1, #classOrder do
+      local cn = classOrder[ci]
+      local info = classInfo[cn]
+      local merged = siMergedProps(cn)
+      local instData = siU32LE(info.id) .. siStrBytes(cn) .. siU8(info.service and 1 or 0) .. siU32LE(#info.refs) .. siEncodeReferents(info.refs)
+      if info.service then instData = instData .. string.rep("\1", #info.refs) end
+      siEmitChunk(ctx, "INST", instData)
+      for pi = 1, #merged.props do
+        local prop = merged.props[pi]
+        local serial = prop[1]
+        local typeId = prop[2]
+        ctx.currentColumn = cn .. "." .. serial
+        -- 0x22 Content emits via siEncodeColumn like every other type
+        -- (A1 §3.2.6); the old whole-prop tier2Deferred skip is deleted.
+        do
+          local values = {}
+          local captured = nil
+          local hasCaptured = false
+          local effType = typeId
+          local isScriptSource = (serial == "Source" and isScriptClass(cn))
+          if isScriptSource and ctx.bytecodeMode and ctx.format ~= "xml" then
+            effType = "1d"
+          end
+          local nValues = 0
+          local firstNilPath = nil
+          for ri = 1, #info.refs do
+            local rec = records[info.refs[ri] + 1]
+            local v, _okM, _et, wasValid = readColumnValue(rec.inst, cn, prop, captured, hasCaptured)
+            if wasValid and not hasCaptured then
+              captured = v
+              hasCaptured = true
+            end
+            if v == nil then
+              -- Belt-and-braces: never append nil into the column array.
+              if firstNilPath == nil then
+                local okP, pth = pcall(function() return instancePath(rec.inst) end)
+                firstNilPath = (okP and type(pth) == "string") and pth or instanceName(rec.inst)
+              end
+              v = siZeroForType(typeId)
+            end
+            nValues = nValues + 1
+            values[nValues] = v
+            if ri % 256 == 0 then siSliceTick(ctx, state) end
+          end
+          if nValues ~= #info.refs or #values ~= #info.refs then
+            ctx.mismatch = {
+              className = cn,
+              property = serial,
+              expectedCount = #info.refs,
+              actualCount = nValues,
+              instancePath = firstNilPath,
+              instanceName = firstNilPath and instanceName(records[info.refs[1] + 1].inst) or nil,
+            }
+            siFailThrow("io", "prop_count_mismatch")
+          end
+          -- UniqueId omission (fidelity2 B1, A3 §1.4): binary-only,
+          -- emit-time filter -- never siMergedProps (its per-class cache
+          -- is shared across exports with different flags). A 0x1f PROP
+          -- is dropped only when EVERY value is provably zero; any
+          -- non-zero value emits the chunk exactly as today. Default OFF
+          -- keeps the current all-zero write byte-identical.
+          local omitThisProp = false
+          if ctx.omitZeroUniqueIds and typeId == "1f" then
+            omitThisProp = true
+            for vi = 1, #values do
+              if not siUniqueIdIsZero(values[vi]) then omitThisProp = false break end
+            end
+            if omitThisProp then
+              local om = ctx.uniqueIdOmission
+              om.propsOmitted = om.propsOmitted + 1
+              om.chunksOmitted = om.chunksOmitted + 1
+              om.valuesOmitted = om.valuesOmitted + #values
+              om.instancesAffected = om.instancesAffected + #values
+              om.bytesSaved = om.bytesSaved + 16 + 4 + 4 + #serial + 1 + 16 * #values
+            end
+          end
+          if not omitThisProp then
+          local encodeType = effType
+          if isScriptSource and ctx.bytecodeMode and ctx.format ~= "xml" then encodeType = "01" end
+          local prefix = siU32LE(info.id) .. siStrBytes(serial) .. siU8(tonumber(effType, 16))
+          if encodeType == "01" or encodeType == "1d" then
+            -- Stream string columns (script Source can be ~200MB over a
+            -- whole class): header length is computable upfront, then each
+            -- value emits in bounded sink slices. Building one giant
+            -- column string first OOM-aborted the full-place export.
+            local totalLen = #prefix
+            for vi = 1, #values do totalLen = totalLen + 4 + #tostringSafe(values[vi]) end
+            siEmitChunkHeader(ctx, "PROP", totalLen)
+            siSinkEmit(ctx, prefix)
+            for vi = 1, #values do
+              siSinkEmit(ctx, siStrBytes(tostringSafe(values[vi])))
+              if vi % 256 == 0 then siSliceTick(ctx, state) end
+            end
+          else
+            local data = prefix .. siEncodeColumn(encodeType, values, ctx)
+            siEmitChunk(ctx, "PROP", data)
+          end
+          ctx.propsWritten = ctx.propsWritten + #values
+          end
+          siSliceTick(ctx, state)
+        end
+      end
+      ctx.currentColumn = nil
+      ctx.progressDone = ctx.progressDone + #info.refs
+      siProgress(ctx, "serialize")
+    end
+    -- PRNT: depth-first post-order (children before ancestors).
+    local postOrder = {}
+    -- Seed every root (parentRef -1): the single model root, or all place
+    -- services in encounter order. Pushed reversed so pop order preserved.
+    local pstack = {}
+    for ri = #records, 1, -1 do
+      if records[ri].parentRef == -1 then
+        pstack[#pstack + 1] = { rec = records[ri], visited = false }
+      end
+    end
+    while #pstack > 0 do
+      local frame = pstack[#pstack]
+      pstack[#pstack] = nil
+      if frame.visited then
+        postOrder[#postOrder + 1] = frame.rec
+      else
+        pstack[#pstack + 1] = { rec = frame.rec, visited = true }
+        for i = #frame.rec.children, 1, -1 do
+          pstack[#pstack + 1] = { rec = frame.rec.children[i], visited = false }
+        end
+      end
+    end
+    local childRefs, parentRefs = {}, {}
+    for i = 1, #postOrder do
+      childRefs[i] = postOrder[i].ref
+      parentRefs[i] = postOrder[i].parentRef
+    end
+    local prntData = "\0" .. siU32LE(#postOrder) .. siEncodeReferents(childRefs) .. siEncodeReferents(parentRefs)
+    siEmitChunk(ctx, "PRNT", prntData)
+    siEmitChunk(ctx, "END", "</roblox>")
+  end
+  siSinkFlush(ctx)
+  ctx.progressPhase = "done"
+  siProgress(ctx, "done")
+  if ctx.transport == "fs" and ctx.artifactPath ~= nil then
+    local savedMsg = "[roblox-mcp] saveinstance saved: " .. ctx.artifactPath
+      .. " (" .. tostring(ctx.bytesFlushed or ctx.bytesEmitted or 0) .. " bytes, "
+      .. tostring(#records) .. " instances)"
+    pcall(function() appendConsole("info", savedMsg) end)
+    -- _origPrint (not print): the print override itself appends to the
+    -- ring, so print() here would emit the saved line twice in console.
+    pcall(_origPrint, savedMsg)
+  end
+  local complete = true
+  if (ctx.skipped.tier2Deferred.terrainVoxel or 0) > 0 or (ctx.skipped.tier2Deferred.terrainExpanded or 0) > 0 or (ctx.skipped.tier2Deferred.materialColors or 0) > 0 or (ctx.skipped.tier2Deferred.unionMesh or 0) > 0 or (ctx.skipped.tier2Deferred.content or 0) > 0 then
+    complete = false
+  end
+  if ctx.skipped.attributes > 0 then complete = false end
+  -- Envelope finalization (A3 §1.5/§1.6): duration histogram percentiles
+  -- computed once at envelope build (nearest-rank over finished-race
+  -- samples; timed-out races are censoredTimeouts, excluded), and the
+  -- orphanSkipped/budgetSkipped mirrors derived from timeoutsByReason
+  -- (single source of truth, no drift).
+  do
+    local samples = ctx.decompileDurationsMs or {}
+    table.sort(samples)
+    local buckets = { le25 = 0, le100 = 0, le250 = 0, le500 = 0, le1000 = 0, le3000 = 0, gt3000 = 0 }
+    for si = 1, #samples do
+      local v = samples[si]
+      if v <= 25 then buckets.le25 = buckets.le25 + 1
+      elseif v <= 100 then buckets.le100 = buckets.le100 + 1
+      elseif v <= 250 then buckets.le250 = buckets.le250 + 1
+      elseif v <= 500 then buckets.le500 = buckets.le500 + 1
+      elseif v <= 1000 then buckets.le1000 = buckets.le1000 + 1
+      elseif v <= 3000 then buckets.le3000 = buckets.le3000 + 1
+      else buckets.gt3000 = buckets.gt3000 + 1 end
+    end
+    local hist = { count = #samples, censoredTimeouts = ctx.decompileCensoredTimeouts or 0, buckets = buckets }
+    if #samples > 0 then
+      local function pct(p)
+        local idx = math.ceil(p / 100 * #samples)
+        if idx < 1 then idx = 1 end
+        if idx > #samples then idx = #samples end
+        return samples[idx]
+      end
+      hist.p50Ms = pct(50)
+      hist.p95Ms = pct(95)
+      hist.p99Ms = pct(99)
+    end
+    ctx.scripts.decompileDurationHistogram = hist
+    local tbr = ctx.scripts.timeoutsByReason or {}
+    ctx.scripts.orphanSkipped = tbr.orphan_gate or 0
+    ctx.scripts.budgetSkipped = (tbr.alloc_exceeded or 0) + (tbr.budget_exhausted or 0)
+  end
+  local result = {
+    ok = true,
+    exportId = ctx.exportId,
+    engine = "builtin",
+    transport = ctx.transport,
+    format = ctx.format,
+    compression = (ctx.format ~= "xml") and "none" or nil,
+    complete = complete,
+    artifactPath = ctx.artifactPath,
+    artifactName = ctx.artifactName,
+    bytesWritten = ctx.bytesFlushed or ctx.bytesEmitted,
+    sizeBytes = ctx.bytesEmitted,
+    sha256 = nil,
+    sstrHash = ctx.sstrHash,
+    sstrHashMode = ctx.sstrHashMode or "none",
+    sstrHashReason = ctx.sstrHashReason or "no-fn",
+    sstrHashFailures = ctx.sstrHashFailures or 0,
+    sstrHashMs = ctx.sstrHashMs or 0,
+    cryptHashResolved = ctx.cryptHashFn ~= nil,
+    uniqueIdOmission = ctx.uniqueIdOmission,
+    instancesEnumerated = #records,
+    instancesWritten = #records,
+    classes = #classOrder,
+    capsEffective = {
+      maxInstances = ctx.maxInstances,
+      maxBytes = ctx.maxBytes,
+      timeBudgetMs = ctx.timeBudgetMs,
+      timeBudgetRequestedMs = ctx.timeBudgetRequestedMs or ctx.timeBudgetMs,
+    },
+    props = { written = ctx.propsWritten or 0, discoveredExtra = 0 },
+    attrsEncoded = ctx.attrsEncoded or 0,
+    scripts = ctx.scripts,
+    skipped = ctx.skipped,
+    elapsedMs = math.floor(osClockMs() - ctx.startMs),
+    attempts = ctx.attempts,
+  }
+  ctx.attempts[#ctx.attempts + 1] = { engine = "builtin", outcome = "ok" }
+  ctx.finalResult = result
+  return result
+end
+
+-- Legacy host schema passthrough: the pre-PR running host forwards caller
+-- args under payload.options. Merge those fields under the top-level
+-- design fields so nested options (root/format/engine/caps/scripts) work
+-- with either host schema. Top-level fields always win when present.
+local function siEffectivePayload(payload)
+  local p = payloadTable(payload)
+  local opts = p.options
+  if type(opts) ~= "table" then return p end
+  local keys = { "root", "format", "engine", "maxInstances", "maxBytes", "timeBudgetMs", "chunkBytes", "scripts", "artifactRelHint", "exportId", "noscripts", "omitZeroUniqueIds" }
+  local merged = {}
+  for k, v in pairs(p) do merged[k] = v end
+  for i = 1, #keys do
+    local k = keys[i]
+    if merged[k] == nil and opts[k] ~= nil then merged[k] = opts[k] end
+  end
+  return merged
+end
+
+local function siNewCtx(payload, transport)
+  local p = payloadTable(payload)
+  local scriptsOpt = p.scripts
+  if type(scriptsOpt) ~= "table" then scriptsOpt = {} end
+  local ctx = {}
+  ctx.exportId = siSanitizeId(p.exportId or p.chunkCursor, nil) or siNewExportId()
+  if type(p.exportId) ~= "string" and type(p.chunkCursor) ~= "string" then
+    ctx.exportId = siNewExportId()
+  end
+  ctx.format = p.format or "binary"
+  ctx.engine = p.engine or "auto"
+  ctx.transport = transport
+  ctx.maxInstances = siClampInt(p.maxInstances, SI_DEFAULT_MAX_INSTANCES, SI_HARD_MAX_INSTANCES)
+  ctx.maxBytes = siClampInt(p.maxBytes, SI_DEFAULT_MAX_BYTES, SI_HARD_MAX_BYTES)
+  ctx.timeBudgetMs = siClampInt(p.timeBudgetMs, SI_DEFAULT_TIME_BUDGET_MS, SI_HARD_TIME_BUDGET_MS)
+  ctx.timeBudgetRequestedMs = ctx.timeBudgetMs
+  -- Auto sentinel (A3 §1.8): an omitted budget or exactly the 600000
+  -- default rescales after enumeration; any other explicit value is a
+  -- hard ceiling honored verbatim (pass e.g. 599999 to pin ~600s).
+  ctx.budgetAuto = (p.timeBudgetMs == nil) or (math.floor(tonumber(p.timeBudgetMs) or 0) == SI_DEFAULT_TIME_BUDGET_MS)
+  ctx.drainBudgetRemainingMs = math.min(120000, math.floor(0.2 * ctx.timeBudgetMs))
+  ctx.chunkBytes = siClampInt(p.chunkBytes, SI_DEFAULT_CHUNK_BYTES, SI_HARD_CHUNK_BYTES)
+  ctx.chunkTarget = math.min(siClampInt(p.chunkBytes, SI_DEFAULT_CHUNK_BYTES, SI_HARD_CHUNK_BYTES), SI_JOB_CHUNK_MAX)
+  if transport == "job-chunks" then
+    ctx.chunkTarget = siClampInt(p.chunkBytes, SI_JOB_CHUNK_MAX, SI_JOB_CHUNK_MAX)
+  end
+  ctx.perScriptTimeoutMs = math.floor(tonumber(scriptsOpt.perScriptTimeoutMs) or SI_DEFAULT_SCRIPT_TIMEOUT_MS)
+  if ctx.perScriptTimeoutMs < 0 then ctx.perScriptTimeoutMs = 0 end
+  if ctx.perScriptTimeoutMs > 30000 then ctx.perScriptTimeoutMs = 30000 end
+  ctx.noscripts = scriptsOpt.mode == "noscripts" or p.noscripts == true
+  -- UniqueId omission (fidelity2 B1, A3 §1.4): binary-only, default OFF
+  -- (OFF = current all-zero 0x1f write, byte-identical). The flag is read
+  -- into ctx only; siMergedProps/cache never see it (no cache poisoning
+  -- across exports -- the emit-time filter in siRunBuiltin owns it).
+  ctx.omitZeroUniqueIds = p.omitZeroUniqueIds == true
+  ctx.uniqueIdOmission = { enabled = ctx.omitZeroUniqueIds, propsOmitted = 0, valuesOmitted = 0, chunksOmitted = 0, instancesAffected = 0, bytesSaved = 0, xmlIgnored = 0 }
+  ctx.saveBytecode = scriptsOpt.saveBytecodeIfNoDecompile == true
+  ctx.startMs = osClockMs()
+  ctx.bytesEmitted = 0
+  ctx.bytesFlushed = 0
+  ctx.sinkParts = {}
+  ctx.sinkBytes = 0
+  ctx.firstWrite = true
+  ctx.propsWritten = 0
+  ctx.progressDone = 0
+  ctx.progressSent = 0
+  ctx.scripts = { total = 0, decompiled = 0, placeholders = {}, bytecodeStored = 0, serverAbsent = 0, dedupHits = 0, templateHits = 0, uniquesSeen = 0,
+    attempted = 0, attemptsTotal = 0, attemptsByRung = { 0, 0, 0 }, successesByRung = { 0, 0, 0 },
+    timeoutsByReason = { alloc_exceeded = 0, budget_exhausted = 0, race = 0, orphan_gate = 0 },
+    orphanSkipped = 0, budgetSkipped = 0,
+    drainWaits = 0, drainWaitMsTotal = 0, drainWaitMsMax = 0, drainBudgetExhaustedEpisodes = 0, orphanGateEpisodes = 0,
+    orphanPeakKey = 0, orphanPeakDecompile = 0,
+    keyRaceTimeouts = 0, keySkippedOrphanGate = 0, templateSkippedDemoted = 0, templateSkippedOrphanGate = 0,
+    negativeHits = 0, negativeStores = 0, negativeSkippedNoKey = 0,
+    bytecodeRetryAttempts = 0, bytecodeRetrySuccess = 0, bytecodeRetryUnsupported = 0,
+    bytecodeCaptured = 0, bytecodeBytes = 0, bytecodeInstances = 0, bytecodeDedupeHits = 0, bytecodeEncodeMs = 0,
+    bytecodeFetchTimeouts = 0, bytecodeEncodeFailures = 0, bytecodeSkippedOrphanGate = 0,
+    bytecodeCaptureUnavailable = 0, bytecodeSkippedBudget = 0,
+    budgetRescaled = false }
+  ctx.scriptDedupe = {}
+  ctx.scriptDedupeBytes = 0
+  ctx.scriptDedupeOrder = {}
+  ctx.scriptDedupeHead = 1
+  ctx.scriptTemplateMeta = {}
+  ctx.scriptTemplateUnsafe = {}
+  -- Separate orphan pools (A3 §1.2: key/fetch vs decompile, cap 4 each),
+  -- negative cache, attempted-keys set, template seen counts, bounded
+  -- b64 cache, duration samples, drain episode state -- all on ctx
+  -- (table-bundled; no new top-level locals toward the 200 cap).
+  ctx.scriptOrphansKey = {}
+  ctx.scriptOrphansDecompile = {}
+  ctx.scriptNegative = {}
+  ctx.scriptNegativeOrder = {}
+  ctx.scriptNegativeHead = 1
+  ctx.scriptNegativeBcBytes = 0
+  ctx.scriptAttemptedKeys = {}
+  ctx.scriptTemplateSeen = {}
+  ctx.bcB64Cache = {}
+  ctx.bcB64Order = {}
+  ctx.bcB64Head = 1
+  ctx.decompileDurationsMs = {}
+  ctx.decompileCensoredTimeouts = 0
+  ctx.orphanEpisodeSinceMs = {}
+  ctx.drainBudgetCounted = {}
+  ctx.bcRetryUnsupported = false
+  ctx.bytecodeFnWorks = false
+  ctx.expectedScripts = 0
+  ctx.attrsEncoded = 0
+  ctx.skipped = {
+    -- tier2Deferred.content counts per-VALUE Object degradations now
+    -- (A1 §4, was whole-prop); terrainExpanded/materialColors are the
+    -- A3 honest counters (classic grids passthrough, expanded blocked).
+    tier2Deferred = { content = 0, terrainVoxel = 0, terrainExpanded = 0, materialColors = 0, unionMesh = 0 },
+    attributes = 0,
+    attributesDetail = { readFailed = 0, unsupported = {}, invalidName = 0, capped = { count = 0, stringBytes = 0, keypoints = 0 } },
+    propReadFailed = 0,
+    typeMismatch = 0,
+    hiddenReadFailed = 0,
+    unknownClass = 0,
+    vanished = 0,
+  }
+  ctx.attempts = {}
+  ctx.decompileFn = resolveName("decompile")
+  if not isFunctionValue(ctx.decompileFn) then ctx.decompileFn = nil end
+  ctx.bytecodeFn = resolveName("getscriptbytecode")
+  if not isFunctionValue(ctx.bytecodeFn) then ctx.bytecodeFn = nil end
+  -- getscriptbytecode presence != callable: ctx.bytecodeFnWorks (init
+  -- above) flips true only on a raced pcall returning a string with
+  -- length > 0 (probe-once proof, see captureBcOnce in siCaptureScript).
+  ctx.scriptHashFn = resolveName("getscripthash")
+  if not isFunctionValue(ctx.scriptHashFn) then ctx.scriptHashFn = nil end
+  ctx.bytecodeMode = ctx.saveBytecode and ctx.decompileFn == nil and ctx.bytecodeFn ~= nil
+  ctx.hiddenFn = round2OptionalFn("gethiddenproperty")
+  ctx.writeFn = resolveName("writefile")
+  if not isFunctionValue(ctx.writeFn) then ctx.writeFn = nil end
+  ctx.appendFn = resolveName("appendfile")
+  if not isFunctionValue(ctx.appendFn) then ctx.appendFn = nil end
+  ctx.makeFolderFn = resolveName("makefolder")
+  if not isFunctionValue(ctx.makeFolderFn) then ctx.makeFolderFn = nil end
+  ctx.cryptHashFn = resolveName("crypt.hash")
+  if not isFunctionValue(ctx.cryptHashFn) then ctx.cryptHashFn = nil end
+  -- crypt.hash usability probe (template verify): proven only if a known
+  -- input yields a 32-hex or 16-byte result via either arg shape.
+  ctx.cryptHashWorks = false
+  if ctx.cryptHashFn ~= nil then
+    local okP1, h1 = pcall(ctx.cryptHashFn, "roblox-mcp", "md5")
+    if okP1 and type(h1) == "string" and (#h1 == 32 or #h1 == 16) then
+      ctx.cryptHashWorks = true
+    else
+      local okP2, h2 = pcall(ctx.cryptHashFn, "roblox-mcp")
+      if okP2 and type(h2) == "string" and (#h2 == 32 or #h2 == 16) then
+        ctx.cryptHashWorks = true
+      end
+    end
+  end
+  -- base64 encoder for embedded bytecode placeholders (A2 §4): scan-gated
+  -- native crypt.base64encode else base64encode, proven probe-once on
+  -- known vectors ("hi"->"aGk=", "f"->"Zg==", ""->"") with standard-
+  -- alphabet validation (presence != correct-standard-alphabet). Fallback:
+  -- pure-Luau chunked encoder closure (48KiB slices, multiple of 3, so
+  -- only the last slice pads) with yieldSlice + deadline abort -> nil,
+  -- which the embed path counts as bytecodeEncodeFailures. Stored on ctx
+  -- (ctx.bcB64Fn) -- no new top-level local.
+  ctx.bcB64NativeFn = resolveName("crypt.base64encode")
+  if not isFunctionValue(ctx.bcB64NativeFn) then ctx.bcB64NativeFn = resolveName("base64encode") end
+  if not isFunctionValue(ctx.bcB64NativeFn) then ctx.bcB64NativeFn = nil end
+  ctx.bcB64Works = false
+  if ctx.bcB64NativeFn ~= nil then
+    local function bcB64ProbeOk(input, expected)
+      local okP, out = pcall(ctx.bcB64NativeFn, input)
+      if not okP or type(out) ~= "string" or out ~= expected then return false end
+      if string.match(out, "^[A-Za-z0-9+/=]*$") == nil then return false end
+      return true
+    end
+    if bcB64ProbeOk("hi", "aGk=") and bcB64ProbeOk("f", "Zg==") and bcB64ProbeOk("", "") then
+      ctx.bcB64Works = true
+    end
+  end
+  if ctx.bcB64Works then
+    ctx.bcB64Fn = ctx.bcB64NativeFn
+  else
+    ctx.bcB64Fn = function(data)
+      local deadlineMs = math.min(osClockMs() + 5000, (ctx.startMs or osClockMs()) + (ctx.timeBudgetMs or 0) - 250)
+      local parts = {}
+      local n = #data
+      local bi = 1
+      while bi <= n do
+        if osClockMs() > deadlineMs then return nil end
+        local chunkEnd = math.min(n, bi + 49151)
+        parts[#parts + 1] = siB64Encode(string.sub(data, bi, chunkEnd))
+        bi = chunkEnd + 1
+        if ctx.yieldSlice ~= nil then ctx.yieldSlice() end
+      end
+      return table.concat(parts)
+    end
+  end
+  -- SSTR MD5 probe counters (fidelity2 B1, A3 §2.3): defaults recorded
+  -- even when crypt.hash is unresolved; siSstrProbe overwrites on run.
+  ctx.cryptHashResolved = ctx.cryptHashFn ~= nil
+  ctx.sstrHashMode = "none"
+  ctx.sstrHashReason = ctx.cryptHashResolved and "probe-mismatch" or "no-fn"
+  ctx.sstrHashFailures = 0
+  ctx.sstrHashMs = 0
+  ctx.yieldSlice = siMakeYieldSlice(ctx)
+  ctx.artifactRelHint = p.artifactRelHint
+  return ctx
+end
+
+local function siResolveRoot(ctx, payload)
+  local p = payloadTable(payload)
+  local rootArg = p.root
+  if rootArg == nil or rootArg == "" or rootArg == "game" then
+    if GAME == nil then return nil end
+    ctx.rootInst = GAME
+    ctx.isPlace = true
+    return true
+  end
+  if isInstanceValue(rootArg) then
+    ctx.rootInst = rootArg
+    ctx.isPlace = rootArg == GAME
+    return true
+  end
+  if type(rootArg) ~= "string" then return nil end
+  local ok, inst = pcall(resolveInstancePath, rootArg)
+  if not ok or not isInstanceValue(inst) then return nil end
+  ctx.rootInst = inst
+  ctx.isPlace = inst == GAME
+  return true
+end
+
+local function siRunExecutor(ctx, attempts)
+  local saveFn = resolveName("saveinstance")
+  if not isFunctionValue(saveFn) then
+    attempts[#attempts + 1] = { engine = "executor", outcome = "unavailable", detail = "saveinstance not scan-proven" }
+    return nil
+  end
+  local okExec, res = pcall(saveFn)
+  if not okExec then
+    attempts[#attempts + 1] = { engine = "executor", outcome = "failed", detail = truncateString(tostringSafe(res), 200) }
+    return siFailureResult(ctx, "io", "executor_failed", attempts)
+  end
+  attempts[#attempts + 1] = { engine = "executor", outcome = "ok" }
+  local out = {
+    ok = true,
+    exportId = ctx.exportId,
+    engine = "executor",
+    transport = "executor-fs",
+    format = ctx.format,
+    correlation = "mtime-window",
+    startedAtMs = math.floor(ctx.startMs),
+    complete = true,
+    attempts = attempts,
+    resultType = typeofSafe(res),
+  }
+  if type(res) == "string" or type(res) == "number" or type(res) == "boolean" then
+    out.result = res
+  end
+  return out
+end
+
+local function siValidateCommon(payload)
+  local p = payloadTable(payload)
+  local engine = p.engine or "auto"
+  if engine ~= "auto" and engine ~= "builtin" and engine ~= "executor" then
+    return nil, "bad_engine"
+  end
+  local format = p.format or "binary"
+  if format ~= "binary" and format ~= "xml" then
+    return nil, "bad_format"
+  end
+  if p.root ~= nil and type(p.root) ~= "string" and not isInstanceValue(p.root) then
+    return nil, "bad_root"
+  end
+  return true, nil
+end
+
+HANDLERS.saveinstance_export = function(payload)
+  payload = siEffectivePayload(payload)
+  local okValid, badReason = siValidateCommon(payload)
+  if not okValid then
+    return { ok = false, code = "invalid_argument", reason = badReason, attempts = {} }
+  end
+  local engine = payload.engine or "auto"
+  local ctx = siNewCtx(payload, "fs")
+  if siResolveRoot(ctx, payload) == nil then
+    return { ok = false, code = "invalid_argument", reason = "bad_root", exportId = ctx.exportId, attempts = {} }
+  end
+  if siActiveExport ~= nil then
+    return { ok = false, code = "invalid_argument", reason = "export_in_progress", exportId = ctx.exportId, attempts = {} }
+  end
+  siActiveExport = ctx.exportId
+  local attempts = ctx.attempts
+  local function finish(result)
+    siActiveExport = nil
+    return result
+  end
+  if engine == "executor" then
+    return finish(siRunExecutor(ctx, attempts) or siFailureResult(ctx, "io", "serializer_unavailable", attempts))
+  end
+  local fsProven = ctx.writeFn ~= nil and ctx.appendFn ~= nil
+  if siBuffer == nil or not fsProven then
+    local detail = siBuffer == nil and "no buffer library" or "writefile/appendfile not scan-proven"
+    attempts[#attempts + 1] = { engine = "builtin", outcome = "unavailable", detail = detail }
+    if engine == "auto" then
+      return finish(siRunExecutor(ctx, attempts) or siFailureResult(ctx, "io", "serializer_unavailable", attempts))
+    end
+    return finish(siFailureResult(ctx, "io", "serializer_unavailable", attempts))
+  end
+  local okRun, runResult = pcall(siRunBuiltin, ctx)
+  if okRun then
+    return finish(runResult)
+  end
+  local code, reason = siParseFail(runResult)
+  if code == "invalid_argument" then
+    return finish(siFailureResult(ctx, code, reason, {}))
+  end
+  attempts[#attempts + 1] = { engine = "builtin", outcome = "failed", detail = reason }
+  if code == "io" and reason == "serializer_unavailable" and engine == "auto" and (ctx.bytesFlushed or 0) == 0 then
+    return finish(siRunExecutor(ctx, attempts) or siFailureResult(ctx, "io", "serializer_unavailable", attempts))
+  end
+  ctx.progressPhase = ctx.progressPhase or "failed"
+  siProgress(ctx, "failed")
+  return finish(siFailureResult(ctx, code, reason, attempts))
+end
+
+HANDLERS.saveinstance_export_chunk = function(payload)
+  payload = siEffectivePayload(payload)
+  local okValid, badReason = siValidateCommon(payload)
+  if not okValid then
+    return { ok = false, code = "invalid_argument", reason = badReason, attempts = {} }
+  end
+  local engine = payload.engine or "auto"
+  if engine == "executor" then
+    return { ok = false, code = "invalid_argument", reason = "bad_engine", attempts = {} }
+  end
+  local exportId = siSanitizeId(payload.exportId or payload.chunkCursor, nil)
+  if exportId == nil then exportId = siNewExportId() end
+  local session = siChunkSessions[exportId]
+  if session == nil then
+    if siActiveExport ~= nil then
+      return { ok = false, code = "invalid_argument", reason = "export_in_progress", exportId = exportId, attempts = {} }
+    end
+    local ctx = siNewCtx(payload, "job-chunks")
+    ctx.exportId = exportId
+    if siBuffer == nil then
+      ctx.attempts[#ctx.attempts + 1] = { engine = "builtin", outcome = "unavailable", detail = "no buffer library" }
+      return siFailureResult(ctx, "io", "serializer_unavailable", ctx.attempts)
+    end
+    if siResolveRoot(ctx, payload) == nil then
+      return { ok = false, code = "invalid_argument", reason = "bad_root", exportId = exportId, attempts = {} }
+    end
+    if type(payload.exportId) ~= "string" and type(payload.chunkCursor) ~= "string" then
+      payload = payloadTable(payload)
+      payload.exportId = exportId
+    end
+    ctx.yieldSlice = siMakeYieldSlice(ctx)
+    local co = coroutine.create(function()
+      local okB, errB = pcall(siRunBuiltin, ctx)
+      if not okB then ctx.errText = tostringSafe(errB) end
+    end)
+    session = { ctx = ctx, co = co, done = false }
+    siChunkSessions[exportId] = session
+    siActiveExport = exportId
+  end
+  local ctx = session.ctx
+  local target = ctx.chunkTarget
+  local parts = {}
+  local total = 0
+  local guard = 0
+  while total < target and not session.done do
+    guard = guard + 1
+    if guard > 1000000 then break end
+    local okResume, yielded = coroutine.resume(session.co)
+    if not okResume then
+      siChunkSessions[exportId] = nil
+      if siActiveExport == exportId then siActiveExport = nil end
+      local code, reason = siParseFail(yielded)
+      ctx.attempts[#ctx.attempts + 1] = { engine = "builtin", outcome = "failed", detail = reason }
+      return siFailureResult(ctx, code, reason, ctx.attempts)
+    end
+    if coroutine.status(session.co) == "dead" then
+      session.done = true
+      break
+    end
+    if type(yielded) == "string" and yielded ~= "" then
+      parts[#parts + 1] = yielded
+      total = total + #yielded
+    else
+      waitSeconds(0)
+    end
+  end
+  local dataStr = table.concat(parts)
+  local isDone = session.done == true
+  local out = {
+    ok = true,
+    exportId = exportId,
+    chunkCursor = exportId,
+    transport = "job-chunks",
+    format = ctx.format,
+    compression = (ctx.format ~= "xml") and "none" or nil,
+    dataB64 = siB64Encode(dataStr),
+    bytes = #dataStr,
+    done = isDone,
+    progress = {
+      phase = ctx.progressPhase or "serialize",
+      instancesDone = ctx.progressDone or 0,
+      instancesTotal = (ctx.records ~= nil) and #ctx.records or nil,
+      bytesWritten = ctx.bytesEmitted or 0,
+      elapsedMs = math.floor(osClockMs() - ctx.startMs),
+    },
+  }
+  if ctx.errText ~= nil then
+    siChunkSessions[exportId] = nil
+    if siActiveExport == exportId then siActiveExport = nil end
+    local code, reason = siParseFail(ctx.errText)
+    ctx.attempts[#ctx.attempts + 1] = { engine = "builtin", outcome = "failed", detail = reason }
+    local fail = siFailureResult(ctx, code, reason, ctx.attempts)
+    fail.dataB64 = out.dataB64
+    fail.bytes = out.bytes
+    return fail
+  end
+  if isDone then
+    out.result = ctx.finalResult
+    siChunkSessions[exportId] = nil
+    if siActiveExport == exportId then siActiveExport = nil end
+  end
+  return out
+end
+end)()
 ----------------------------------------------------------------------
 -- telemetry: {fps, pingMs, memoryKb}. Each value is probed from several known
 -- sources under pcall; unavailable values are left nil (honest null) with
@@ -9280,6 +13229,27 @@ local function pollLoop()
             end)
           end
         end
+        -- Loader-version bridge check (sibling of the protocol check above;
+        -- evaluated once on the first poll carrying the header; missing or
+        -- malformed header = silent, advisory only, never blocks the poll).
+        local srvLoader = headerGet(resp.Headers, "X-Roblox-Mcp-Loader-Version")
+        if srvLoader ~= nil and STATE.loaderVersionBridgeVerdict == nil then
+          local cmp = compareLoaderVersions(srvLoader, LOADER_VERSION)
+          if cmp ~= nil then
+            STATE.loaderVersionBridgeVerdict = cmp > 0 and "newer" or (cmp < 0 and "older" or "equal")
+            if cmp > 0 then
+              announceLoaderVersion("[roblox-mcp] New loader version available: you are running loader "
+                .. LOADER_VERSION .. ", this server serves loader " .. srvLoader
+                .. ". Your session keeps working; re-paste the bootstrapper one-liner (or rerun START.bat to copy it): loadstring(game:HttpGet(\"https://raw.githubusercontent.com/Code-Leafy/Roblox-MCP/main/roblox/bootstrapper.lua\"))()"
+                .. " Releases: https://github.com/Code-Leafy/Roblox-MCP/releases")
+            elseif cmp < 0 then
+              announceLoaderVersion("[roblox-mcp] Loader " .. LOADER_VERSION
+                .. " is newer than the loader this server serves (" .. srvLoader
+                .. "); restart the server (STOP.bat, then START.bat) or update it (git pull + npm run build)"
+                .. " - protocol unchanged, session keeps working.")
+            end
+          end
+        end
       end
       -- Reconnect bookkeeping: a successful poll after a failure stretch
       -- resets the backoff and re-POSTs /capabilities (fresh session on a
@@ -9422,6 +13392,8 @@ local function bootstrap()
   end
 
   pcall(loadPolyfills)
+
+  pcall(function() spawnThread(checkGithubLoaderVersion) end)
   return STATE
 end
 

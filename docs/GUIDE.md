@@ -95,7 +95,7 @@ In your MCP client, call in this order:
 3. `executor_selftest` — optional behavioral probes; shows what is enabled
    and why (`executor_tools_status` explains any hidden tool).
 4. Now use tools: `instance_tree`, `script_search`, `remote_list`,
-   `script_decompile`, `executor_execute`, … 139 tools in total; use
+   `script_decompile`, `executor_execute`, … 140 tools in total; use
    `tool_search` with a keyword to find one without listing them all.
 
 The `analyze-game` prompt is a guided version of this sequence — ask your
@@ -116,6 +116,10 @@ first harvest for you.
   dispatch (`preflight_block` to hard-refuse). Use `diff: true` to snapshot
   before/after, `rollback: true` to undo an execution, and `instance_undo`
   for property edits.
+- **Recovering failed decompiles:** after `saveinstance_export` with
+  `scripts.saveBytecodeIfNoDecompile:true`, `saveinstance_bytecode_extract`
+  (host-only, no client needed) pulls the embedded bytecode out of the stored
+  `.rbxl` and writes verified `.luac` sidecars under `exports/bytecode/`.
 - **State survives restarts** under `.roblox-mcp/` (profiles, corpus,
   learned schemas, finished jobs). Watchers restore **stopped** — restart
   them explicitly after a server restart.
@@ -129,6 +133,10 @@ first harvest for you.
   re-pasting is always safe). Releases are tagged (`vX.Y.Z`) —
   see [Releases](https://github.com/Code-Leafy/Roblox-MCP/releases); the
   bundled zip contains `dist/`, `roblox/`, and the example config.
+  `START.bat` checks the latest GitHub release on each run and prints an
+  update banner (silently, if offline); the executor loader likewise
+  announces once per session when a newer loader is available — re-pasting
+  the bootstrapper one-liner is always safe.
 
 ## 9. Troubleshooting
 
@@ -141,6 +149,9 @@ first harvest for you.
 | Port already in use | Another server instance holds 8787 — that is handled (duplicate spawns exit/shim cleanly). Stop the other instance or change `ROBLOX_MCP_PORT` on both server and loader. |
 | Tool list looks stale | Tool listing is capability-aware and updates live. Re-run `executor_capabilities`, or restart the MCP session. `ROBLOX_MCP_DYNAMIC_TOOLS=0` forces the full static list. |
 | `unsupported_platform` error | Host tool called off Windows. Host tools are `win32`-only by design. |
+| “New loader version available” in the executor | Advisory only — your session keeps working. Re-paste the bootstrapper one-liner (or rerun START.bat to re-copy it), or restart the server if it says the server is the stale side. |
+| `UPDATE AVAILABLE` banner from START.bat | A newer release is on GitHub: `git pull`, `npm install`, `npm run build`, re-run START.bat (zip installs: re-download from Releases). The window still started the current version. |
+| No version announcement at all | Expected with an older bridge/loader (headers absent) or offline. Version announcements never block the session; check manually in §8. |
 
 Still stuck? Open an issue with your MCP client + OS, Node version, executor
 name (from `executor_capabilities`), and the exact error — redacting tokens

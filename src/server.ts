@@ -2,7 +2,7 @@
 /**
  * Roblox-MCP server entry point — start here if you only have the code.
  *
- * WHAT:  MCP server (stdio, 139 tools) + loopback bridge (127.0.0.1) linking
+ * WHAT:  MCP server (stdio, 140 tools) + loopback bridge (127.0.0.1) linking
  *        your AI client to roblox/loader.lua inside a Roblox executor.
  * RUN:   npm install && npm run build && npm start
  *        — or point your MCP client at dist/server.js (see mcp.example.json).
@@ -112,7 +112,7 @@ async function main(): Promise<void> {
   writeServerLock(bridge.port, anchoredStateDir(), { nonce: bridge.lockNonce, token: bridge.getBridgeToken() });
   console.error(`[roblox-mcp] bridge listening on http://127.0.0.1:${bridge.port} | ${WATERMARK}`);
 
-  const server = new McpServer({ name: "roblox-mcp", version: "1.0.1" });
+  const server = new McpServer({ name: "roblox-mcp", version: "1.0.2" });
   const web = createRobloxWebClient();
   const cache = new ResultCache();
   const STATE_DIR = anchoredStateDir();
