@@ -4,13 +4,15 @@
 
 # Roblox-MCP
 
-### Reverse-engineer any Roblox game with your AI — in minutes, not guesswork.
+### Copy the whole game into Studio — then build the cheat with your AI.
 
-Paste one loader into your executor. From then on your MCP client (Claude, Cursor, VS Code…)
-can **scan the game, decompile and search its scripts, spy on and learn its remotes, execute
-Luau, and automate input** — through 140 purpose-built tools that refuse to guess: every
-capability-gated tool blocks until a runtime scan proves your executor really exposes the API
-it needs.
+Built for Roblox script and cheat developers who run executors. Paste the loader once and
+your AI client (Claude, Cursor, VS Code…) **scans what your executor really exposes,
+decompiles and searches every script in the game, learns remotes instead of guessing
+arguments, and copies the place into a Studio-openable `.rbxl`** — scripts included,
+bytecode-backed where decompile fails — then iterates on cheats with execute, diff, and
+rollback. 140 registered tools (77 listed, 63 gated until a scan proves the API exists)
+that refuse to guess: if it wasn't in the scan, it isn't called.
 
 [![CI](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml)
@@ -19,9 +21,9 @@ it needs.
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-green?logo=node.js)](https://nodejs.org)
 [![Downloads](https://img.shields.io/github/downloads/Code-Leafy/Roblox-MCP/total?label=downloads)](https://github.com/Code-Leafy/Roblox-MCP/releases)
 
-**140 tools · 7 resources · 3 prompts · loopback-only · no guessed calls · 1200+ tests**
+**140 tools · 77 listed · 63 gated · protocol v14 · 7 resources · 3 prompts · loopback-only · no guessed calls · 1,300+ tests**
 
-[**AI setup prompt**](#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai) · [**Quickstart**](#quickstart) · [**What you can do**](#what-you-can-do) · [**All 140 tools**](#all-140-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
+[**AI setup prompt**](#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai) · [**Quickstart**](#quickstart) · [**Copy the whole game**](#copy-the-whole-game) · [**What you can do**](#what-you-can-do) · [**All 140 tools**](#all-140-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
 
 </div>
 
@@ -37,21 +39,22 @@ You are setting up Roblox-MCP for me on this Windows PC. Do the work yourself
 step by step instead of only explaining — ask me only if a choice is ambiguous
 or a dialog needs my click.
 
-1) PREREQUISITES — Run `node -v`. If Node is missing or older than v20,
-download the LTS installer from https://nodejs.org/en/download and install
-it with the defaults (tell me if a UAC/admin dialog needs my click), then
-re-check `node -v`.
+1) GET ROBLOX-MCP AND RUN START.BAT — Download the newest
+`roblox-mcp-vX.Y.Z.zip` from
+https://github.com/Code-Leafy/Roblox-MCP/releases and unzip the whole zip
+to a clear folder (e.g. `%USERPROFILE%\Roblox-MCP`); or `git clone` the
+repo there if git is available. Then run `START.bat` in that folder and
+wait for SERVER RUNNING. On a clean Windows machine START.bat installs
+Node LTS + npm itself, then installs dependencies, builds, starts the
+server, and copies the loader one-liner to the clipboard. (Tell me if a
+UAC/admin dialog needs my click.) Verify `dist\server.js` exists. Do not
+re-install Node/deps manually unless START.bat failed — say so plainly
+if it did.
 
-2) GET ROBLOX-MCP — Download the newest `roblox-mcp-vX.Y.Z.zip` from
-https://github.com/Code-Leafy/Roblox-MCP/releases and unzip it to a clear
-folder (e.g. `%USERPROFILE%\Roblox-MCP`); or `git clone` the repo there if
-git is available. In that folder run `npm install` (plus `npm run build`
-only if you cloned). Verify `dist\server.js` exists.
-
-3) CONNECT MY AI CLIENT — Work out which MCP client I use (Claude Desktop/
+2) CONNECT MY AI CLIENT — Work out which MCP client I use (Claude Desktop/
 Code, Cursor, VS Code…). Find its MCP config, back it up (timestamped copy
 next to it), and merge ONLY this entry (keep my other servers; use the real
-absolute path from step 2):
+absolute path from step 1):
 {
   "mcpServers": {
     "roblox": {
@@ -63,7 +66,7 @@ absolute path from step 2):
 }
 Some clients use an `mcp` key instead of `mcpServers` — same fields.
 
-4) RESTART MY CLIENT SO MCP LOADS — MCP servers only start when the client
+3) RESTART MY CLIENT SO MCP LOADS — MCP servers only start when the client
 app launches. Tell me to fully CLOSE and RE-OPEN my AI client app now
 (and reopen this chat if needed), then wait for me to confirm I'm back.
 If it supports reloading MCP servers/sessions without a restart, use that
@@ -71,11 +74,13 @@ instead. After restart, check that the `roblox` tools (e.g.
 `executor_status`) are available. If they're missing, re-check the config
 path and JSON validity, then have me restart the client once more.
 
-5) LOAD THE LOADER IN-GAME — Tell me to join a game, open my executor, and
-paste+Execute everything from http://127.0.0.1:8787/loader.lua (once per
-game session). Wait until I confirm I executed it.
+4) LOAD THE LOADER IN-GAME — Tell me to join a game, open my executor, and
+paste (Ctrl+V — START.bat already put the one-liner on the clipboard) then
+Execute it, once per game session. Pasting the whole file from
+http://127.0.0.1:8787/loader.lua works too. Wait until I confirm I
+executed it.
 
-6) VERIFY IT'S LIVE — In order: call `executor_status` (a client must be
+5) VERIFY IT'S LIVE — In order: call `executor_status` (a client must be
 connected), then `executor_capabilities` (a present/missing scan matrix),
 then optionally `executor_selftest`. If anything fails, fix it using the
 troubleshooting table in `docs/TUTORIAL.md` inside the Roblox-MCP folder
@@ -83,7 +88,7 @@ troubleshooting table in `docs/TUTORIAL.md` inside the Roblox-MCP folder
 pasted/executed, executor without request/http_request/syn.request, port
 mismatch between server and loader).
 
-7) FINISH — Once the scan succeeds, tell me plainly: "✅ Roblox-MCP is live
+6) FINISH — Once the scan succeeds, tell me plainly: "✅ Roblox-MCP is live
 and ready to use." Then summarize where you installed it, which client you
 connected, and what my executor can do (decompile? remotes? screenshots?)
 from the scan — and give me 3 example prompts to try. Remind me: paste the
@@ -94,8 +99,11 @@ in-game actions without asking me first.
 
 </details>
 
-Prefer hands-on? The [beginner Tutorial](docs/TUTORIAL.md) walks the same
-steps manually in about ten minutes.
+Prefer hands-on? Unzip the release zip, run `START.bat` — on a clean
+Windows machine it installs Node LTS + npm, installs dependencies, builds,
+starts the server, and puts the loader one-liner on your clipboard — then
+the [beginner Tutorial](docs/TUTORIAL.md) walks the client wiring manually
+in about ten minutes.
 
 ## Why this exists
 
@@ -111,20 +119,26 @@ no fabricated source**.
 
 ## What you can do
 
+- **Copy the whole game into Studio.** `saveinstance_export` writes a binary, Studio-openable
+  `.rbxl` with a built-in serializer — no network fetch at export time — including scripts,
+  with decode-verified bytecode embedded where decompile fails. See
+  [Copy the whole game](#copy-the-whole-game).
+  > *"Export this place, open it in Studio, and extract the `.luac` sidecars for the scripts
+  > that wouldn't decompile."*
 - **Understand an unknown game in one call.** `game_dump` / `game_brief` bundle live info,
   class histogram, services, and remotes into a single orientation report — gaps come back as
   honest caveats, never invented data.
   > *"Use the dump-game prompt and tell me what this game is, how its remotes are organized,
   > and what looks dead."*
-- **Decompile and search the whole game.** Harvest every script into a searchable corpus, then
-  substring / semantic (TF-IDF) / bytecode-constant search across all of it, with call-graph
-  and reference-graph queries on top.
+- **Decompile and search every script in the game.** Harvest every script into a searchable
+  corpus, then substring / semantic (TF-IDF) / bytecode-constant search across all of it, with
+  reference-graph and call-graph queries on top.
   > *"Harvest this place, then find every script that references `PurchaseItem` and who calls it."*
 - **Learn remotes instead of guessing arguments.** Shadow-spy traffic hook-free, learn
   per-remote argument schemas with confidence levels, generate ready-to-paste call templates,
   and fire with before/after verification and causal correlation.
   > *"Watch `RemoteEvent` traffic for a minute, learn the schema, then show me templates."*
-- **Execute safely, with an undo button.** `executor_execute` statically flags destructive
+- **Iterate on cheats with an undo button.** `executor_execute` statically flags destructive
   patterns before dispatch, can snapshot before/after (`diff`), and `rollback` reverts added
   instances and changed properties — even if the execution errored halfway.
   > *"Run this, show me the diff, and roll it back if the change count looks wrong."*
@@ -134,11 +148,33 @@ no fabricated source**.
   dead-remote detection, coverage audits, and notes persist under `.roblox-mcp/` — watchers
   restore stopped, so nothing runs unattended behind your back.
 
+## Copy the whole game
+
+`saveinstance_export` runs a **built-in binary serializer** in the loader — pure Luau,
+no code fetched from the network at export time, nothing sent to a remote decompiler.
+It writes a Studio-openable `.rbxl` (binary is the default; XML is available) with
+scripts included: decompiled where your executor can decompile, and where it can't,
+the export embeds a **decode-verified bytecode reading** instead of an empty
+placeholder. Measured live: **99.91% of decompile failures carry decode-verified
+bytecode** (plain placeholders: 0.0021%). `saveinstance_bytecode_extract` pulls those
+readings back out as `.luac` sidecar files for offline disassembly.
+
+Verified end to end: a **153k-instance place** was exported and opened in Studio,
+with Content, Attributes, and classic Terrain round-tripping. Retrieval to the host
+is LZ4-compressed (`saveinstance_retrieve`; measured **59 MB → 9.5 MB**).
+
+| Export path | Format | Code at export time | When decompile fails | Offline? |
+| --- | --- | --- | --- | --- |
+| XML savers (USSI lineage) | Text XML | Runtime-downloaded code | Text-only; scripts sent to a remote decompiler | No — downloads code and egresses scripts |
+| Executor-native `saveinstance` | Binary | Serializer fetched from the network at call time | Depends on the executor | No — a failed fetch fails the export |
+| **Roblox-MCP built-in** | **Binary `.rbxl`** | **Built into the loader; no fetch, no remote decompiler** | **Decode-verified bytecode embedded (99.91% of failures, measured); `.luac` sidecars via `saveinstance_bytecode_extract`** | **Yes** |
+
 ## How it compares
 
 | | Raw executor scripting | Generic "execute Lua" MCP | **Roblox-MCP** |
 | --- | --- | --- | --- |
 | Knows what your executor supports | You memorize it | Assumes | **Runtime scan + capability gates** |
+| Copy the game to Studio | XML savers / network-fetched serializers | — | **Built-in binary serializer, bytecode-backed scripts, offline** |
 | Game/script/remote intelligence | Manual `print` fishing | Blind execution | **140 exploration, corpus, graph & learning tools** |
 | Safe experimentation | None | None | **Preflight scan, snapshots, diff, rollback, undo** |
 | Honest failures | Silent nils | Timeouts | **Structured errors naming the missing API** |
@@ -162,28 +198,31 @@ Roblox client (inside the executor's Luau environment)
 ```
 
 The MCP server and bridge are one process; starting your client starts both. The loader only
-ever talks to loopback.
+ever talks to loopback. The wire protocol is **v14**, versioned on both sides (bridge and
+loader bump together; a mismatch warns instead of failing hard). Version announcements ride
+the loader/server headers and the `START.bat` release banner: a newer release is announced
+once, silently when offline or already current.
 
 ## Quickstart
 
-Prerequisites: Node.js 20+ (22 LTS recommended — `.nvmrc` pins it), an MCP client, and a
-Roblox executor exposing an HTTP function from Luau (`request` / `http_request` / `syn.request`).
+All you need: Windows, an MCP client, and a Roblox executor exposing an HTTP function
+from Luau (`request` / `http_request` / `syn.request`). Node is handled for you.
 
-```bash
-git clone https://github.com/Code-Leafy/Roblox-MCP.git
-cd Roblox-MCP
-npm install
-npm run build
-```
-
-1. **Connect your client** — copy [`mcp.example.json`](mcp.example.json), fix the path to
-   this repo's `dist/server.js`, restart the client.
-2. **Load the loader** — paste this one line into your executor and Execute:
+1. **Unzip and run `START.bat`** — download the newest release zip, unzip it whole to a
+   clear folder, and run `START.bat`. On a clean Windows machine it installs Node LTS +
+   npm, installs dependencies, builds, and starts the server — then copies the loader
+   one-liner to your clipboard and shows a banner if a newer release is out. (Cloning the
+   repo instead? Same thing: run `START.bat`, or `npm install && npm run build` yourself —
+   Node 20+ required, 22 LTS recommended.)
+2. **Connect your client** — copy [`mcp.example.json`](mcp.example.json), fix the path to
+   this folder's `dist/server.js`, restart the client.
+3. **Load the loader** — join a game, open your executor, press Ctrl+V (START.bat already
+   put the one-liner on the clipboard) and Execute:
    `loadstring(game:HttpGet("https://raw.githubusercontent.com/Code-Leafy/Roblox-MCP/main/roblox/bootstrapper.lua"))()`
    (It pulls the real loader from your local bridge at `http://127.0.0.1:8787/loader.lua`,
    token + port already substituted; opening that URL and pasting the whole file works too.)
    Once per game session either way; re-pasting takes over cleanly.
-3. **Scan first, always** — `executor_status` → `executor_capabilities` → (optional)
+4. **Scan first, always** — `executor_status` → `executor_capabilities` → (optional)
    `executor_selftest`. Gated tools stay blocked until the scan lands — by design.
 
 Step-by-step with token setup and troubleshooting: **[User Guide](docs/GUIDE.md)**.
@@ -196,6 +235,13 @@ Step-by-step with token setup and troubleshooting: **[User Guide](docs/GUIDE.md)
 | `ROBLOX_MCP_TOKEN` | *(unset)* | Optional shared secret — set it (and the same token in the loader) so only you can post jobs. See [SECURITY.md](SECURITY.md). |
 | `ROBLOX_MCP_DEBUG` | *(unset)* | `1` enables bridge poll/job lifecycle logs on stderr. |
 | `ROBLOX_MCP_DYNAMIC_TOOLS` | *(on)* | `0` lists every registered tool regardless of scan/probes (escape hatch). |
+
+## Honest limits
+
+A connected client only holds what the server **replicated to it** — so does Roblox-MCP.
+Server-only scripts, other players' `PlayerGui`, private asset bytes, and expanded
+terrain/union blobs aren't in the client to copy, decompile, or export. When a tool can't
+see something, it says so instead of inventing it.
 
 ## Security, plainly
 
@@ -213,6 +259,10 @@ Beyond the 140 tools, Roblox-MCP registers **7 resources** (`roblox://place/{pla
 sequence instead of improvising.
 
 ## All 140 tools
+
+140 registered: 77 listed by default, 63 gated until your executor's runtime scan proves
+the API they need. Gated tools block with the missing API named — they never fire a
+guessed call.
 
 ### Core & execution
 
@@ -361,8 +411,9 @@ GC, registry, upvalues, connections, Drawing, WebSockets, actors, and more — a
 | `registry_find` | Scan the client Lua registry (getreg/debug.getregistry; loader registry_find job, gated on getreg) for tables containing ALL of `keys` —… |
 | `registry_table` | Inspect the Luau registry via a safe server-side handle (getreg gate). |
 | `upvalues` | Read a function's upvalues via getupvalues/debug.getupvalues (gate). |
-| `saveinstance_export` | Invoke the executor's saveinstance() client-side under pcall (loader saveinstance_export job; gated on saveinstance). |
-| `saveinstance_retrieve` | Locate executor saveinstance exports read-only (candidate dirs: candidateDirs arg, ROBLOX_MCP_SAVEINSTANCE_DIRS env, or derived… |
+| `saveinstance_export` | Export the DataModel (or a subtree) to a Studio-openable `.rbxl` via the loader's built-in pure-Luau binary serializer — no network fetch at export time, scripts included with decode-verified bytecode where decompile fails (binary default, XML available; an executor-native saveinstance is only a fallback when the built-in is unavailable). |
+| `saveinstance_retrieve` | Retrieve a saveinstance export from disk, LZ4-compressed over the bridge (measured 59 MB → 9.5 MB). |
+| `saveinstance_bytecode_extract` | Extract decode-verified bytecode readings from a saveinstance export as `.luac` sidecar files (host-side; works offline from the stored export). |
 | `telemetry` | Sample client telemetry (loader telemetry job): fps, pingMs, memoryKb with per-field sources; unavailable fields are honest nulls. |
 | `fpscap_get` | Read the executor FPS cap via getfpscap (loader fpscap_get job; gated on getfpscap). |
 | `fpscap_set` | Set the executor FPS cap via setfpscap (loader fpscap_set job; gated on setfpscap). |
@@ -429,7 +480,7 @@ Persistent per-game knowledge: profiles with history/diff, notes, coverage audit
 npm ci
 npm run build      # tsc → dist/
 npm run typecheck  # tsc --noEmit
-npm test           # build + full node:test suite (1200+ tests, no live Roblox needed)
+npm test           # build + full node:test suite (1,300+ tests, no live Roblox needed)
 node scripts/bench-bridge.mjs   # optional bridge throughput bench
 ```
 
@@ -437,7 +488,8 @@ Contributions welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.
 for the repo rules that keep the suite green (no guessed APIs, protocol versioned on both
 sides, every tool registered in `TOOL_REQUIREMENTS`). Releases are cut from `vX.Y.Z` tags —
 see [`docs/RELEASE.md`](docs/RELEASE.md) and [`CHANGELOG.md`](CHANGELOG.md).
-`START.bat` and the executor loader each announce a newer release once — silently when offline or already current.
+The loader and server headers announce a newer release, and `START.bat` shows it in its
+release banner — once, silently when offline or already current.
 
 Host-side tools require Windows; executor-side tools run anywhere Node + a supporting
 executor do.
