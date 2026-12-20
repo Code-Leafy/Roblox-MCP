@@ -2,7 +2,7 @@
 import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { BRIDGE_PROTOCOL_VERSION, anchoredStateDir, computeScanVersion, normalizeCapabilityReport, type Bridge, type BridgeClientEvent, type CapabilityReport } from "./bridge.js";
 import { TOOL_REQUIREMENTS, evaluateTool } from "./probe/requirements.js";
@@ -62,6 +62,7 @@ import { JobRegistry, type CancelOutcome, type JobRecord, type JobStep } from ".
 import { ScriptCorpus } from "./multi/corpus.js";
 import { VirtualFS } from "./host/vfs.js";
 import {
+  isSaveinstanceRetrieveError,
   locateSaveinstanceExport,
   retrieveSaveinstanceExport,
   type LocateOptions,
@@ -616,7 +617,7 @@ export const LOADER_JOB_KINDS: string[] = [
   "remote_spy_poll", "services_list", "modules_list", "module_dump", "tags_attributes",
   "gui_buttons", "nil_instances", "script_bytecode", "drawing_create", "drawing_update",
   "drawing_remove", "drawing_list", "ws_connect", "ws_send", "ws_poll", "ws_close",
-  "getconnections", "gc_scan", "search_gc", "heap_strings", "registry_find", "saveinstance_export", "telemetry",
+  "getconnections", "gc_scan", "search_gc", "heap_strings", "registry_find", "saveinstance_export", "saveinstance_export_chunk", "telemetry",
   "instance_set_properties", "instance_create", "instance_destroy",
   // compile: HANDLERS.compile in loader.lua (loadstring-gated soft verdict);
   // stale in-client loaders lack it until self-update and jobs error honestly.
@@ -1010,7 +1011,7 @@ const REQUIRED: Record<string, string[]> = {
   search_gc: ["getgc", "filtergc"],
   heap_strings: ["getgc"],
   registry_find: ["getreg"],
-  saveinstance_export: ["saveinstance"],
+  saveinstance_export: [],
   telemetry: ["getfps", "getping", "gcinfo", "getmemoryusage"],
   // Round2 loader jobs: gated names verbatim from roblox/loader.lua
   // round2GatedFn calls. signal_extras extras are optional in the loader
@@ -1277,6 +1278,36 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     deps.exportsVfs ?? deps.saveinstanceVfs ?? new VirtualFS(deps.exportsStoreDir ?? anchoredStateDir());
   const locateSaveinstance = deps.locateSaveinstance ?? locateSaveinstanceExport;
   const retrieveSaveinstance = deps.retrieveSaveinstance ?? retrieveSaveinstanceExport;
+
+  /** R4: persist the export record at exports/<exportId>.json (best-effort, reported when it fails). */
+  async function persistSaveinstanceExportRecord(exportId: string, record: Record<string, unknown>): Promise<{ recordPath: string } | { error: string }> {
+    const recordPath = `exports/${exportId}.json`;
+    const body = JSON.stringify(record);
+    try {
+      if (typeof exportsVfs.writefile === "function") {
+        await exportsVfs.writefile(recordPath, body);
+        return { recordPath };
+      }
+      if (typeof exportsVfs.writeBuffer === "function") {
+        await exportsVfs.writeBuffer(recordPath, Buffer.from(body, "utf8"));
+        return { recordPath };
+      }
+      return { error: "exports VFS has no write surface for the export record" };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  /** Read an export record written by persistSaveinstanceExportRecord (null when absent/unreadable). */
+  async function readSaveinstanceExportRecord(exportId: string): Promise<Record<string, unknown> | null> {
+    const read = (exportsVfs as unknown as { readfile?: (p: string) => Promise<string> }).readfile;
+    if (typeof read !== "function") return null;
+    try {
+      const raw = await read.call(exportsVfs, `exports/${exportId}.json`);
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch { /* missing or corrupt record: treat as absent */ }
+    return null;
+  }
   function codedErrorResult(e: unknown): ToolResult {
     const msg = e instanceof Error ? e.message : String(e);
     const code = (e as { code?: unknown } | null)?.code;
@@ -4433,27 +4464,333 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     description: "Scan the client Lua registry (getreg/debug.getregistry; loader registry_find job, gated on getreg) for tables containing ALL of `keys` — e.g. keys=[\"FireServer\",\"BindEvents\"] locates the game's Network library table. Read-only descriptors: matching tables' string key lists only (values never called).",
     inputSchema: { keys: z.array(z.string()), limit: num, ...jobArgs },
   }, async (a: Args) => jobTool("registry_find", "registry_find", a));
+  // ---------------------------------------------------------------------------
+  // saveinstance_export — design §5 / §9 (D1–D12 frozen).
+  // Host-side contract: strict arg validation (unknown keys rejected), caps
+  // clamped per §5.5 (clamps reported in capsEffective), derived bridge
+  // timeout `clamp(timeBudgetMs + 30_000, 60_000, 1_860_000)`, typed
+  // five-code failure taxonomy, and R4 export-record persistence.
+  // Always listed (D11); the handler inspects the cached scan itself for the
+  // executor fallback instead of a listing gate.
+  // ---------------------------------------------------------------------------
+  const SI_MAX_INSTANCES_DEFAULT = 200000;
+  const SI_MAX_INSTANCES_HARD = 1_000_000;
+  const SI_MAX_BYTES_DEFAULT = 268435456;
+  const SI_MAX_BYTES_HARD = 1073741824;
+  const SI_TIME_BUDGET_DEFAULT_MS = 600000;
+  const SI_TIME_BUDGET_HARD_MS = 1800000;
+  const SI_CHUNK_BYTES_DEFAULT = 4194304;
+  const SI_CHUNK_BYTES_HARD = 16777216;
+  const SI_TIMEOUT_MARGIN_MS = 30_000;
+  const SI_TIMEOUT_MIN_MS = 60_000;
+  const SI_TIMEOUT_MAX_MS = 1_860_000;
+  const SI_ROOT_DEFAULT = "game";
+  const SI_EXPORT_ARG_KEYS = new Set([
+    "root", "format", "engine", "maxInstances", "maxBytes", "timeBudgetMs", "chunkBytes",
+    "scripts", "confirm", "timeoutMs", "client",
+  ]);
+  const SI_SCRIPTS_ARG_KEYS = new Set(["mode", "saveBytecodeIfNoDecompile", "perScriptTimeoutMs"]);
+  const SI_FAILURE_CODES = new Set(["too_large", "timeout", "invalid_argument", "not_found", "io"]);
   regTool("saveinstance_export", {
-    description: "Invoke the executor's saveinstance() client-side under pcall (loader saveinstance_export job; gated on saveinstance). The loader never writes files; when saveinstance is absent the loader error carries a fallback class-inventory summary. MB-35: timeoutMs is honoured for the dispatch (not silently forced to 30s); a timeout returns typed ok:false code \"timeout\" with a bounded-export hint (option size numbers as `options`, or use game_dump/class_histogram for a bounded inventory).",
-    inputSchema: { options: z.unknown().optional(), confirm: z.boolean().optional(), timeoutMs: num, client: str },
+    description: "Export the client's DataModel (or an instance subtree) to a Studio-openable file via the loader's built-in pure-Luau serializer (loader saveinstance_export job; always listed, D11). Args (design §9.1): root (default \"game\"), format \"binary\"|\"xml\" (default binary), engine \"auto\"|\"builtin\"|\"executor\" (default auto; auto falls through to the scan-proven executor saveinstance() ONLY when the builtin serializer is unavailable), maxInstances (default 200000, hard 1000000), maxBytes (default 268435456, hard 1073741824), timeBudgetMs (default 600000, hard 1800000), scripts {mode, saveBytecodeIfNoDecompile, perScriptTimeoutMs}, confirm:true, optional timeoutMs (derived clamp(timeBudgetMs+30000, 60000, 1860000) when omitted), client. Unknown keys are rejected typed invalid_argument. Returns {ok, exportId, engine, transport, format, complete, artifactPath, artifactName, startedAtMs, sizeBytes, sha256, capsEffective, attempts, skipped, scripts, elapsedMs, progress?, timeoutMs, timeoutDerived, recordPath?} on success; typed failures carry code too_large|timeout|invalid_argument|not_found|io + reason + attempts + partial + progress?/histogram?.",
+    inputSchema: {
+      root: str, format: z.enum(["binary", "xml"]).optional(), engine: z.enum(["auto", "builtin", "executor"]).optional(),
+      maxInstances: num, maxBytes: num, timeBudgetMs: num, chunkBytes: num,
+      scripts: z.unknown().optional(),
+      confirm: z.boolean().optional(), timeoutMs: num, client: str,
+    },
   }, async (a: Args) => {
-    const timeoutMs = typeof a.timeoutMs === "number" && Number.isFinite(a.timeoutMs) && a.timeoutMs > 0 ? Math.floor(a.timeoutMs) : 30_000;
-    const res = await jobTool("saveinstance_export", "saveinstance_export", a, timeoutMs);
     try {
-      const first = res.content[0];
-      if (!first || first.type !== "text") return res;
-      const body = JSON.parse(first.text) as Record<string, unknown>;
-      if (body.ok === false && typeof body.error === "string" && /tim(e|ed)\s*out|timed out/i.test(body.error)) {
-        return textResult({
-          ...body, ok: false, code: "timeout", timeoutMs,
-          fallback: {
-            kind: "bounded_inventory",
-            hint: "export did not finish within timeoutMs; lower options.maxNodes (e.g. 250) or request summaryOnly, or run game_dump / class_histogram for a bounded class inventory instead",
-          },
-        }, true);
+      const bad = (error: string, reason: string) => textResult({ ok: false, code: "invalid_argument", reason, error, attempts: [] }, true);
+      for (const key of Object.keys(a)) {
+        if (!SI_EXPORT_ARG_KEYS.has(key)) return bad(`saveinstance_export: unknown argument "${key}" (allowed: ${[...SI_EXPORT_ARG_KEYS].join(", ")})`, "unknown_argument");
       }
-      return textResult({ ...body, timeoutMs, ...(body.ok === true ? { timeoutHit: false } : {}) }, res.isError === true);
-    } catch { return res; }
+      // root
+      let root = SI_ROOT_DEFAULT;
+      if (a.root !== undefined) {
+        if (typeof a.root !== "string" || a.root.trim().length === 0) return bad("saveinstance_export: root must be a non-empty string", "bad_root");
+        root = a.root.trim();
+      }
+      // format / engine
+      let format: "binary" | "xml" = "binary";
+      if (a.format !== undefined) {
+        if (a.format !== "binary" && a.format !== "xml") return bad('saveinstance_export: format must be "binary" or "xml"', "bad_format");
+        format = a.format;
+      }
+      let engine: "auto" | "builtin" | "executor" = "auto";
+      if (a.engine !== undefined) {
+        if (a.engine !== "auto" && a.engine !== "builtin" && a.engine !== "executor") return bad('saveinstance_export: engine must be "auto", "builtin" or "executor"', "bad_engine");
+        engine = a.engine;
+      }
+      // caps: clamp to [1, hard], report every clamp in capsEffective.clamped
+      const clamped: string[] = [];
+      const clampCap = (raw: unknown, name: string, def: number, hard: number): number | ToolResult => {
+        if (raw === undefined || raw === null) return def;
+        if (typeof raw !== "number" || !Number.isFinite(raw)) {
+          return textResult({ ok: false, code: "invalid_argument", reason: `bad_${name}`, error: `saveinstance_export: ${name} must be a finite number`, attempts: [] }, true);
+        }
+        const floored = Math.floor(raw);
+        if (floored < 1) { clamped.push(name); return 1; }
+        if (floored > hard) { clamped.push(name); return hard; }
+        if (floored !== raw) clamped.push(name);
+        return floored;
+      };
+      const capOrErr = (v: number | ToolResult): v is ToolResult => typeof v !== "number";
+      const ci = clampCap(a.maxInstances, "maxInstances", SI_MAX_INSTANCES_DEFAULT, SI_MAX_INSTANCES_HARD);
+      if (capOrErr(ci)) return ci;
+      const cb = clampCap(a.maxBytes, "maxBytes", SI_MAX_BYTES_DEFAULT, SI_MAX_BYTES_HARD);
+      if (capOrErr(cb)) return cb;
+      const ct = clampCap(a.timeBudgetMs, "timeBudgetMs", SI_TIME_BUDGET_DEFAULT_MS, SI_TIME_BUDGET_HARD_MS);
+      if (capOrErr(ct)) return ct;
+      const cc = clampCap(a.chunkBytes, "chunkBytes", SI_CHUNK_BYTES_DEFAULT, SI_CHUNK_BYTES_HARD);
+      if (capOrErr(cc)) return cc;
+      const maxInstances = ci as number;
+      const maxBytes = cb as number;
+      const timeBudgetMs = ct as number;
+      const chunkBytes = cc as number;
+      // scripts
+      let scriptMode: "decompile-or-placeholder" | "noscripts" = "decompile-or-placeholder";
+      let saveBytecode = false;
+      let perScriptTimeoutMs = 3000;
+      let scriptClamped = false;
+      if (a.scripts !== undefined) {
+        const s = a.scripts;
+        if (s === null || typeof s !== "object" || Array.isArray(s)) return bad("saveinstance_export: scripts must be an object", "bad_scripts");
+        const srec = s as Record<string, unknown>;
+        for (const key of Object.keys(srec)) {
+          if (!SI_SCRIPTS_ARG_KEYS.has(key)) return bad(`saveinstance_export: unknown scripts argument "${key}" (allowed: ${[...SI_SCRIPTS_ARG_KEYS].join(", ")})`, "bad_scripts");
+        }
+        if (srec.mode !== undefined) {
+          if (srec.mode !== "decompile-or-placeholder" && srec.mode !== "noscripts") {
+            return bad('saveinstance_export: scripts.mode must be "decompile-or-placeholder" or "noscripts"', "bad_scripts");
+          }
+          scriptMode = srec.mode;
+        }
+        if (srec.saveBytecodeIfNoDecompile !== undefined) {
+          if (typeof srec.saveBytecodeIfNoDecompile !== "boolean") return bad("saveinstance_export: scripts.saveBytecodeIfNoDecompile must be a boolean", "bad_scripts");
+          saveBytecode = srec.saveBytecodeIfNoDecompile;
+        }
+        if (srec.perScriptTimeoutMs !== undefined) {
+          if (typeof srec.perScriptTimeoutMs !== "number" || !Number.isFinite(srec.perScriptTimeoutMs)) {
+            return bad("saveinstance_export: scripts.perScriptTimeoutMs must be a finite number", "bad_scripts");
+          }
+          const f = Math.floor(srec.perScriptTimeoutMs);
+          if (f !== srec.perScriptTimeoutMs || f < 0 || f > 30000) scriptClamped = true;
+          perScriptTimeoutMs = Math.min(30000, Math.max(0, f));
+        }
+      }
+      // timeout: explicit ms honoured, else derived clamp(timeBudgetMs + margin, 60s, 31min)
+      const derivedTimeoutMs = Math.min(SI_TIMEOUT_MAX_MS, Math.max(SI_TIMEOUT_MIN_MS, timeBudgetMs + SI_TIMEOUT_MARGIN_MS));
+      let timeoutMs = derivedTimeoutMs;
+      let timeoutDerived = true;
+      if (a.timeoutMs !== undefined && a.timeoutMs !== null) {
+        if (typeof a.timeoutMs !== "number" || !Number.isFinite(a.timeoutMs) || a.timeoutMs <= 0) {
+          return bad("saveinstance_export: timeoutMs must be a positive finite number", "bad_timeout");
+        }
+        timeoutMs = Math.floor(a.timeoutMs);
+        timeoutDerived = false;
+      }
+      const exportId = `si-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
+      const artifactBase = `.roblox-mcp/exports/${exportId}`;
+      // Host-computed caps win for clamps; loader's reported effective caps are kept under loaderCapsEffective.
+      const mergeCaps = (ours: Record<string, unknown>, loaderCaps: unknown): Record<string, unknown> => {
+        if (loaderCaps === null || typeof loaderCaps !== "object" || Array.isArray(loaderCaps)) return ours;
+        const lrec = loaderCaps as Record<string, unknown>;
+        const out: Record<string, unknown> = { ...ours };
+        for (const k of Object.keys(out)) {
+          if (out[k] !== undefined && lrec[k] !== undefined && lrec[k] !== out[k]) out.loaderCapsEffective = lrec;
+        }
+        return out;
+      };
+      const capsEffective = {
+        maxInstances, maxBytes, timeBudgetMs, chunkBytes,
+        ...(clamped.length > 0 ? { clamped } : {}),
+        ...(scriptClamped ? { scriptsClamped: true } : {}),
+      };
+      // Cached-scan inspection for the executor fallback (D4 / D11): never a guessed call.
+      const capsNow = (() => { try { return bridge.getCapabilities(); } catch { return null; } })();
+      const presentNow = capsNow && capsNow.present ? Object.entries(capsNow.present) : [];
+      const scanPresentKeys = presentNow
+        .filter(([, v]) => v !== "nil" && v !== "undefined" && v !== "")
+        .map(([k]) => k);
+      const executorSaveInstancePresent = scanPresentKeys.some((k) => k.toLowerCase() === "saveinstance");
+      const execExt = format === "xml" ? ".rbxlx" : ".rbxl";
+      const partialGuess = (bytesWritten: unknown): { artifactPath: string; bytesWritten: number } | null =>
+        typeof bytesWritten === "number" && Number.isFinite(bytesWritten)
+          ? { artifactPath: `${artifactBase}${execExt}.partial`, bytesWritten }
+          : null;
+      const progressOf = (exportIdForProgress: string, fromLoader: unknown): Record<string, unknown> | undefined => {
+        if (fromLoader !== null && typeof fromLoader === "object" && !Array.isArray(fromLoader)) return fromLoader as Record<string, unknown>;
+        try {
+          const get = (bridge as unknown as { getSaveinstanceProgress?: (id: string) => Record<string, unknown> | undefined }).getSaveinstanceProgress;
+          if (typeof get === "function") return get.call(bridge, exportIdForProgress);
+        } catch { /* progress is additive */ }
+        return undefined;
+      };
+      const fail = (fields: {
+        code: string; reason: string; error?: string; exportId?: string; engine?: string;
+        attempts?: unknown[]; partial?: { artifactPath: string; bytesWritten: number } | null;
+        progress?: Record<string, unknown>; histogram?: unknown; extra?: Record<string, unknown>;
+      }): ToolResult => {
+        const body: Record<string, unknown> = {
+          ok: false,
+          code: fields.code,
+          reason: fields.reason,
+          ...(fields.error !== undefined ? { error: fields.error } : {}),
+          exportId: fields.exportId ?? exportId,
+          engine: fields.engine ?? engine,
+          attempts: Array.isArray(fields.attempts) ? fields.attempts : [],
+          partial: fields.partial ?? null,
+        };
+        if (fields.progress !== undefined) body.progress = fields.progress;
+        if (fields.histogram !== undefined) body.histogram = fields.histogram;
+        const mergedCaps = fields.extra?.capsEffective !== undefined
+          ? fields.extra.capsEffective as Record<string, unknown>
+          : capsEffective;
+        if (fields.extra) for (const [k, v] of Object.entries(fields.extra)) body[k] = v;
+        body.capsEffective = mergedCaps;
+        body.timeoutMs = timeoutMs;
+        body.executorFallbackAvailable = executorSaveInstancePresent;
+        return textResult(body, true);
+      };
+      // engine:"executor" without a scan-proven saveinstance is a typed failure, never a blind call.
+      if (engine === "executor" && !executorSaveInstancePresent) {
+        return fail({
+          code: "io", reason: "serializer_unavailable",
+          error: "executor engine requested but saveinstance() is not proven by the cached capability scan",
+          engine: "executor",
+          attempts: [{ engine: "executor", outcome: "unavailable", detail: "saveinstance not scan-proven in cached capability scan" }],
+        });
+      }
+      const payload: Args = {
+        exportId, root, format, engine,
+        maxInstances, maxBytes, timeBudgetMs, chunkBytes,
+        scripts: { mode: scriptMode, saveBytecodeIfNoDecompile: saveBytecode, perScriptTimeoutMs },
+        artifactRelHint: artifactBase,
+      };
+      const startedAtMs = Date.now();
+      const client = clientOf(a);
+      let result: { ok: boolean; value?: unknown; error?: string; logs?: unknown };
+      try {
+        result = await submitTargeted("saveinstance_export", payload, timeoutMs, client);
+      } catch (e) {
+        const route = routeCodeOf(e);
+        if (route) return routeErrorResult(e);
+        const msg = e instanceof Error ? e.message : String(e);
+        if (/tim(e|ed)\s*out|timed out/i.test(msg)) {
+          const progress = progressOf(exportId, undefined);
+          return fail({
+            code: "timeout", reason: "bridge_timeout", error: msg,
+            partial: progress ? partialGuess(progress.bytesWritten) : null,
+            ...(progress ? { progress } : {}),
+          });
+        }
+        if (/unsupported job kind|no handler|not a function/i.test(msg)) {
+          return fail({
+            code: "io", reason: "serializer_unavailable", error: msg,
+            attempts: [{ engine: "builtin", outcome: "unavailable", detail: "loader has no saveinstance_export handler (outdated loader?)" }],
+          });
+        }
+        return fail({
+          code: "io", reason: "executor_failed", error: msg,
+          attempts: [{ engine, outcome: "failed", detail: msg }],
+        });
+      }
+      if (!result.ok) {
+        const msg = typeof result.error === "string" ? result.error : "saveinstance_export job failed";
+        if (/tim(e|ed)\s*out|timed out/i.test(msg)) {
+          const progress = progressOf(exportId, undefined);
+          return fail({
+            code: "timeout", reason: "bridge_timeout", error: msg,
+            partial: progress ? partialGuess(progress.bytesWritten) : null,
+            ...(progress ? { progress } : {}),
+          });
+        }
+        if (/unsupported job kind|no handler/i.test(msg)) {
+          return fail({
+            code: "io", reason: "serializer_unavailable", error: msg,
+            attempts: [{ engine: "builtin", outcome: "unavailable", detail: "loader has no saveinstance_export handler (outdated loader?)" }],
+          });
+        }
+        if (/^SI_FAIL:/.test(msg)) {
+          const m = msg.match(/^SI_FAIL:([a-z_]+):([a-z0-9_]+)/i);
+          const loaderCode = m && m[1] && SI_FAILURE_CODES.has(m[1]) ? m[1] : "io";
+          return fail({
+            code: loaderCode, reason: m && m[2] ? m[2] : "executor_failed", error: msg,
+            attempts: [{ engine, outcome: "failed", detail: msg }],
+          });
+        }
+        return fail({
+          code: "io", reason: "executor_failed", error: msg,
+          attempts: [{ engine, outcome: "failed", detail: msg }],
+          extra: { logs: result.logs },
+        });
+      }
+      const valueRec: Record<string, unknown> =
+        result.value !== null && typeof result.value === "object" && !Array.isArray(result.value)
+          ? (result.value as Record<string, unknown>)
+          : {};
+      // Loader returned a typed failure table (job itself ok:true at bridge level).
+      if (valueRec.ok === false) {
+        const loaderExportId = typeof valueRec.exportId === "string" && valueRec.exportId.length > 0 ? valueRec.exportId : exportId;
+        const loaderCode = typeof valueRec.code === "string" && SI_FAILURE_CODES.has(valueRec.code) ? valueRec.code : "io";
+        const loaderReason = typeof valueRec.reason === "string" && valueRec.reason.length > 0
+          ? valueRec.reason
+          : (typeof valueRec.error === "string" ? valueRec.error : "executor_failed");
+        const loaderProgress = progressOf(loaderExportId, valueRec.progress);
+        const loaderPartial = valueRec.partial !== null && typeof valueRec.partial === "object" && !Array.isArray(valueRec.partial)
+          ? valueRec.partial as { artifactPath: string; bytesWritten: number }
+          : null;
+        return fail({
+          code: loaderCode, reason: loaderReason,
+          ...(typeof valueRec.error === "string" ? { error: valueRec.error } : {}),
+          exportId: loaderExportId,
+          engine: typeof valueRec.engine === "string" ? valueRec.engine : engine,
+          attempts: Array.isArray(valueRec.attempts) ? valueRec.attempts : [],
+          partial: loaderPartial,
+          ...(loaderProgress !== undefined ? { progress: loaderProgress } : {}),
+          ...(valueRec.histogram !== undefined ? { histogram: valueRec.histogram } : {}),
+          extra: valueRec.capsEffective !== undefined ? { capsEffective: mergeCaps(capsEffective, valueRec.capsEffective) } : undefined,
+        });
+      }
+      // Success (builtin or executor). Normalise the R4 fields at the top level.
+      const loaderExportId = typeof valueRec.exportId === "string" && valueRec.exportId.length > 0 ? valueRec.exportId : exportId;
+      const effectiveEngine = typeof valueRec.engine === "string" ? valueRec.engine : engine;
+      const completionMs = Date.now();
+      const progress = progressOf(loaderExportId, valueRec.progress);
+      const record: Record<string, unknown> = {
+        exportId: loaderExportId,
+        artifactPath: typeof valueRec.artifactPath === "string" ? valueRec.artifactPath : null,
+        artifactName: typeof valueRec.artifactName === "string" ? valueRec.artifactName : null,
+        format: typeof valueRec.format === "string" ? valueRec.format : format,
+        engine: effectiveEngine,
+        transport: typeof valueRec.transport === "string" ? valueRec.transport : null,
+        correlation: typeof valueRec.correlation === "string" ? valueRec.correlation : (typeof valueRec.artifactPath === "string" ? "exportId" : "mtime-window"),
+        startedAtMs,
+        completedAtMs: completionMs,
+        sizeBytes: typeof valueRec.sizeBytes === "number" ? valueRec.sizeBytes : null,
+        sha256: typeof valueRec.sha256 === "string" ? valueRec.sha256 : null,
+        complete: valueRec.complete !== false,
+        capsEffective: valueRec.capsEffective ?? capsEffective,
+        attempts: Array.isArray(valueRec.attempts) ? valueRec.attempts : [],
+      };
+      const persisted = await persistSaveinstanceExportRecord(loaderExportId, record);
+      const body: Record<string, unknown> = {
+        ...valueRec,
+        ok: true,
+        exportId: loaderExportId,
+        engine: effectiveEngine,
+        startedAtMs,
+        completedAtMs: completionMs,
+        capsEffective: valueRec.capsEffective !== undefined ? mergeCaps(capsEffective, valueRec.capsEffective) : capsEffective,
+        attempts: Array.isArray(valueRec.attempts) ? valueRec.attempts : [],
+        timeoutMs,
+        timeoutDerived,
+        ...(progress !== undefined ? { progress } : {}),
+        ...("recordPath" in persisted ? { recordPath: persisted.recordPath } : { exportRecordError: persisted.error }),
+      };
+      return textResult(body);
+    } catch (e) { return codedErrorResult(e); }
   });
   regTool("telemetry", {
     description: "Sample client telemetry (loader telemetry job): fps, pingMs, memoryKb with per-field sources; unavailable fields are honest nulls. Gated on getfps/getping/gcinfo/getmemoryusage scan presence.",
@@ -5136,7 +5473,33 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       if (rec === null) return textResult({ ok: false, error: `unknown job "${a.jobId}"`, code: "not_found", jobId: a.jobId }, true);
       // Clone steps so callers cannot mutate registry-internal arrays via the returned record.
       const cloned: JobRecord = { ...rec, ...(rec.steps !== undefined ? { steps: rec.steps.map((s) => ({ ...s })) } : {}) };
-      return textResult({ ok: true, ...cloned });
+      const extra: Record<string, unknown> = {};
+      // Design §5.4: surface the latest saveinstance progress snapshot captured
+      // from loader /log messages for running/settled export jobs.
+      if (cloned.kind === "saveinstance_export" || cloned.kind === "saveinstance_export_chunk") {
+        const findExportId = (v: unknown, depth: number): string | undefined => {
+          if (depth > 4 || v === null || typeof v !== "object") return undefined;
+          if (Array.isArray(v)) {
+            for (const item of v) { const id = findExportId(item, depth + 1); if (id !== undefined) return id; }
+            return undefined;
+          }
+          const r = v as Record<string, unknown>;
+          if (typeof r.exportId === "string" && r.exportId.length > 0) return r.exportId;
+          for (const k of ["value", "result", "payload", "steps"]) {
+            if (r[k] !== undefined) { const id = findExportId(r[k], depth + 1); if (id !== undefined) return id; }
+          }
+          return undefined;
+        };
+        const exportId = findExportId(cloned.result, 0) ?? findExportId(cloned.steps, 0);
+        if (exportId !== undefined) {
+          try {
+            const get = (bridge as unknown as { getSaveinstanceProgress?: (id: string) => Record<string, unknown> | undefined }).getSaveinstanceProgress;
+            const progress = typeof get === "function" ? get.call(bridge, exportId) : undefined;
+            if (progress !== undefined) { extra.progress = progress; extra.exportId = exportId; }
+          } catch { /* progress is additive */ }
+        }
+      }
+      return textResult({ ok: true, ...cloned, ...extra });
     } catch (e) { return codedErrorResult(e); }
   });
 
@@ -5615,41 +5978,148 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("saveinstance_retrieve", {
-    description: "Locate executor saveinstance exports read-only (candidate dirs: candidateDirs arg, ROBLOX_MCP_SAVEINSTANCE_DIRS env, or derived Frost/Solara workspace folders), take the newest match, and copy it into the exports VFS (exports/[placeId/]<file>). Source is never modified. Returns {found, searchedDirs, storedPath, size, sha256}; honest not-found lists searchedDirs and stores nothing.",
-    inputSchema: { sinceMs: num, nameHint: str, placeId: z.union([z.string(), z.number()]).optional(), storeAsProfile: z.union([z.boolean(), z.string()]).optional(), candidateDirs: z.unknown().optional(), executorName: str },
+    description: "Copy a saveinstance export from the executor-side filesystem into the exports VFS (exports/[placeId/]<file>) without modifying the source. Correlation (design §6 R4 / §9.3): pass exportId (preferred — uses the host export record + exact artifact match, correlation:\"exportId\"), or sourcePath (absolute path, correlation:\"explicit-path\"), or legacy sinceMs/nameHint/candidateDirs/executorName newest-mtime search (correlation:\"mtime-window\" + confidence:\"low\"). Streaming binary-safe copy (1 MiB chunks, no utf8 decode); result {ok, storedPath, sourcePath, size, sha256 (over stored bytes), format binary|xml|unknown, complete, correlation, exportId?, confidence?, found?, searchedDirs?}. R5 completeness: binary artifacts need the END chunk + </roblox> trailer, XML artifacts must close with </roblox>, and .partial names are never complete; incomplete artifacts fail typed io/incomplete_artifact unless allowPartial:true (then complete:false). Default maxBytes 268435456 (256 MiB).",
+    inputSchema: {
+      exportId: str, sourcePath: str, allowPartial: z.boolean().optional(), maxBytes: num,
+      sinceMs: num, nameHint: str, placeId: z.union([z.string(), z.number()]).optional(),
+      storeAsProfile: z.union([z.boolean(), z.string()]).optional(), candidateDirs: z.unknown().optional(), executorName: str,
+    },
   }, async (a: Args) => {
     try {
+      const bad = (error: string) => textResult({ ok: false, code: "invalid_argument", error }, true);
+      let exportIdArg: string | undefined;
+      if (a.exportId !== undefined) {
+        if (typeof a.exportId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(a.exportId)) {
+          return bad("saveinstance_retrieve: exportId must match ^[A-Za-z0-9_-]{1,80}$");
+        }
+        exportIdArg = a.exportId;
+      }
+      let sourcePathArg: string | undefined;
+      if (a.sourcePath !== undefined) {
+        if (typeof a.sourcePath !== "string" || a.sourcePath.trim().length === 0) {
+          return bad("saveinstance_retrieve: sourcePath must be a non-empty string");
+        }
+        const sp = a.sourcePath.trim();
+        sourcePathArg = isAbsolute(sp) ? sp : resolve(sp);
+      }
+      if (a.allowPartial !== undefined && typeof a.allowPartial !== "boolean") {
+        return bad("saveinstance_retrieve: allowPartial must be a boolean");
+      }
+      const allowPartial = a.allowPartial === true;
+      let maxBytes: number | undefined;
+      if (a.maxBytes !== undefined) {
+        if (typeof a.maxBytes !== "number" || !Number.isFinite(a.maxBytes) || a.maxBytes < 1) {
+          return bad("saveinstance_retrieve: maxBytes must be a positive finite number");
+        }
+        maxBytes = Math.min(1073741824, Math.floor(a.maxBytes));
+      }
       const locateOpts: LocateOptions = {};
       if (typeof a.sinceMs === "number") locateOpts.sinceMs = a.sinceMs;
       if (typeof a.nameHint === "string") locateOpts.nameHint = a.nameHint;
       if (typeof a.executorName === "string") locateOpts.executorName = a.executorName;
       if (Array.isArray(a.candidateDirs)) locateOpts.candidateDirs = a.candidateDirs.filter((d): d is string => typeof d === "string");
-      const located = await locateSaveinstance(locateOpts);
-      const found = located.found ?? [];
-      const searchedDirs = located.searchedDirs ?? [];
-      if (found.length === 0) {
-        return textResult({ ok: false, code: "not_found", error: "no saveinstance export found", found: [], searchedDirs });
-      }
-      const newest = found[0]!;
       const placeId = typeof a.placeId === "string" && /^[A-Za-z0-9_-]+$/.test(a.placeId)
         ? a.placeId
         : typeof a.placeId === "number" ? String(a.placeId) : undefined;
       const asProfile = a.storeAsProfile === true || (typeof a.storeAsProfile === "string" && a.storeAsProfile.length > 0);
+
+      let sourcePath: string;
+      let correlation: "exportId" | "explicit-path" | "mtime-window";
+      let found: unknown[] | undefined;
+      let searchedDirs: string[] | undefined;
+      let record: Record<string, unknown> | null = null;
+      if (exportIdArg !== undefined) {
+        correlation = "exportId";
+        record = await readSaveinstanceExportRecord(exportIdArg);
+        const recordArtifactPath = record && typeof record.artifactPath === "string" && record.artifactPath.length > 0
+          ? record.artifactPath : undefined;
+        if (recordArtifactPath !== undefined && isAbsolute(recordArtifactPath)) {
+          sourcePath = recordArtifactPath;
+        } else {
+          // Executor-relative artifact path: find the exact export by id under the candidate dirs.
+          const located = await locateSaveinstance({
+            ...locateOpts,
+            nameHint: exportIdArg,
+            ...(typeof record?.startedAtMs === "number" && locateOpts.sinceMs === undefined
+              ? { sinceMs: Math.max(0, Math.floor(record.startedAtMs) - 1000) } : {}),
+          });
+          found = located.found ?? [];
+          searchedDirs = located.searchedDirs ?? [];
+          const lowerId = exportIdArg.toLowerCase();
+          const matches = (found as Array<{ path: string; size?: number }>).filter((f) =>
+            typeof f?.path === "string" && f.path.toLowerCase().includes(lowerId));
+          const normalisedHint = recordArtifactPath ? recordArtifactPath.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase() : undefined;
+          const exact = normalisedHint !== undefined
+            ? matches.filter((f) => f.path.replace(/\\/g, "/").toLowerCase().endsWith(normalisedHint) || f.path.replace(/\\/g, "/").toLowerCase().endsWith(normalisedHint.replace(/\.partial$/, "")))
+            : [];
+          const chosen = exact[0] ?? matches[0];
+          if (!chosen) {
+            return textResult({
+              ok: false, code: "not_found",
+              error: record
+                ? `saveinstance_retrieve: no artifact for exportId "${exportIdArg}" found in the searched directories`
+                : `saveinstance_retrieve: no export record and no artifact with id "${exportIdArg}" found`,
+              exportId: exportIdArg, found: found ?? [], searchedDirs: searchedDirs ?? [],
+            }, true);
+          }
+          sourcePath = chosen.path;
+        }
+      } else if (sourcePathArg !== undefined) {
+        correlation = "explicit-path";
+        sourcePath = sourcePathArg;
+      } else {
+        correlation = "mtime-window";
+        const located = await locateSaveinstance(locateOpts);
+        found = located.found ?? [];
+        searchedDirs = located.searchedDirs ?? [];
+        if (found.length === 0) {
+          return textResult({
+            ok: false, code: "not_found", error: "no saveinstance export found",
+            found: [], searchedDirs: searchedDirs ?? [],
+          }, true);
+        }
+        sourcePath = (found[0] as { path: string }).path;
+      }
       const retrieved = await retrieveSaveinstance(
-        { path: newest.path, size: newest.size },
+        { path: sourcePath },
         {
           vfsDest: exportsVfs,
           destDir: "exports",
+          allowPartial,
+          correlation,
+          ...(exportIdArg !== undefined ? { exportId: exportIdArg } : {}),
+          ...(maxBytes !== undefined ? { maxBytes } : {}),
           ...(placeId !== undefined && (asProfile || a.placeId !== undefined) ? { placeId } : {}),
-          // No allowedDirs re-check: locateSaveinstanceExport already
-          // guarantees realpath containment inside a searched candidate dir.
+          // No allowedDirs re-check: locate guarantees realpath containment; explicit
+          // paths and absolute record paths are host-local and caller-supplied.
         },
       );
       return textResult({
-        ok: true, found, searchedDirs, sourcePath: newest.path,
-        storedPath: retrieved.storedPath, size: retrieved.size, sha256: retrieved.sha256,
+        ok: true,
+        storedPath: retrieved.storedPath,
+        sourcePath: retrieved.sourcePath ?? sourcePath,
+        size: retrieved.size,
+        sha256: retrieved.sha256,
+        format: retrieved.format,
+        complete: retrieved.complete,
+        correlation: retrieved.correlation,
+        ...(retrieved.exportId !== undefined ? { exportId: retrieved.exportId } : {}),
+        ...(correlation === "mtime-window" ? { confidence: "low" } : {}),
+        ...(found !== undefined ? { found } : {}),
+        ...(searchedDirs !== undefined ? { searchedDirs } : {}),
+        ...(record !== null ? { record: { exportId: record.exportId, engine: record.engine, format: record.format, artifactPath: record.artifactPath } } : {}),
       });
-    } catch (e) { return codedErrorResult(e); }
+    } catch (e) {
+      if (isSaveinstanceRetrieveError(e)) {
+        return textResult({
+          ok: false, code: e.code,
+          ...(e.reason !== undefined ? { reason: e.reason } : {}),
+          error: e.message,
+          ...(e.details ?? {}),
+        }, true);
+      }
+      return codedErrorResult(e);
+    }
   });
 
   // ---------------------------------------------------------------------------

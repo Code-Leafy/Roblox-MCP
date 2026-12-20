@@ -71,7 +71,7 @@ test("coverage: exactly the 66 registered tools.ts tools + 2 meta + 15 fix18 too
   }
 });
 
-test("classification counts match verified startup design (71 listed + 58 gated on win32, derived via evaluateTool)", () => {
+test("classification counts match verified startup design (76 listed + 63 gated on win32, derived via evaluateTool)", () => {
   const vals = Object.values(TOOL_REQUIREMENTS);
   const byKind = (k: string) => vals.filter((r) => r.kind === k).length;
   assert.equal(vals.length, 139);
@@ -84,7 +84,7 @@ test("classification counts match verified startup design (71 listed + 58 gated 
   const noClientWin = { platform: "win32", clientPresent: false, present: null };
   const listed = vals.filter((r) => evaluateTool(r, noClientWin).enabled).map((r) => r.tool).sort();
   const startupGated = vals.filter((r) => !evaluateTool(r, noClientWin).enabled).map((r) => r.tool).sort();
-  assert.equal(listed.length, 75, `startup-listed=${listed.join(",")}`);
+  assert.equal(listed.length, 76, `startup-listed=${listed.join(",")}`);
   assert.ok(listed.includes("remote_template"), "remote_template server-side listed pre-connect");
   assert.equal(TOOL_REQUIREMENTS.remote_template.kind, "server-side", "remote_template kind");
   assert.ok(!listed.includes("heap_strings"), "heap_strings client-job hidden pre-connect");
@@ -94,7 +94,7 @@ test("classification counts match verified startup design (71 listed + 58 gated 
   assert.ok(listed.includes("client_alias"), "client_alias server-side listed pre-connect");
   assert.equal(TOOL_REQUIREMENTS.client_alias.kind, "server-side", "client_alias kind");
   assert.ok(listed.includes("reference_graph") && listed.includes("game_brief"), "reference_graph/game_brief server-side listed pre-connect");
-  assert.equal(startupGated.length, 64, `startup-gated=${startupGated.join(",")}`);
+  assert.equal(startupGated.length, 63, `startup-gated=${startupGated.join(",")}`);
   assert.equal(listed.length + startupGated.length, vals.length);
   assert.deepEqual(startupGated, [
     "actors_list",
@@ -110,7 +110,7 @@ test("classification counts match verified startup design (71 listed + 58 gated 
     "key_press", "metatable_inspect", "network_fire", "network_list",
     "registry_find", "registry_table", "remote_events",
     "remote_fire", "remote_inventory", "remote_shadow_events", "remote_shadow_start", "remote_shadow_stop",
-    "remote_spy_start", "remote_spy_stop", "saveinstance_export", "script_analyze",
+    "remote_spy_start", "remote_spy_stop", "script_analyze",
     "script_beautify", "script_decompile", "script_grep", "script_outline", "script_provenance", "scripts_harvest",
     "search_gc", "services_inventory", "signal_extras", "status_pill",
     "telemetry", "teleport_queue_clear", "teleport_queue_read", "thread_identity_get", "thread_identity_set", "type_text", "ui_text", "upvalues",
@@ -185,7 +185,7 @@ test("classification counts match verified startup design (71 listed + 58 gated 
     "executor_compile",
     "fpscap_get", "fpscap_set",
     "getconnections", "heap_strings", "hidden_props", "key_press", "metatable_inspect", "registry_find", "registry_table", "remote_events",
-    "remote_spy_start", "remote_spy_stop", "saveinstance_export", "script_analyze",
+    "remote_spy_start", "remote_spy_stop", "script_analyze",
     "script_beautify", "script_decompile", "script_grep", "script_outline", "script_provenance", "search_gc", "telemetry", "teleport_queue_clear", "teleport_queue_read", "thread_identity_get", "thread_identity_set", "type_text", "upvalues",
     "ws_close", "ws_connect", "ws_poll", "ws_send",
   ]);
@@ -423,7 +423,13 @@ test("fix18 wiring entries: pinned names, kinds, capabilities and probes", () =>
   assert.deepEqual(TOOL_REQUIREMENTS.ws_connect.probes, ["probe.websocket_connect_typeof"]);
   assert.deepEqual(TOOL_REQUIREMENTS.getconnections.capabilities, [["getconnections"]]);
   assert.deepEqual(TOOL_REQUIREMENTS.search_gc.capabilities, [["getgc", "filtergc"]]);
-  assert.deepEqual(TOOL_REQUIREMENTS.saveinstance_export.probes, ["probe.saveinstance_typeof"]);
+  // D11: saveinstance_export is ungated (pure-Luau builtin; executor fallback
+  // detected from the cached scan at call time, not via listing gates/probes).
+  assert.equal(TOOL_REQUIREMENTS.saveinstance_export.alwaysListed, true);
+  assert.equal(TOOL_REQUIREMENTS.saveinstance_export.capabilities, undefined);
+  assert.equal(TOOL_REQUIREMENTS.saveinstance_export.probes, undefined);
+  const siListed = evaluateTool(TOOL_REQUIREMENTS.saveinstance_export, { platform: "win32", clientPresent: false, present: null });
+  assert.equal(siListed.enabled, true, "saveinstance_export always listed pre-connect (D11)");
   assert.deepEqual(TOOL_REQUIREMENTS.telemetry.probes, ["probe.telemetry_sources"]);
   // No-client: all fix18 wiring tools hidden pre-connect (no_client code).
   for (const n of ["drawing_create", "ws_connect", "telemetry", "instance_create"]) {
