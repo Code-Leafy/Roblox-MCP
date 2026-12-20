@@ -106,11 +106,11 @@ function lastCall(s: ReturnType<typeof setup>, kind: string) {
 
 // ---------------------------------------------------------------- drawing
 
-test("drawing: [x,y]/[x,y,z] From/To/Position arrays convert to Vector2, [r,g,b] Color to Color3", async () => {
+test("drawing: [x,y]/[x,y,z] From/To/Position/Size arrays convert to Vector2, [r,g,b] Color to Color3", async () => {
   const s = setup();
   const r = await s.handlers.get("drawing_create")!({
     type: "Line", client: "Solara#1",
-    props: { From: [0, 0], To: [10, 20, 30], Position: [5, 6], Color: [255, 0, 0], Visible: true, Thickness: 2 },
+    props: { From: [0, 0], To: [10, 20, 30], Position: [5, 6], Size: [40, 50], Color: [255, 0, 0], Visible: true, Thickness: 2 },
   });
   assert.equal(textOf(r).ok, true, JSON.stringify(textOf(r)));
   const p = lastCall(s, "drawing_create").payload as Record<string, unknown>;
@@ -118,6 +118,7 @@ test("drawing: [x,y]/[x,y,z] From/To/Position arrays convert to Vector2, [r,g,b]
   assert.deepEqual(props.From, { __type: "Vector2", x: 0, y: 0 });
   assert.deepEqual(props.To, { __type: "Vector2", x: 10, y: 20 });
   assert.deepEqual(props.Position, { __type: "Vector2", x: 5, y: 6 });
+  assert.deepEqual(props.Size, { __type: "Vector2", x: 40, y: 50 });
   assert.deepEqual(props.Color, { __type: "Color3", r: 255, g: 0, b: 0 });
   assert.equal(props.Visible, true);
   assert.equal(props.Thickness, 2);

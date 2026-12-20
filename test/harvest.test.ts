@@ -50,6 +50,8 @@ test("happy path: all ok, analyzed and ingested per script", async () => {
   assert.deepEqual(out.summary, { total: 3, ok: 3, failed: 0, skipped: 0, coverage: { lua: 3 } });
   assert.equal(state.ingested.length, 3);
   assert.ok(state.ingested.every((i) => i.placeId === "place-1"));
+  const ingestedScripts = state.ingested.map((i) => (i.data as { discovery?: { scripts?: string[] } }).discovery?.scripts);
+  assert.deepEqual(ingestedScripts.map((s) => s?.[0]).sort(), ["a.lua", "b.lua", "c.lua"]);
   assert.equal(state.analyzed.length, 3);
   assert.deepEqual(out.manifest.completedIds, ["a.lua", "b.lua", "c.lua"]);
   assert.deepEqual(out.manifest.failedIds, []);
@@ -353,10 +355,11 @@ test("fallback: decompile fails, bytecode ok -> summary ingested + disasm stored
     assert.equal(s.opcodeHistogram["LOP_GETIMPORT"], 1);
     assert.equal(s.evidence?.protoCount, 1);
   }
-  // Ingested via profileIngest as {bytecode: summary}.
+  // Ingested via profileIngest as {bytecode: summary, discovery: {scripts: [path]}}.
   assert.equal(state.ingested.length, 1);
-  const ingestData = state.ingested[0]?.data as { bytecode?: unknown };
+  const ingestData = state.ingested[0]?.data as { bytecode?: unknown; discovery?: unknown };
   assert.deepEqual(ingestData.bytecode, r?.fallback?.ok ? r.fallback.summary : null);
+  assert.deepEqual(ingestData.discovery, { scripts: ["bad.lua"] });
   // Corpus sink received the disasm rendering under the same path.
   assert.equal(stored.length, 1);
   assert.equal(stored[0]?.path, "bad.lua");

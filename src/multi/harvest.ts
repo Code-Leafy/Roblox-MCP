@@ -35,7 +35,7 @@
 //   opts.fallbackMaxInstructions). On success a capped summary
 //   {version, stringCount, constants:{strings,numbers}, importsResolved,
 //   opcodeHistogram (top), evidence} is ingested via profileIngest as
-//   {bytecode: summary} and, when opts.storeSources is present, a disasm
+//   {bytecode: summary, discovery: {scripts: [path]}} and, when opts.storeSources is present, a disasm
 //   text rendering (BYTECODE_DISASM_HEADER + rows, <=200k chars) is stored
 //   instead of source under the same path. The result status stays
 //   "decompile-failed" with result.fallback = {ok:true, summary}; if the
@@ -669,7 +669,7 @@ export async function harvestScripts(
           } else {
             const summary = buildFallbackSummary(parsed, disasm);
             if (deps.profileIngest !== undefined) {
-              await deps.profileIngest(placeId, { bytecode: summary });
+              await deps.profileIngest(placeId, { bytecode: summary, discovery: { scripts: [path] } });
             }
             disasmForRender = disasm;
             fb = { ok: true, summary };
@@ -784,9 +784,14 @@ export async function harvestScripts(
 
     if (deps.profileIngest !== undefined) {
       try {
+        const discovery = { scripts: [path] };
         const data: unknown = didAnalyze
-          ? analyzed
-          : (bytecode === undefined ? { source: sourceText } : { source: sourceText, bytecode });
+          ? (analyzed !== null && typeof analyzed === "object" && !Array.isArray(analyzed)
+              ? { ...(analyzed as Record<string, unknown>), discovery }
+              : { sourceAnalysis: analyzed, discovery })
+          : (bytecode === undefined
+              ? { source: sourceText, discovery }
+              : { source: sourceText, bytecode, discovery });
         await deps.profileIngest(placeId, data);
       } catch (e) {
         return fail("error", errMessage(e));

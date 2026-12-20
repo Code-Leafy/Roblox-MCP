@@ -29,18 +29,14 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - name: Package release zip
+      - name: Package whole-repo release zip
         id: package
         shell: pwsh
         run: |
           $name = "roblox-mcp-${{ github.ref_name }}"
-          $stage = Join-Path $env:RUNNER_TEMP $name
-          New-Item -ItemType Directory -Path $stage | Out-Null
-          Copy-Item -Recurse dist, roblox $stage
-          Copy-Item README.md, LICENSE, CHANGELOG.md, mcp.example.json, package.json $stage
-          Copy-Item docs/TUTORIAL.md $stage
-          Compress-Archive -Path "$stage/*" -DestinationPath "$name.zip"
-          Write-Host "packaged $name.zip"
+          git archive --format=zip --prefix="$name/" -o "$name.zip" HEAD
+          if (-not (Test-Path "$name.zip")) { throw "git archive did not produce $name.zip" }
+          Write-Host "packaged $name.zip (whole repository at tag)"
           "zip=$name.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Publish GitHub release (with beginner how-to notes)
         shell: pwsh
@@ -51,55 +47,62 @@ jobs:
           $notes = @'
           ## Roblox-MCP __TAG__
 
-          Let your AI drive Roblox: decompile, search, spy on and fire remotes, execute Luau safely — 139 capability-gated MCP tools over a loopback bridge. Zero guessed calls.
+          Attach your AI to the live game - build cheats on your executor. Paste the loader once and your AI client scans what your executor really exposes, decompiles and searches every script in the live game, learns remotes instead of guessing arguments, and iterates on cheats with execute, diff, and rollback. No copy of the place needed.
 
-          Repository stats at release time: __DOWNLOADS__ downloads · __STARS__ stars. Live counters are on the repo page and README badges.
+          140 capability-gated MCP tools (140 registered / 77 listed / 63 gated; wire protocol v14) over a loopback bridge. Zero guessed calls.
+
+          Repository stats at release time: __DOWNLOADS__ downloads / __STARS__ stars. Live counters are on the repo page and README badges.
+
+          ## Saveinstance engine - the best offline copy, measured live
+
+          Copying the whole game into Studio is optional. When you want it, our built-in saveinstance is the most complete one we have measured:
+
+          - **Full map fidelity - 100%**: 153,622 / 153,622 instances and 315 / 315 classes serialized from a live 144 MB Blade Ball export; 3,668 property chunks, 43,203 Content references, 18,457 non-empty attribute blobs (1.35 MB), exact chunk walk to EOF.
+          - **Bytecode recovery - 99.91%**: 1,136 of 1,137 decompile-failure script placeholders embeds decode-verified bytecode readings; only 1 plain placeholder (0.0021% of 46,429 script sources scanned); 0 corrupt, 0 unsupported versions, 0 path mismatches. `saveinstance_bytecode_extract` recovers them host-side as `.luac` sidecars.
+          - **100% local**: pure-Luau binary serializer built into the loader; no network fetch at export time, no remote decompiler egress. Writes a Studio-openable `.rbxl` (binary default, XML available) with Content, AttributesSerialize, and classic Terrain intact.
+          - **84% smaller transfers**: opt-in LZ4 retrieval compressed 59 MB to 9.5 MB (6.2x).
+
+          Measured end to end on Blade Ball (place 16281300371) with v1.0.2; every export reports its own counters so you can verify.
 
           ## New here? How to use Roblox-MCP in 5 minutes
 
-          1. **Install Node.js** (LTS) from https://nodejs.org — then check `node -v` in a terminal.
-          2. **Download the zip below and unzip it.** Open a terminal inside the folder and run `npm install` once.
-          3. **Connect your AI client** (Claude Desktop/Code, Cursor, VS Code…): copy `mcp.example.json` from the zip into your MCP settings, fix the path to the unzipped folder, restart the client.
-          4. **Paste the loader into your executor** (once per game session): open http://127.0.0.1:8787/loader.lua, copy everything, paste into your executor, press Execute.
+          1. **Download the whole-repo zip below and unzip it.**
+          2. **Run `START.bat`.** On a clean Windows machine it installs Node LTS + npm, installs dependencies, builds the server, starts it, and puts the loader one-liner on your clipboard.
+          3. **Connect your AI client** (Claude Desktop/Code, Cursor, VS Code...): copy `mcp.example.json` into your MCP settings, fix the path to the unzipped folder, restart the client.
+          4. **Paste the loader into your executor** (once per game session): press Ctrl+V for the clipboard one-liner (or copy everything from http://127.0.0.1:8787/loader.lua), paste into your executor, press Execute.
           5. **Say the magic words** to your AI: "Call executor_status, then executor_capabilities, and tell me what my executor can do."
           6. **Explore!** Try: "Give me a brief overview of this game" or "List the RemoteEvents in this game."
 
           ### Don't want to do it yourself? Give this prompt to your AI
 
-          Copy everything below and paste it to your AI assistant (Claude, Cursor, VS Code — any AI that can run commands on your PC). It installs everything, edits your MCP config, tells you when to close/re-open your AI app so MCP loads, guides the in-executor loader step, verifies the connection, and tells you when Roblox-MCP is live and ready to use:
+          Copy everything below and paste it to your AI assistant (Claude, Cursor, VS Code - any AI that can run commands on your PC). It installs everything, edits your MCP config, tells you when to close/re-open your AI app so MCP loads, guides the in-executor loader step, verifies the connection, and tells you when Roblox-MCP is live and ready to use:
 
           ```
-          You are setting up Roblox-MCP for me on this Windows PC. Do the work yourself step by step instead of only explaining — ask me only if a choice is ambiguous or a dialog needs my click.
+          You are setting up Roblox-MCP for me on this Windows PC. Do the work yourself step by step instead of only explaining - ask me only if a choice is ambiguous or a dialog needs my click.
 
-          1) PREREQUISITES — Run `node -v`. If Node is missing or older than v20, download the LTS installer from https://nodejs.org/en/download and install it with the defaults (tell me if a UAC/admin dialog needs my click), then re-check `node -v`.
+          1) GET ROBLOX-MCP AND RUN START.BAT - Download the newest `roblox-mcp-vX.Y.Z.zip` from https://github.com/Code-Leafy/Roblox-MCP/releases and unzip the WHOLE zip to a clear folder (e.g. `%USERPROFILE%\Roblox-MCP`); or `git clone` the repo there if git is available. Then run `START.bat` in that folder and wait for SERVER RUNNING. On a clean Windows machine START.bat installs Node LTS + npm itself, then installs dependencies, builds, starts the server, and copies the loader one-liner to the clipboard. (Tell me if a UAC/admin dialog needs my click.) Verify `dist\server.js` exists. Do not re-install Node or dependencies manually unless START.bat failed - say so plainly if it did.
 
-          2) GET ROBLOX-MCP — Download the newest `roblox-mcp-vX.Y.Z.zip` from https://github.com/Code-Leafy/Roblox-MCP/releases and unzip it to a clear folder (e.g. `%USERPROFILE%\Roblox-MCP`); or `git clone` the repo there if git is available. In that folder run `npm install` (plus `npm run build` only if you cloned). Verify `dist\server.js` exists.
+          2) CONNECT MY AI CLIENT - Work out which MCP client I use (Claude Desktop/Code, Cursor, VS Code...). Find its MCP config, back it up (timestamped copy next to it), and merge ONLY this entry (keep my other servers; use the real absolute path from step 1): {"mcpServers": {"roblox": {"command": "node", "args": ["<ROBLOX-MCP FOLDER>\\dist\\server.js"], "env": {"ROBLOX_MCP_PORT": "8787"}}}} - some clients use an `mcp` key instead of `mcpServers`, same fields.
 
-          3) CONNECT MY AI CLIENT — Work out which MCP client I use (Claude Desktop/Code, Cursor, VS Code…). Find its MCP config, back it up (timestamped copy next to it), and merge ONLY this entry (keep my other servers; use the real absolute path from step 2): {"mcpServers": {"roblox": {"command": "node", "args": ["<ROBLOX-MCP FOLDER>\\dist\\server.js"], "env": {"ROBLOX_MCP_PORT": "8787"}}}} — some clients use an `mcp` key instead of `mcpServers`, same fields.
+          3) RESTART MY CLIENT SO MCP LOADS - MCP servers only start when the client app launches. Tell me to fully CLOSE and RE-OPEN my AI client app now (and reopen this chat if needed), then wait for me to confirm I'm back. If it supports reloading MCP servers/sessions without a restart, use that instead. After restart, check that the `roblox` tools (e.g. `executor_status`) are available. If they're missing, re-check the config path and JSON validity, then have me restart the client once more.
 
-          4) RESTART MY CLIENT SO MCP LOADS — MCP servers only start when the client app launches. Tell me to fully CLOSE and RE-OPEN my AI client app now (and reopen this chat if needed), then wait for me to confirm I'm back. If it supports reloading MCP servers/sessions without a restart, use that instead. After restart, check that the `roblox` tools (e.g. `executor_status`) are available. If they're missing, re-check the config path and JSON validity, then have me restart the client once more.
+          4) LOAD THE LOADER IN-GAME - Tell me to join a game, open my executor, and paste (Ctrl+V - START.bat already put the one-liner on the clipboard) then Execute it, once per game session. Pasting the whole file from http://127.0.0.1:8787/loader.lua works too. Wait until I confirm I executed it.
 
-          5) LOAD THE LOADER IN-GAME — Tell me to join a game, open my executor, and paste+Execute everything from http://127.0.0.1:8787/loader.lua (once per game session). Wait until I confirm I executed it.
+          5) VERIFY IT'S LIVE - In order: call `executor_status` (a client must be connected), then `executor_capabilities` (a present/missing scan matrix), then optionally `executor_selftest`. If anything fails, fix it using the troubleshooting table in `docs/TUTORIAL.md` inside the Roblox-MCP folder (usual culprits: wrong config path, client not restarted, loader not pasted/executed, executor without request/http_request/syn.request, port mismatch between server and loader).
 
-          6) VERIFY IT'S LIVE — In order: call `executor_status` (a client must be connected), then `executor_capabilities` (a present/missing scan matrix), then optionally `executor_selftest`. If anything fails, fix it using the troubleshooting table in `docs/TUTORIAL.md` inside the Roblox-MCP folder (usual culprits: wrong config path, client not restarted, loader not pasted/executed, executor without request/http_request/syn.request, port mismatch between server and loader).
-
-          7) FINISH — Once the scan succeeds, tell me plainly: "✅ Roblox-MCP is live and ready to use." Then summarize where you installed it, which client you connected, and what my executor can do (decompile? remotes? screenshots?) from the scan — and give me 3 example prompts to try. Remind me: paste the loader once per game session, and if I ever change the MCP config I must close/re-open the client app for it to take effect. Don't run destructive in-game actions without asking me first.
+          6) FINISH - Once the scan succeeds, tell me plainly: "Roblox-MCP is live and ready to use." Then summarize where I installed it, which client I connected, and what my executor can do (decompile? remotes? screenshots?) from the scan - and give me 3 example prompts to try. Remind me: paste the loader once per game session, and if I ever change the MCP config I must close/re-open the client app for it to take effect. Don't run destructive in-game actions without asking me first.
           ```
 
-          Full beginner walkthrough (screenshots-in-words, troubleshooting, safety): `docs/TUTORIAL.md` in the repo — also included as `TUTORIAL.md` inside the zip.
+          Full beginner walkthrough (troubleshooting, safety): `docs/TUTORIAL.md` in the repo.
           Better with experience already? See `docs/GUIDE.md`.
 
           ## What's in the download
 
-          - `dist/` — the built MCP server (Node.js 20+)
-          - `roblox/` — the Luau loader to paste into your executor
-          - `TUTORIAL.md` — beginner tutorial
-          - `mcp.example.json` — ready-to-paste MCP client config
-          - `README.md`, `CHANGELOG.md`, `LICENSE` (MIT)
+          `roblox-mcp-__TAG__.zip` is the whole repository at this tag: `START.bat`, `src/`, `roblox/` (the Luau loader), `docs/`, tests, `mcp.example.json`, `README.md`, `CHANGELOG.md`, `LICENSE` (MIT). `START.bat` installs dependencies and builds `dist/` on first run (or run `npm ci && npm run build` yourself).
 
           ## Upgrading
 
-          Re-download the zip (or `git pull`), run `npm install`, restart your MCP client, and re-paste `roblox/loader.lua` once per session. Details in [CHANGELOG.md](https://github.com/Code-Leafy/Roblox-MCP/blob/__TAG__/CHANGELOG.md).
+          Re-download the zip (or `git pull`), run `npm ci`, restart your MCP client, and re-paste `roblox/loader.lua` once per session. Details in [CHANGELOG.md](https://github.com/Code-Leafy/Roblox-MCP/blob/__TAG__/CHANGELOG.md).
           '@
           $notes = $notes -replace '__TAG__', $tag
           $repo = gh api "repos/${{ github.repository }}" | ConvertFrom-Json
@@ -109,4 +112,15 @@ jobs:
           $notes = $notes -replace '__DOWNLOADS__', [string]$dl
           $notes = $notes -replace '__STARS__', [string]$repo.stargazers_count
           $notes | Out-File -FilePath release-notes.md -Encoding utf8
-          gh release create $tag --title "Roblox-MCP $tag" --notes-file release-notes.md "${{ steps.package.outputs.zip }}"
+          $zip = "${{ steps.package.outputs.zip }}"
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "release $tag already exists; updating notes and replacing asset"
+            gh release upload $tag $zip --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+            gh release edit $tag --title "Roblox-MCP $tag" --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+          } else {
+            gh release create $tag --title "Roblox-MCP $tag" --notes-file release-notes.md $zip
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }

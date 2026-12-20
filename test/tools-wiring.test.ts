@@ -815,6 +815,10 @@ test("coverage: scripts_harvest lists/decompiles/analyzes/ingests via injected j
   const stored = await s.profileStore.get("123");
   assert.ok(stored, "harvest ingested a profile for placeId 123");
   assert.ok(stored!.inventories.constants.strings.includes("harvestString"), "sourceAnalysis strings ingested");
+  assert.deepEqual(stored!.inventories.scripts, ["game.ReplicatedStorage.B", "game.Workspace.A"], "harvested script paths recorded in profile");
+  const brief = textOf(await s.handlers.get("game_brief")!({ placeId: 123 }));
+  assert.equal(brief.ok, true, JSON.stringify(brief));
+  assert.match(String(brief.headline), /2 scripts/);
 
   const beforeResume = s.calls.length;
   const second = textOf(await s.handlers.get("scripts_harvest")!({ placeId: 123, resume: manifest }));
@@ -841,6 +845,7 @@ test("coverage: scripts_harvest wires script_bytecode and parses bytecode only w
   const stored = await s.profileStore.get("456");
   assert.ok(stored, "harvest ingested a profile for placeId 456");
   assert.ok(stored!.inventories.constants.strings.includes("helloConstant"), "parsed bytecode strings ingested");
+  assert.deepEqual(stored!.inventories.scripts, ["game.ReplicatedStorage.B", "game.Workspace.A"], "harvested script paths recorded in profile");
 });
 
 test("coverage: coverage_report renders from effective client scan and flags caveat with no scan", async (t) => {

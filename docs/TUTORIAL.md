@@ -24,7 +24,7 @@ Roblox game
 So instead of you copy-pasting code into your executor by hand, you can
 simply **ask your AI in plain English** — *"show me what's in this game"*,
 *"find every script that uses this remote"* — and it does the work through
-Roblox-MCP's 139 tools.
+Roblox-MCP's 140 tools.
 
 ### Words you'll see (in plain English)
 
@@ -308,7 +308,7 @@ Honest answer, calmly:
 ## Where to go next
 
 - **[User Guide](GUIDE.md)** — tokens, ports, everyday workflows, updating.
-- **[Full tool reference](reference.md)** — all 139 tools explained.
+- **[Full tool reference](reference.md)** — all 140 tools explained.
 - **[README](../README.md)** — the full feature tour.
 
 Welcome aboard — go ask your AI something about your game. 🎮

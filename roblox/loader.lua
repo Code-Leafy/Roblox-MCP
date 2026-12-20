@@ -7491,7 +7491,7 @@ end
 -- UDim2, Enum, ...) one key at a time under pcall. Scalars pass through
 -- unchanged; tagged tables are rebuilt through deserializeValue (the same
 -- inverse-serializer contract as remote_fire, Cell C), so Drawing props such
--- as From/To (Vector3), Color (Color3), Size/Position (UDim2) and ZIndex/Enum
+-- as From/To/Position/Size (Vector2), Color (Color3) and ZIndex/Enum
 -- properties work. results (optional) is a per-key report {ok=true} /
 -- {ok=false, error=...}; returns the applied map (wire values: scalars and
 -- canonical tagged tables) so the bridge sees the shape it sent.
