@@ -605,7 +605,7 @@ export function shadowToFlowEvent(e: unknown): { t?: number; remote: string; met
 // malformed client shapes fail typed (invalid_argument), never as a silent
 // partial ok:true with per-prop loader errors. Loader-side per-prop results
 // are preserved for well-formed calls that fail at assignment time.
-// Array sugar (drawing only): From/To/Position [x,y] -> tagged Vector2 ([x,y,z] drops z);
+// Array sugar (drawing only): From/To/Position/Size [x,y] -> tagged Vector2 ([x,y,z] drops z);
 // Color / *Color [r,g,b] -> tagged Color3.
 // ---------------------------------------------------------------------------
 
@@ -722,17 +722,17 @@ const DRAWING_TAGS = new Set(LOADER_DESERIALIZE_TAGS);
 const INSTANCE_PROP_TAGS = new Set(LOADER_PROPERTY_TAGS);
 
 /** Normalize one drawing prop value: scalar passthrough, array sugar for
- *  From/To/Position (Vector2 screen coords) + *Color, tagged passthrough;
+ *  From/To/Position/Size (Vector2 screen coords) + *Color, tagged passthrough;
  *  anything else is a typed error. Drawing coords are 2D: Vector3 inputs
- *  for From/To/Position are flattened to Vector2{x,y} tools-side. */
-const DRAWING_VEC2_KEYS = new Set(["From", "To", "Position"]);
+ *  for From/To/Position/Size are flattened to Vector2{x,y} tools-side. */
+const DRAWING_VEC2_KEYS = new Set(["From", "To", "Position", "Size"]);
 export function normalizeDrawingPropValue(key: string, v: unknown): { ok: boolean; value?: unknown; error?: string } {
   if (typeof v === "string" || typeof v === "boolean") return { ok: true, value: v };
   if (isFiniteNum(v)) return { ok: true, value: v };
   if (Array.isArray(v)) {
     const isVec2 = DRAWING_VEC2_KEYS.has(key);
     const isColor = key === "Color" || key.endsWith("Color");
-    if (!isVec2 && !isColor) return { ok: false, error: `prop "${key}": arrays are only accepted for From/To/Position ([x,y] -> Vector2, [x,y,z] -> Vector2 dropping z) and Color/*Color ([r,g,b] -> Color3); use a canonical tagged shape` };
+    if (!isVec2 && !isColor) return { ok: false, error: `prop "${key}": arrays are only accepted for From/To/Position/Size ([x,y] -> Vector2, [x,y,z] -> Vector2 dropping z) and Color/*Color ([r,g,b] -> Color3); use a canonical tagged shape` };
     if (isVec2) {
       if ((v.length !== 2 && v.length !== 3) || !v.every(isFiniteNum)) return { ok: false, error: `prop "${key}": array must be exactly 2 finite numbers ([x,y] -> Vector2) or 3 ([x,y,z] -> Vector2 dropping z)` };
       return { ok: true, value: { __type: "Vector2", x: v[0], y: v[1] } };
@@ -743,14 +743,14 @@ export function normalizeDrawingPropValue(key: string, v: unknown): { ok: boolea
   if (v !== null && typeof v === "object") {
     const t = normalizeTaggedValue(v, DRAWING_TAGS);
     if (!t.ok || !t.value) return { ok: false, error: `prop "${key}": ${t.error ?? "invalid tagged value"}` };
-    // Drawing positions are Vector2: flatten tagged Vector3 for From/To/Position.
+    // Drawing vectors are Vector2: flatten tagged Vector3 for From/To/Position/Size.
     if (DRAWING_VEC2_KEYS.has(key) && (t.value as { __type?: string }).__type === "Vector3") {
       const tv = t.value as unknown as { x: number; y: number };
       return { ok: true, value: { __type: "Vector2", x: tv.x, y: tv.y } };
     }
     return { ok: true, value: t.value };
   }
-  return { ok: false, error: `prop "${key}": unsupported value (expected boolean/number/string, [x,y]/[r,g,b] array for From/To/Position/Color, or canonical tagged shape)` };
+  return { ok: false, error: `prop "${key}": unsupported value (expected boolean/number/string, [x,y]/[r,g,b] array for From/To/Position/Size/Color, or canonical tagged shape)` };
 }
 
 /** Normalize a whole drawing props/properties map; typed error on any bad prop. */
@@ -4301,7 +4301,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
           if (drec.bytecode !== undefined) input.bytecode = drec.bytecode;
           if (drec.discovery !== undefined) input.discovery = drec.discovery;
           if (drec.meta !== undefined) input.meta = drec.meta;
-          if (Object.keys(input).length === 0 && typeof drec.source === "string") {
+          if (drec.sourceAnalysis === undefined && typeof drec.source === "string") {
             input.sourceAnalysis = analyzeSource(drec.source);
           }
         }
@@ -4402,7 +4402,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     return jobTool(kind, kind, next);
   }
   regTool("drawing_create", {
-    description: "Create a live Drawing object in the client (loader drawing_create job; gated on Drawing.new). Props: scalars, From/To/Position [x,y] arrays (-> Vector2; [x,y,z] drops z, tagged Vector3 flattened to Vector2), Color/*Color [r,g,b] arrays (-> Color3), or canonical tagged shapes {__type:\"Vector2\"|\"Vector3\"|\"Color3\"|\"UDim2\"|\"UDim\"|\"Rect\"|\"CFrame\"|\"Enum\"|\"EnumItem\"|\"BrickColor\"|\"Instance\", ...} validated tools-side. Returns the drawing id.",
+    description: "Create a live Drawing object in the client (loader drawing_create job; gated on Drawing.new). Props: scalars, From/To/Position/Size [x,y] arrays (-> Vector2; [x,y,z] drops z, tagged Vector3 flattened to Vector2), Color/*Color [r,g,b] arrays (-> Color3), or canonical tagged shapes {__type:\"Vector2\"|\"Vector3\"|\"Color3\"|\"UDim2\"|\"UDim\"|\"Rect\"|\"CFrame\"|\"Enum\"|\"EnumItem\"|\"BrickColor\"|\"Instance\", ...} validated tools-side. Returns the drawing id (under value.id / id as a game-data envelope; pass its .data string to drawing_update/drawing_remove).",
     inputSchema: { type: str, class: str, props: z.unknown().optional(), properties: z.unknown().optional(), ...jobArgs },
   }, async (a: Args) => drawingTool("drawing_create", a));
   regTool("drawing_update", {

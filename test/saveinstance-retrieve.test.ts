@@ -183,6 +183,8 @@ test("locate: env ROBLOX_MCP_SAVEINSTANCE_DIRS override and derived dirs", async
     });
     assert.ok(derived.some((d) => d.endsWith(path.join("Frost", "Workspace"))));
     assert.ok(derived.some((d) => d.endsWith(path.join("Frost", "AutoExecute"))));
+    assert.ok(derived.some((d) => d.endsWith(path.join("Frost", "data", "Workspace"))));
+    assert.ok(derived.some((d) => d.endsWith(path.join("Frost", "data", "AutoExecute"))));
     assert.ok(derived.some((d) => d.endsWith(path.join("Solara", "workspace"))));
     assert.ok(derived.some((d) => d.endsWith(path.join("Solara", "autoexec"))));
     const solaraOnly = deriveCandidateDirs("solara", { LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local" });

@@ -16,7 +16,8 @@
 // the workspace folder. This module therefore DERIVES conventional per-user
 // locations for those documented folder names:
 //   %LOCALAPPDATA%/<Executor>/<folder>, %APPDATA%/<Executor>/<folder>,
-//   %USERPROFILE%/Documents/<Executor>/<folder>
+//   %USERPROFILE%/Documents/<Executor>/<folder> (and for Frost the real
+//   %LOCALAPPDATA%/Frost/data/<folder> layout)
 // plus a "saveinstance" dump subfolder under each of those roots.
 //
 // Precedence (highest first):
@@ -201,6 +202,11 @@ export function deriveCandidateDirs(
     if (typeof home === "string" && home.length > 0) bases.push(path.join(home, "Documents", name));
     for (const base of bases) {
       for (const folder of foldersForExecutor(rawName)) out.push(path.join(base, folder));
+    }
+    // Frost keeps Workspace/AutoExecute under <LocalAppData>/Frost/data.
+    if (rawName.toLowerCase() === "frost" && typeof localAppData === "string" && localAppData.length > 0) {
+      const dataBase = path.join(localAppData, name, "data");
+      for (const folder of foldersForExecutor(rawName)) out.push(path.join(dataBase, folder));
     }
   }
   return out;

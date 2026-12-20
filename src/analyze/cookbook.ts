@@ -46,7 +46,7 @@ export const COOKBOOK: CookbookEntry[] = [
     ].join("\n"),
     notes: [
       "Gated on Drawing.new: absent executor support fails typed, never faked.",
-      "drawing_create props From/To are [x, y] arrays (-> Vector2); [x, y, z] drops z. Position takes the same array form.",
+      "drawing_create props From/To/Position/Size are [x, y] arrays (-> Vector2); [x, y, z] drops z.",
       "Call drawing_remove with the returned id when done; drawings are not garbage collected on their own.",
     ],
   },
