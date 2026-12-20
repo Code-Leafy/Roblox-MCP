@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="512" viewBox="0 0 900 512" role="img" aria-label="Claude · roblox">
+  <defs>
+    <clipPath id="w"><rect x="1" y="1" width="898" height="510" rx="10"/></clipPath>
+  </defs>
+  <g clip-path="url(#w)">
+    <rect x="1" y="1" width="898" height="510" fill="#0d1117"/>
+    <rect x="1" y="1" width="898" height="50" fill="#161b22"/>
+    <line x1="1" y1="51" x2="899" y2="51" stroke="#30363d" stroke-width="1"/>
+    <circle cx="28" cy="25" r="6" fill="#ff5f57"/>
+    <circle cx="52" cy="25" r="6" fill="#febc2e"/>
+    <circle cx="76" cy="25" r="6" fill="#28c840"/>
+    <text x="102" y="31" fill="#e6edf3" font-size="18" font-weight="600" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace">Claude · roblox</text>
+
+  <text x="48" y="106" fill="#79c0ff" font-size="22" font-weight="700" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace">&gt;</text>
+  <text x="76" y="106" fill="#f0f6fc" font-size="22" font-family="'Segoe UI Variable Display','Segoe UI',-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif">what can my executor actually do?</text>
+
+  <circle cx="54" cy="166" r="5.5" fill="#79c0ff"/>
+  <text x="72" y="173" font-size="20" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace"><tspan fill="#79c0ff" font-weight="700">executor_capabilities</tspan><tspan fill="#e6edf3">()</tspan></text>
+
+  <rect x="48" y="198" width="804" height="246" rx="12" fill="#0a0e13" stroke="#21262d" stroke-width="1"/>
+  <text x="72" y="230" fill="#79c0ff" font-size="18.5" font-weight="700" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace">executor_capabilities</text>
+  <line x1="48" y1="244" x2="852" y2="244" stroke="#21262d" stroke-width="1"/>
+  <text x="72" y="276" fill="#e6edf3" font-size="19" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace">{</text>
+  <text x="72" y="306" font-size="19" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace"><tspan fill="#e6edf3">  </tspan><tspan fill="#79c0ff">"ok"</tspan><tspan fill="#e6edf3">: </tspan><tspan fill="#ff7b72">true</tspan><tspan fill="#e6edf3">,</tspan></text>
+  <text x="72" y="336" font-size="19" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace"><tspan fill="#e6edf3">  </tspan><tspan fill="#79c0ff">"executor"</tspan><tspan fill="#e6edf3">: </tspan><tspan fill="#a5d6ff">"Solara"</tspan><tspan fill="#e6edf3">,</tspan></text>
+  <text x="72" y="366" font-size="19" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace"><tspan fill="#e6edf3">  </tspan><tspan fill="#79c0ff">"presentCount"</tspan><tspan fill="#e6edf3">: </tspan><tspan fill="#79c0ff">84</tspan><tspan fill="#e6edf3">,</tspan></text>
+  <text x="72" y="396" font-size="19" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace"><tspan fill="#e6edf3">  </tspan><tspan fill="#79c0ff">"missing"</tspan><tspan fill="#e6edf3">: [</tspan><tspan fill="#a5d6ff">"request"</tspan><tspan fill="#e6edf3">, </tspan><tspan fill="#a5d6ff">"WebSocket.connect"</tspan><tspan fill="#e6edf3">, </tspan><tspan fill="#a5d6ff">"hookfunction"</tspan><tspan fill="#e6edf3">, ...]</tspan></text>
+  <text x="72" y="426" fill="#e6edf3" font-size="19" font-family="'Cascadia Mono','Cascadia Code',Consolas,ui-monospace,SFMono-Regular,Menlo,monospace">}</text>
+
+  <text x="48" y="482" fill="#c9d1d9" font-size="22" font-family="'Segoe UI Variable Display','Segoe UI',-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif">84 of 121 APIs present. Missing ones stay gated.</text>
+
+  </g>
+  <rect x="1" y="1" width="898" height="510" rx="10" fill="none" stroke="#30363d" stroke-width="1.5"/>
+</svg>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roblox-MCP — 9 README Concepts</title>
+<style>
+  :root{--bg:#08090c; --panel:#11131a; --line:#1f232e; --ink:#f2f4fa; --dim:#8e96b0; --accent:#c8ff4d; --mono:"Cascadia Code","JetBrains Mono",ui-monospace,Consolas,monospace; --sans:"Inter","Segoe UI",system-ui,sans-serif}
+  *{box-sizing:border-box}
+  body{margin:0; background:var(--bg); color:var(--ink); font-family:var(--sans); height:100vh; display:flex; flex-direction:column}
+  header{display:flex; align-items:center; gap:14px; padding:10px 18px; border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap}
+  .title{font-family:var(--mono); font-size:12px; font-weight:700; letter-spacing:1px; text-transform:uppercase}
+  .title b{color:var(--accent)}
+  .tabs{display:flex; gap:6px; flex-wrap:wrap; margin-left:auto}
+  .tab{font-family:var(--mono); font-size:11px; font-weight:700; letter-spacing:.4px; padding:7px 11px; border-radius:7px; border:1px solid var(--line); background:transparent; color:var(--dim); cursor:pointer; white-space:nowrap}
+  .tab:hover{color:var(--ink); border-color:#354052}
+  .tab.active{background:var(--accent); color:#07080d; border-color:var(--accent)}
+  .meta{display:flex; align-items:center; gap:10px; font-size:12px; color:var(--dim); padding:6px 18px; border-bottom:1px solid var(--line); background:#0b0c11}
+  .meta b{color:var(--ink)} .meta .open{margin-left:auto; font-family:var(--mono); font-size:11px; color:var(--accent); text-decoration:none; white-space:nowrap}
+  .meta .open:hover{text-decoration:underline}
+  iframe{flex:1; width:100%; border:0; background:#fff}
+</style>
+</head>
+<body>
+<header>
+  <div class="title">Roblox-MCP · README <b>Concept Lab</b></div>
+  <div class="tabs">
+    <button class="tab active" data-v="v1">V1 · CLASSIC HERO</button>
+    <button class="tab" data-v="v2">V2 · QUICKSTART FIRST</button>
+    <button class="tab" data-v="v3">V3 · SHOWCASE</button>
+    <button class="tab" data-v="v4">V4 · CHEAT SHEET</button>
+    <button class="tab" data-v="v5">V5 · MINIMAL DOCS</button>
+    <button class="tab" data-v="v6">V6 · PLAIN README</button>
+    <button class="tab" data-v="v7">V7 · CHOOSE YOUR DEPTH</button>
+    <button class="tab" data-v="v8">V8 · SOUND FAMILIAR</button>
+    <button class="tab" data-v="v9">V9 · BOLD FEED</button>
+  </div>
+</header>
+<div class="meta">
+  <span id="desc"></span>
+  <a class="open" id="open" href="#" target="_blank">OPEN IN NEW TAB ↗</a>
+</div>
+<iframe id="frame" src="v1-classic-hero.html" title="README preview"></iframe>
+<script>
+  const versions = {
+    v1:{file:"v1-classic-hero.html", desc:"<b>Classic Hero</b> (GitHub dark) — centered banner + title, badges, contents links, value lines, features table, saveinstance table first."},
+    v2:{file:"v2-quickstart-first.html", desc:"<b>Quickstart First</b> (GitHub light) — title right away, badges, value line, then 1-2-3 quickstart at the top before any deep content."},
+    v3:{file:"v3-showcase.html", desc:"<b>Showcase</b> (GitHub dark) — banner + hero, 4-column stat table, TL;DR tip alert, feature/compare tables, collapsible config + setup prompt."},
+    v4:{file:"v4-cheat-sheet.html", desc:"<b>Cheat Sheet</b> (GitHub light) — bold 3-line TL;DR, 60-second bullet summary, numbered install steps, collapsible tool groups."},
+    v5:{file:"v5-minimal-docs.html", desc:"<b>Minimal Docs</b> (GitHub light) — numbered contents, overview property table, numbered sections, architecture component table, calm and scannable."},
+    v6:{file:"v6-big-numbers.html", desc:"<b>Plain README</b> (GitHub dark) — minimal top banner, plain developer writing, and three realistic UI shots (Rivals aimbot chat session, executor scan, export output), then quick start, grouped capabilities, collapsed reference."},
+    v7:{file:"v7-choose-your-depth.html", desc:"<b>Choose Your Depth</b> (GitHub light) — pick 10 seconds, 1 minute, or 5 minutes; the README is structured as three reading tiers."},
+    v8:{file:"v8-sound-familiar.html", desc:"<b>Sound Familiar</b> (GitHub dark) — problem-to-fix table of things you do today vs what Roblox-MCP does instead, then numbers and install."},
+    v9:{file:"v9-bold-feed.html", desc:"<b>Bold Feed</b> (GitHub light) — one bold hook per section, like a text feed; each claim is a heading with one line of proof."}
+  };
+  const frame = document.getElementById('frame');
+  const desc = document.getElementById('desc');
+  const open = document.getElementById('open');
+  function show(key){
+    const v = versions[key];
+    frame.src = v.file;
+    desc.innerHTML = v.desc;
+    open.href = v.file;
+    document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.v === key));
+    try { history.replaceState(null, '', '#' + key); } catch(_) {}
+  }
+  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => show(b.dataset.v)));
+  const start = (location.hash || '#v1').slice(1);
+  if (versions[start]) show(start);
+</script>
+</body>
+</html>
