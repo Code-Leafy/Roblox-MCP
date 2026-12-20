@@ -4,15 +4,17 @@
 
 # Roblox-MCP
 
-### Copy the whole game into Studio — then build the cheat with your AI.
+### Attach your AI to the live game — build cheats on your executor.
 
 Built for Roblox script and cheat developers who run executors. Paste the loader once and
 your AI client (Claude, Cursor, VS Code…) **scans what your executor really exposes,
-decompiles and searches every script in the game, learns remotes instead of guessing
-arguments, and copies the place into a Studio-openable `.rbxl`** — scripts included,
-bytecode-backed where decompile fails — then iterates on cheats with execute, diff, and
-rollback. 140 registered tools (77 listed, 63 gated until a scan proves the API exists)
-that refuse to guess: if it wasn't in the scan, it isn't called.
+decompiles and searches every script in the live game, learns remotes instead of guessing
+arguments, and iterates on cheats with execute, diff, and rollback** — no copy of the place
+needed. Want the whole map in Studio too? Optional `saveinstance_export` - the best
+offline copy we have measured (100% of 153,622 instances, 99.91% bytecode recovery) -
+writes a Studio-openable `.rbxl` with scripts included, bytecode-backed where decompile fails.
+140 registered tools (77 listed, 63 gated until a scan proves the API exists) that refuse
+to guess: if it wasn't in the scan, it isn't called.
 
 [![CI](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml)
@@ -23,7 +25,7 @@ that refuse to guess: if it wasn't in the scan, it isn't called.
 
 **140 tools · 77 listed · 63 gated · protocol v14 · 7 resources · 3 prompts · loopback-only · no guessed calls · 1,300+ tests**
 
-[**AI setup prompt**](#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai) · [**Quickstart**](#quickstart) · [**Copy the whole game**](#copy-the-whole-game) · [**What you can do**](#what-you-can-do) · [**All 140 tools**](#all-140-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
+[**AI setup prompt**](#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai) · [**Quickstart**](#quickstart) · [**What you can do**](#what-you-can-do) · [**Optional: copy the whole game**](#optional-copy-the-whole-game) · [**All 140 tools**](#all-140-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
 
 </div>
 
@@ -119,10 +121,12 @@ no fabricated source**.
 
 ## What you can do
 
-- **Copy the whole game into Studio.** `saveinstance_export` writes a binary, Studio-openable
-  `.rbxl` with a built-in serializer — no network fetch at export time — including scripts,
-  with decode-verified bytecode embedded where decompile fails. See
-  [Copy the whole game](#copy-the-whole-game).
+- **Copy the whole game into Studio (optional).** Not needed to build or run cheats -
+  `saveinstance_export` is there when you want the place offline: it writes a binary, Studio-openable
+  `.rbxl` with a built-in serializer - no network fetch at export time - including scripts,
+  with decode-verified bytecode embedded where decompile fails. Measured live: 100% of 153,622 instances,
+  99.91% bytecode recovery on decompile failures. See
+  [Optional: copy the whole game](#optional-copy-the-whole-game).
   > *"Export this place, open it in Studio, and extract the `.luac` sidecars for the scripts
   > that wouldn't decompile."*
 - **Understand an unknown game in one call.** `game_dump` / `game_brief` bundle live info,
@@ -148,20 +152,28 @@ no fabricated source**.
   dead-remote detection, coverage audits, and notes persist under `.roblox-mcp/` — watchers
   restore stopped, so nothing runs unattended behind your back.
 
-## Copy the whole game
+## Optional: copy the whole game
 
-`saveinstance_export` runs a **built-in binary serializer** in the loader — pure Luau,
-no code fetched from the network at export time, nothing sent to a remote decompiler.
-It writes a Studio-openable `.rbxl` (binary is the default; XML is available) with
-scripts included: decompiled where your executor can decompile, and where it can't,
-the export embeds a **decode-verified bytecode reading** instead of an empty
-placeholder. Measured live: **99.91% of decompile failures carry decode-verified
-bytecode** (plain placeholders: 0.0021%). `saveinstance_bytecode_extract` pulls those
-readings back out as `.luac` sidecar files for offline disassembly.
+Copying the place into Studio is a feature, not a requirement — everything above works
+against the live client without exporting anything. When you do want an offline copy,
+our built-in saveinstance engine is the most complete one we have measured.
 
-Verified end to end: a **153k-instance place** was exported and opened in Studio,
-with Content, Attributes, and classic Terrain round-tripping. Retrieval to the host
-is LZ4-compressed (`saveinstance_retrieve`; measured **59 MB → 9.5 MB**).
+**Measured live on Blade Ball (place `16281300371`, v1.0.2):**
+
+| Metric | Result |
+| --- | --- |
+| Full map / instance fidelity | **100% — 153,622 / 153,622 instances** and **315 / 315 classes** in a 144 MB binary `.rbxl`; 3,668 property chunks; exact chunk walk to EOF |
+| Script bytecode recovery | **99.91% — 1,136 / 1,137 decompile-failure placeholders** carry decode-verified bytecode readings; only 1 plain placeholder (**0.0021%** of 46,429 script sources scanned); 0 corrupt, 0 unsupported versions, 0 path mismatches |
+| Content & attributes | 43,203 Content references and 18,457 non-empty AttributesSerialize blobs (1.35 MB) round-trip into Studio |
+| Local-only export | **100% local** — pure-Luau binary serializer built into the loader; no network fetch at export time, no remote decompiler egress |
+| Transfer size | **84% smaller** — opt-in LZ4 retrieval measured **59 MB → 9.5 MB** (6.2x) |
+
+Every export reports its own counters, so the numbers above are reproducible, not promises.
+`saveinstance_export` writes a Studio-openable `.rbxl` (binary default, XML available) with
+scripts included: decompiled where your executor can decompile, and where it can't, the
+export embeds a **decode-verified bytecode reading** instead of an empty placeholder.
+`saveinstance_bytecode_extract` pulls those readings back out as `.luac` sidecar files for
+offline disassembly. Retrieval to the host is LZ4-compressed via `saveinstance_retrieve`.
 
 | Export path | Format | Code at export time | When decompile fails | Offline? |
 | --- | --- | --- | --- | --- |

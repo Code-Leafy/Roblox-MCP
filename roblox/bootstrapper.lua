@@ -15,7 +15,7 @@
     4. In your AI chat: executor_status -> executor_capabilities
        (scan first; gated tools stay locked until then).
     Docs: docs/TUTORIAL.md (beginners) · docs/GUIDE.md (setup) ·
-          docs/reference.md (all 139 tools) · SECURITY.md (safety).
+          docs/reference.md (all 140 tools) · SECURITY.md (safety).
 
   WHY A BOOTSTRAPPER? The raw loader.lua on GitHub has NO bridge token
   (by design — secrets never live in the repo), so pasting it directly
