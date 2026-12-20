@@ -265,6 +265,16 @@ function presentKeys(input: PresentInput | undefined | null): Set<string> {
  * native if present (canonical or alias key), else polyfill if an
  * available tier A/C entry, bridge if an available tier B entry,
  * else gated/impossible per the catalog.
+ *
+ * Honesty note (Tier-A L2): "native" here means present-in-the-supplied
+ * scan map only. A name->typeof map carries no provenance, and a loader
+ * rescan taken after roblox/polyfills.lua loaded reports polyfill-
+ * installed names identically to executor-native ones — so "native"
+ * from this function must not be read as "proven executor-provided" or
+ * as behavioural proof. Distinguishing those needs a pre-polyfill scan
+ * or the loader's installed-names record, neither of which this pure
+ * lookup can see; callers that report counts should say so (see
+ * resolveCapabilities in src/capabilities.ts).
  */
 export function availabilityFor(
   capabilityReportPresent: Record<string, string> | { present: Record<string, string> },

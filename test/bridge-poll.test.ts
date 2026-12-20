@@ -233,3 +233,17 @@ test("client_key persists from poll/result/log/capabilities(body+query) into sta
     await bridge.stop();
   }
 });
+
+// B7: an ok shutdown result expires the session immediately instead of
+// leaving the cached client "active" until offlineAfterMs (60s) elapses.
+test("bridge-poll: ok shutdown result expires the client session immediately", { timeout: 15000 }, async () => {
+  const { bridge, base } = await startBridge();
+  try {
+    const jobPromise: Promise<JobResultLike> = bridge.submitJob("shutdown", {}, 5000);
+    await pollAndComplete(base, `${base}/poll?client_key=shut-client`, jobPromise, { ok: true, value: { shutdown: true } }, "shut-client");
+    assert.deepEqual(bridge.listClients(), [], "session expired on shutdown result, not cached active");
+    assert.equal(bridge.clientStatus().attached, false);
+  } finally {
+    await bridge.stop();
+  }
+});

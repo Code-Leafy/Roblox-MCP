@@ -986,8 +986,8 @@ export function keyToVk(input: string | number): number {
   }
   const lower = input.toLowerCase();
   if (NAMED_VK[lower] !== undefined) return NAMED_VK[lower];
-  const fn = /^f([1-9]|1[0-2])$/.exec(lower);
-  if (fn) return 0x6f + parseInt(fn[1], 10); // F1 -> 0x70
+  const fn = /^f([1-9]|1[0-9]|2[0-4])$/.exec(lower);
+  if (fn) return 0x6f + parseInt(fn[1], 10); // F1 -> 0x70 ... F13 -> 0x7C (VK_F13) ... F24 -> 0x87 (VK_F24)
   throw new HostError("INVALID_ARGUMENT", `Unknown key name: ${JSON.stringify(input)}`);
 }
 

@@ -2663,7 +2663,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   }, async (a: Args) => {
     const placeId = a.placeId ?? a.place_id;
     if (!((typeof placeId === "string" && placeId.length > 0) || typeof placeId === "number")) {
-      return textResult({ ok: false, error: "game_profile_report: missing placeId (string or number expected)" }, true);
+      return textResult({ ok: false, code: "invalid_argument", error: "game_profile_report: missing placeId (string or number expected)" }, true);
     }
     let profile: unknown;
     try {
@@ -2672,7 +2672,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       return textResult({ ok: false, error: e instanceof Error ? e.message : String(e), placeId: String(placeId) }, true);
     }
     if (profile === null || profile === undefined) {
-      return textResult({ ok: false, error: `no profile for place ${String(placeId)} - run harvest/profile ingest first`, placeId: String(placeId) }, true);
+      return textResult({ ok: false, code: "not_found", error: `no profile for place ${String(placeId)} - run harvest/profile ingest first`, placeId: String(placeId) }, true);
     }
     const report = renderReport(profile as Record<string, unknown>);
     return textResult({
@@ -3214,8 +3214,9 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     inputSchema: { placeId: z.union([z.string(), z.number()]) },
   }, async (a: Args) => {
     const key = String(a.placeId ?? "");
+    if (key === "") return errResult("game_notes_get: missing placeId", "invalid_argument");
     const rec = notes.get(key);
-    if (!rec) return errResult(`no note for placeId ${key}`);
+    if (!rec) return errResult(`no note for placeId ${key}`, "not_found");
     return textResult({ ok: true, note: rec });
   });
 
@@ -3519,17 +3520,22 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     inputSchema: { name: str, capability: str },
   }, async (a: Args) => {
       try {
+        // A-L1: the dataset is a static, locally researched catalog. State
+        // that scope on every response so a lookup is never mistaken for live
+        // certification against a running executor.
+        const scope = "local researched dataset (static catalog lookup, not live certification)";
+        const caveat = "Compatibility data is a locally researched static catalog; it is a lookup, not a live certification that an executor supports an API.";
         if (typeof a.name === "string" && a.name.length > 0) {
           const entry = compatFor(a.name);
-          if (!entry) return textResult({ ok: false, error: `no executor named "${a.name}" in compat dataset`, code: "not_found", name: a.name, summary: compatSummary() }, true);
-          return textResult({ ok: true, ...entry, entry, executor: entry });
+          if (!entry) return textResult({ ok: false, error: `no executor named "${a.name}" in compat dataset`, code: "not_found", name: a.name, scope, caveat, summary: compatSummary() }, true);
+          return textResult({ ok: true, ...entry, entry, executor: entry, scope, caveat });
         }
         if (typeof a.capability === "string" && a.capability.length > 0) {
           const executors = executorsWithCapability(a.capability);
-          return textResult({ ok: true, capability: a.capability, executors, matches: executors, results: executors, count: executors.length, summary: compatSummary() });
+          return textResult({ ok: true, capability: a.capability, executors, matches: executors, results: executors, count: executors.length, scope, caveat, summary: compatSummary() });
         }
         const executors = listExecutors();
-        return textResult({ ok: true, summary: compatSummary(), executors, count: executors.length });
+        return textResult({ ok: true, summary: compatSummary(), executors, count: executors.length, scope, caveat });
       } catch (e) { return errResult(e instanceof Error ? e.message : String(e)); }
     });
 
@@ -3784,18 +3790,18 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     const action = typeof a.action === "string" ? a.action : "";
     const placeId = a.placeId ?? a.place_id;
     const hasPlaceId = (typeof placeId === "string" && placeId.length > 0) || typeof placeId === "number";
-    const storeErr = (msg: string) => textResult({ ok: false, error: msg, action: action || null }, true);
+    const storeErr = (msg: string, code?: string) => textResult({ ok: false, error: msg, ...(code ? { code } : {}), action: action || null }, true);
     try {
       if (action === "get") {
-        if (!hasPlaceId) return storeErr("game_profile get: missing placeId (string or number expected)");
+        if (!hasPlaceId) return storeErr("game_profile get: missing placeId (string or number expected)", "invalid_argument");
         const profile = await profileStore.get(placeId as string | number);
         if (profile === null || profile === undefined) {
-          return textResult({ ok: false, error: `no profile for place ${String(placeId)} - run game_profile ingest first`, placeId: String(placeId) }, true);
+          return textResult({ ok: false, code: "not_found", error: `no profile for place ${String(placeId)} - run game_profile ingest first`, placeId: String(placeId) }, true);
         }
         return textResult({ ok: true, action, placeId: String(placeId), profile: a.shape === "compact" ? compactProfile(profile) : profile });
       }
       if (action === "ingest") {
-        if (!hasPlaceId) return storeErr("game_profile ingest: missing placeId (string or number expected)");
+        if (!hasPlaceId) return storeErr("game_profile ingest: missing placeId (string or number expected)", "invalid_argument");
         if (typeof profileStore.ingest !== "function") return storeErr("game_profile ingest unavailable: profile store has no ingest()");
         const input: Record<string, unknown> = {};
         if (a.sourceAnalysis !== undefined) input.sourceAnalysis = a.sourceAnalysis;
@@ -3809,7 +3815,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         return textResult({ ok: true, action, placeId: String(placeId), profile: a.shape === "compact" ? compactProfile(profile) : profile });
       }
       if (action === "search") {
-        if (typeof a.query !== "string" || a.query === "") return storeErr("game_profile search: missing query (non-empty string expected)");
+        if (typeof a.query !== "string" || a.query === "") return storeErr("game_profile search: missing query (non-empty string expected)", "invalid_argument");
         if (typeof profileStore.search !== "function") return storeErr("game_profile search unavailable: profile store has no search()");
         const results = await profileStore.search(a.query, {
           ...(Array.isArray(a.kinds) ? { kinds: a.kinds as string[] } : {}),
@@ -3820,19 +3826,19 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       if (action === "diff") {
         const placeIdB = a.placeIdB ?? a.placeId2 ?? a.toPlaceId;
         const hasB = (typeof placeIdB === "string" && placeIdB.length > 0) || typeof placeIdB === "number";
-        if (!hasPlaceId || !hasB) return storeErr("game_profile diff: placeId and placeIdB (string or number) expected");
+        if (!hasPlaceId || !hasB) return storeErr("game_profile diff: placeId and placeIdB (string or number) expected", "invalid_argument");
         if (typeof profileStore.diff !== "function") return storeErr("game_profile diff unavailable: profile store has no diff()");
         const diff = await profileStore.diff(placeId as string | number, placeIdB as string | number);
         return textResult({ ok: true, action, placeId: String(placeId), placeIdB: String(placeIdB), diff });
       }
       if (action === "history") {
-        if (!hasPlaceId) return storeErr("game_profile history: missing placeId (string or number expected)");
+        if (!hasPlaceId) return storeErr("game_profile history: missing placeId (string or number expected)", "invalid_argument");
         if (typeof profileStore.listHistory !== "function") return storeErr("game_profile history unavailable: profile store has no listHistory()");
         const history = await profileStore.listHistory(placeId as string | number);
         return textResult({ ok: true, action, placeId: String(placeId), history });
       }
       if (action === "diff_history") {
-        if (!hasPlaceId) return storeErr("game_profile diff_history: missing placeId (string or number expected)");
+        if (!hasPlaceId) return storeErr("game_profile diff_history: missing placeId (string or number expected)", "invalid_argument");
         if (typeof profileStore.diffHistory !== "function") return storeErr("game_profile diff_history unavailable: profile store has no diffHistory()");
         const fromIndex = typeof a.fromIndex === "number" ? a.fromIndex : undefined;
         const toIndex = typeof a.toIndex === "number" ? a.toIndex : undefined;
@@ -3840,7 +3846,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         return textResult({ ok: true, action, placeId: String(placeId), ...(fromIndex !== undefined ? { fromIndex } : {}), ...(toIndex !== undefined ? { toIndex } : {}), diff });
       }
       if (action === "what_changed") {
-        if (!hasPlaceId) return storeErr("game_profile what_changed: missing placeId (string or number expected)");
+        if (!hasPlaceId) return storeErr("game_profile what_changed: missing placeId (string or number expected)", "invalid_argument");
         if (typeof profileStore.whatChanged !== "function") return storeErr("game_profile what_changed unavailable: profile store has no whatChanged()");
         const fromIndex = typeof a.fromIndex === "number" ? a.fromIndex : undefined;
         const toIndex = typeof a.toIndex === "number" ? a.toIndex : undefined;
@@ -3998,7 +4004,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("remote_shadow_query", {
-    description: "Query the server-side RemoteShadowStore only (no client needed): filter stored shadow events by remotePath / className / clientKey / sinceId with a limit, plus store stats.",
+    description: "Query the server-side RemoteShadowStore only (no client needed): filter stored shadow events by remotePath / className / clientKey / sinceId with a limit, plus store stats. An empty store returns typed ok:false code no_traffic with guidance (a filter that matches nothing in a non-empty store is ok:true count:0).",
     inputSchema: { remotePath: str, className: str, clientKey: str, sinceId: num, limit: num },
   }, async (a: Args) => {
     const filter: Record<string, unknown> = {};
@@ -4008,7 +4014,17 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     if (typeof a.sinceId === "number") filter.sinceId = a.sinceId;
     if (typeof a.limit === "number") filter.limit = a.limit;
     const events = shadowStore.query(filter);
-    return textResult({ ok: true, events, count: events.length, stats: shadowStore.stats() });
+    const stats = shadowStore.stats() as { total?: unknown } | null;
+    const storeTotal = stats !== null && typeof stats === "object" && typeof stats.total === "number" ? stats.total : 0;
+    if (events.length === 0 && storeTotal === 0) {
+      return textResult({
+        ok: false, code: "no_traffic",
+        error: "remote_shadow_query: no shadow traffic in the RemoteShadowStore - start the shadow (remote_shadow_start) and drain it (remote_shadow_events) first",
+        events, count: 0, stats,
+        guidance: "start the shadow (remote_shadow_start), let traffic flow, then drain it server-side (remote_shadow_events)",
+      }, true);
+    }
+    return textResult({ ok: true, events, count: events.length, stats });
   });
 
   regTool("remote_template", {
@@ -5142,7 +5158,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("scripts_search_corpus", {
-    description: "Search harvested script sources stored in the server-side ScriptCorpus (.roblox-mcp/corpus VFS; filled by scripts_harvest). Default mode substring uses corpus.searchDetailed (MB-31): one hit per matching line (placeId/path/1-based line/snippet/matches) capped at effectiveLimit (default 20, max 200); the response always carries totalHits, truncated, limitRequested, effectiveLimit, limitClamped, scannedBytes and scanTruncated so a clamp/truncation is never silent, and an empty query or missing corpus (or placeId with no stored scripts) is a typed ok:false invalid_argument / no_corpus error. mode:\"semantic\" runs TF-IDF corpus.searchSemantic and hits carry score/matchedTerms. mode:\"constants\" runs corpus.searchConstants over distinct stored string constants and hits carry score/matchedConstants.",
+    description: "Search harvested script sources stored in the server-side ScriptCorpus (.roblox-mcp/corpus VFS; filled by scripts_harvest). Default mode substring uses corpus.searchDetailed (MB-31): one hit per matching line (placeId/path/1-based line/snippet/matches) capped at effectiveLimit (default 20, max 200); the response always carries totalHits, truncated, limitRequested, effectiveLimit, limitClamped, scannedBytes and scanTruncated so a clamp/truncation is never silent, and an empty/whitespace query or missing corpus (or placeId with no stored scripts) is a typed ok:false invalid_argument / no_corpus error in every mode. mode:\"semantic\" runs TF-IDF corpus.searchSemantic and hits carry score/matchedTerms. mode:\"constants\" runs corpus.searchConstants over distinct stored string constants and hits carry score/matchedConstants.",
     inputSchema: { query: z.string(), placeId: z.union([z.string(), z.number()]).optional(), limit: num, timeoutMs: num, client: str, mode: z.enum(["substring", "semantic", "constants"]).optional() },
   }, async (a: Args) => {
     if (typeof a.query !== "string") return errResult("scripts_search_corpus requires query (string)", "invalid_argument");
@@ -5153,6 +5169,36 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       if (typeof a.placeId === "string" && a.placeId.length > 0) opts.placeId = a.placeId;
       else if (typeof a.placeId === "number") opts.placeId = String(a.placeId);
       if (typeof a.limit === "number") opts.limit = a.limit;
+      if (a.mode === "semantic" || a.mode === "constants") {
+        const mode = a.mode;
+        // MB-31 parity: every mode types empty query / missing corpus instead
+        // of returning an indistinguishable ok:true empty array.
+        if (a.query.trim().length === 0) {
+          return textResult({ ok: false, error: "scripts_search_corpus: query must be a non-empty string", code: "invalid_argument", query: a.query, mode, ...(opts.placeId !== undefined ? { placeId: opts.placeId } : {}) }, true);
+        }
+        const hasCorpusFn = (corpus as unknown as { hasCorpus?: unknown }).hasCorpus;
+        if (typeof hasCorpusFn === "function") {
+          let has = true;
+          try {
+            has = await (hasCorpusFn as (placeId?: string) => Promise<boolean>).call(corpus, opts.placeId);
+          } catch (e) {
+            const code = (e as { code?: unknown } | null)?.code;
+            if (code === "invalid_arg") {
+              return textResult({ ok: false, error: `scripts_search_corpus: ${e instanceof Error ? e.message : String(e)}`, code: "invalid_argument", query: a.query, mode, ...(opts.placeId !== undefined ? { placeId: opts.placeId } : {}) }, true);
+            }
+            return codedErrorResult(e);
+          }
+          if (!has) {
+            return textResult({
+              ok: false, code: "no_corpus",
+              error: opts.placeId !== undefined
+                ? `scripts_search_corpus: no corpus entries for place ${opts.placeId} (harvest or store scripts first)`
+                : "scripts_search_corpus: no corpus entries stored (harvest or store scripts first)",
+              query: a.query, mode, ...(opts.placeId !== undefined ? { placeId: opts.placeId } : {}),
+            }, true);
+          }
+        }
+      }
       if (a.mode === "semantic") {
         const searchSemantic = (corpus as unknown as { searchSemantic?: unknown }).searchSemantic;
         if (typeof searchSemantic !== "function") {
@@ -5334,12 +5380,14 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     const placeId = String(placeIdRaw);
     const caveats: string[] = [];
     let profileRemotes: string[] = [];
+    let profileFound = false;
     try {
       const profile = await profileStore.get(placeId);
       const prec = (profile !== null && typeof profile === "object" && !Array.isArray(profile)) ? profile as Record<string, unknown> : null;
       if (!prec) {
         caveats.push(`no stored profile for place ${placeId} (run scripts_harvest first)`);
       } else {
+        profileFound = true;
         const inv = (prec.inventories !== null && typeof prec.inventories === "object" && !Array.isArray(prec.inventories)) ? prec.inventories as Record<string, unknown> : null;
         const disc = (prec.discovery !== null && typeof prec.discovery === "object" && !Array.isArray(prec.discovery)) ? prec.discovery as Record<string, unknown> : null;
         const pickArr = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
@@ -5349,9 +5397,11 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       caveats.push(`profile: ${e instanceof Error ? e.message : String(e)}`);
     }
     let referencedNames: string[] = [];
+    let corpusFound = false;
     try {
       const scripts = await loadCorpusScripts(placeId);
       if (scripts.length > 0) {
+        corpusFound = true;
         const graph = buildReferenceGraph({ scripts });
         referencedNames = [...graph.byRemote.keys()];
       } else {
@@ -5382,6 +5432,24 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     } catch (e) {
       caveats.push(`shadow seen names unavailable (${e instanceof Error ? e.message : String(e)}); traffic not checked`);
       shadowSeenNames = undefined;
+    }
+    if (!profileFound) {
+      return textResult({
+        ok: false, code: "not_found",
+        error: `dead_remotes: no stored profile for place ${placeId} - run scripts_harvest/profile ingest first (dead-remote inference needs an inventoried remote list)`,
+        placeId, dead: [],
+        summary: { total: 0, dead: 0, referenced: 0, seenInTraffic: 0, trafficChecked: false },
+        caveats,
+      }, true);
+    }
+    if (profileRemotes.length > 0 && !corpusFound) {
+      return textResult({
+        ok: false, code: "no_corpus",
+        error: `dead_remotes: no corpus sources for place ${placeId} - run scripts_harvest first (dead-remote inference needs harvested scripts to prove a remote is unreferenced)`,
+        placeId, dead: [],
+        summary: { total: profileRemotes.length, dead: 0, referenced: 0, seenInTraffic: 0, trafficChecked: false },
+        caveats,
+      }, true);
     }
     const result = findDeadRemotes({
       profileRemotes,
@@ -5593,7 +5661,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   // ---------------------------------------------------------------------------
 
   regTool("remote_schema", {
-    description: "Learn per-remote argument schemas from the server-side RemoteShadowStore (RemoteSchemaLearner): per-remote type distribution per argument index, optionality, up to 3 smallest sample values, and low/medium/high confidence (>=3 / >=10 samples). Server-side only; filter by remotePath and/or clientKey. MB-19: remotePath is normalized to the canonical dot form (game.Workspace.X, game://Workspace/X and missing-game forms all match); a remotePath with no observed traffic returns typed ok:false code remote_path_not_found listing the known remote paths instead of a silent empty ok:true. direction filters by event direction (in = client received / FireClient/InvokeClient, out = client sent / FireServer/InvokeServer).",
+    description: "Learn per-remote argument schemas from the server-side RemoteShadowStore (RemoteSchemaLearner): per-remote type distribution per argument index, optionality, up to 3 smallest sample values, and low/medium/high confidence (>=3 / >=10 samples). Server-side only; filter by remotePath and/or clientKey. MB-19: remotePath is normalized to the canonical dot form (game.Workspace.X, game://Workspace/X and missing-game forms all match); a remotePath with no observed traffic returns typed ok:false code remote_path_not_found listing the known remote paths instead of a silent empty ok:true. No-arg zero shadow traffic returns typed ok:false code no_traffic; traffic that yields no schemas under filters is ok:true schemas:[] with a caveat. direction filters by event direction (in = client received / FireClient/InvokeClient, out = client sent / FireServer/InvokeServer).",
     inputSchema: { remotePath: str, client: str, direction: z.enum(["in", "out"]).optional() },
   }, async (a: Args) => {
     try {
@@ -5622,6 +5690,30 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
           return rec.direction === direction;
         });
       }
+      if (normalizedPath === undefined && events.length === 0) {
+        // Zero shadow traffic at all (no filter supplied) is a typed signal
+        // consistent with remote_template/remote_shadow_query; traffic that
+        // exists but is excluded by client/direction filters stays ok:true empty.
+        let storeTotal = 0;
+        try {
+          const statsFn = (shadowStore as unknown as { stats?: unknown }).stats;
+          if (typeof statsFn === "function") {
+            const st = (statsFn as () => { total?: unknown }).call(shadowStore);
+            if (st && typeof st.total === "number") storeTotal = st.total;
+          }
+          if (storeTotal === 0) {
+            const allEvents = shadowStore.query({}) as unknown[];
+            if (Array.isArray(allEvents)) storeTotal = Math.max(storeTotal, allEvents.length);
+          }
+        } catch { /* treat unknown store as no traffic */ }
+        if (storeTotal === 0) {
+          return textResult({
+            ok: false, code: "no_traffic",
+            error: "remote_schema: no shadow traffic in the RemoteShadowStore - start the remote shadow (remote_shadow_start), let traffic flow, then drain it via remote_shadow_events first",
+            ...(client ? { client } : {}), ...(direction ? { direction } : {}),
+          }, true);
+        }
+      }
       if (normalizedPath !== undefined && events.length === 0) {
         // List the paths actually present (after client/direction filtering) so
         // a format mismatch or typo is actionable.
@@ -5643,7 +5735,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         ...(normalizedPath ? { remotePath: normalizedPath } : {}),
         ...(normalizedPath !== undefined && normalizedPath !== remotePathRaw ? { requestedRemotePath: remotePathRaw } : {}),
         ...(client ? { client } : {}), ...(direction ? { direction } : {}),
-        ...(events.length === 0 ? { caveat: "no shadow events matched; schemas is empty" } : {}),
+        ...(list.length === 0 ? { caveat: events.length === 0 ? "no shadow events matched; schemas is empty" : "shadow events matched but no schemas were learned; schemas is empty" } : {}),
       });
     } catch (e) {
       return textResult({ ok: false, error: e instanceof Error ? e.message : String(e), code: "invalid_argument" }, true);
@@ -6314,13 +6406,21 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     try {
       const caps = bridgeCapabilitiesFor(bridgeLike, target, capabilitiesByClient);
       const scanVersion = caps ? computeScanVersion(caps) : "unscanned";
-      const report = await runner.runForClient(target, scanVersion, { deep: a.deep === true });
+      const deep = a.deep === true;
+      const report = await runner.runForClient(target, scanVersion, { deep });
       probeReports.set(target, report);
       const applied = applyCurrentEnablement();
       const ev = currentEnablement(target);
       const dq = report.probes.find((p) => p.name === "probe.decompile_quality");
+      // A-L1: a shallow run (deep:false) skips behavioral-tier probes; say so
+      // explicitly so a presence-only pass is never read as full certification.
+      const scopeCaveats = deep
+        ? []
+        : ["shallow run (deep:false): behavioral-tier probes (decompile, Drawing) were not run; pass deep:true to exercise them"];
       return textResult({
-        ok: true, clientKey: target, scanVersion, deep: a.deep === true,
+        ok: true, clientKey: target, scanVersion, deep,
+        scope: deep ? "presence+behavioral" : "presence",
+        ...(scopeCaveats.length > 0 ? { caveats: scopeCaveats } : {}),
         ...(dq ? { decompileQuality: { status: dq.status, ...(dq.detail ? { detail: dq.detail } : {}) } } : {}),
         report, probes: report.probes, summary: report.summary,
         enablement: {

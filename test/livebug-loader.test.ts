@@ -130,10 +130,19 @@ test("MB-08: instance_search honours maxResults and returns totals", () => {
   has(searchBlock, "value = out");
   has(searchBlock, "total = total + 1");
   has(searchBlock, "totalCount = total");
-  has(searchBlock, "truncated = total > #out");
   has(searchBlock, "limit = limit");
-  has(searchBlock, "scanned = #descs");
-  // The scan no longer breaks at the page limit: totals cover every match.
+  // A-L5: the scan is capped deterministically (200k prefix) and surfaces it;
+  // totals then describe the scanned prefix. Truncation covers both the
+  // output limit and the scan cap.
+  has(searchBlock, "local scanCap = 200000");
+  has(searchBlock, "scanLimit = math.min(#descs, scanCap)");
+  has(searchBlock, "for i = 1, scanLimit do");
+  has(searchBlock, "truncated = total > #out or #descs > scanCap");
+  has(searchBlock, "scanned = scanLimit");
+  has(searchBlock, "scanCap = scanCap");
+  has(searchBlock, "scanTruncated = #descs > scanCap");
+  // The scan no longer breaks at the page limit: totals cover every match
+  // in the (capped) scanned prefix.
   assert.doesNotMatch(searchBlock, /if #out >= limit then break end/);
 });
 

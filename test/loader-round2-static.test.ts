@@ -176,6 +176,10 @@ test("round2 teleport queue: capped read + either clear spelling", () => {
   const clear: string = section("HANDLERS.teleport_queue_clear = function", "HANDLERS.script_provenance");
   assert.match(clear, /round2OptionalFn\("clearteleportqueue"\)/);
   assert.match(clear, /round2OptionalFn\("clear_teleport_queue"\)/);
+  // A-P4/B1: mirror-only clears must not claim cleared-known.
+  assert.match(clear, /clearedKnown = nativeCleared/);
+  assert.match(read, /nativeAvailable = false/);
+  assert.match(read, /source = "shadow"/);
 });
 
 test("round2 script_provenance: getcallingscript + getscriptfromthread(coroutine.running())", () => {

@@ -59,6 +59,10 @@ export interface SpyDiff {
   comparable: boolean;
   /** samples inspected on each side (diffSnapshots uses 0/1) */
   sampleCounts: { a: number; b: number };
+  /** B4: always true for this fallback - evidence is tree signatures/counts only. */
+  signaturesOnly: true;
+  /** B4: this analyzer never captures remote arguments or events. */
+  capturesArguments: false;
 }
 
 const HONESTY_NOTE =
@@ -263,6 +267,8 @@ export function diffSnapshots(
       deltas: { remoteCount: remoteDelta ?? 0, descendantCount: descDelta ?? 0 },
       comparable: false,
       sampleCounts: { a: aRecord !== null ? 1 : 0, b: bRecord !== null ? 1 : 0 },
+      signaturesOnly: true,
+      capturesArguments: false,
     };
   }
 
@@ -280,6 +286,8 @@ export function diffSnapshots(
       deltas: { remoteCount: remoteDelta ?? 0, descendantCount: descDelta ?? 0 },
       comparable: true,
       sampleCounts: { a: 1, b: 1 },
+      signaturesOnly: true,
+      capturesArguments: false,
     };
   }
 
@@ -338,6 +346,8 @@ export function diffSnapshots(
     deltas: { remoteCount: remoteDelta ?? 0, descendantCount: descDelta ?? 0 },
     comparable: true,
     sampleCounts: { a: 1, b: 1 },
+    signaturesOnly: true,
+    capturesArguments: false,
   };
 }
 
@@ -365,6 +375,8 @@ function insufficientDiff(counts: { a: number; b: number }, note: string): SpyDi
     deltas: { remoteCount: 0, descendantCount: 0 },
     comparable: false,
     sampleCounts: counts,
+    signaturesOnly: true,
+    capturesArguments: false,
   };
 }
 

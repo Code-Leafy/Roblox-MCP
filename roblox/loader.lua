@@ -2227,9 +2227,15 @@ HANDLERS.instance_search = function(payload)
   end
   limit = math.floor(limit)
   local descs = getDescendantsList(GAME)
+  -- Bounded scan (A-L5): an unfiltered search over a huge place previously
+  -- timed out at the bridge. Cap the scanned prefix deterministically and
+  -- surface it (scanTruncated) instead of scanning without bound; totals
+  -- then describe the scanned prefix only.
+  local scanCap = 200000
+  local scanLimit = math.min(#descs, scanCap)
   local out = {}
   local total = 0
-  for i = 1, #descs do
+  for i = 1, scanLimit do
     local inst = descs[i]
     local nm, cl = instanceName(inst), instanceClass(inst)
     local matches = true
@@ -2250,8 +2256,10 @@ HANDLERS.instance_search = function(payload)
   -- instance_find): totals are counted over the whole scan, never just the page.
   return {
     value = out, results = out, matches = out, count = #out,
-    total = total, totalCount = total, truncated = total > #out,
-    limit = limit, scanned = #descs,
+    total = total, totalCount = total,
+    truncated = total > #out or #descs > scanCap,
+    limit = limit, scanned = scanLimit, scanCap = scanCap,
+    scanTruncated = #descs > scanCap,
   }
 end
 
@@ -3872,14 +3880,31 @@ end
 HANDLERS.remote_spy_stop = function(payload)
   local spy = getRemoteSpy()
   spy.active = false
+  -- A-C2/B6: restore the original via restorefunction only when that API is
+  -- present in the live environment (resolveName runtime typeof check, same
+  -- gate as flow_stop); otherwise the hook stays as a pass-through and the
+  -- note must say so instead of claiming restoration.
+  local restored = false
+  local rf = resolveName("restorefunction")
+  if spy.hooked == true and isFunctionValue(rf) and isFunctionValue(spy.original) then
+    local ok = pcall(rf, spy.original)
+    if ok then
+      restored = true
+      spy.hooked = false
+      spy.original = nil
+    end
+  end
   return {
     active = false,
     hooked = spy.hooked == true,
+    restored = restored,
     mode = spy.mode,
     recorded = #spy.events,
     filter = spy.filter,
     methods = spy.methods,
-    note = "recording stopped; any installed __namecall hook remains as a pass-through (executor APIs expose no unhook)",
+    note = restored
+      and "recording stopped; original restored via restorefunction"
+      or "recording stopped; any installed __namecall hook remains as a pass-through (restorefunction unavailable or failed)",
   }
 end
 
@@ -4181,14 +4206,15 @@ end
 -- mid-walk). Returns the collected instances.
 local function shadowCollectDescendants(root, maxNodes)
   local out = {}
-  if root == nil then return out end
+  if root == nil then return out, false, 0 end
   local ok, descs = pcall(function() return root:GetDescendants() end)
-  if not ok or type(descs) ~= "table" then return out end
+  if not ok or type(descs) ~= "table" then return out, false, 0 end
   for i = 1, #descs do
     if #out >= maxNodes then break end
     out[#out + 1] = descs[i]
   end
-  return out
+  -- B4: surface the node cap honestly (callers ignored extra returns before).
+  return out, #descs > maxNodes, #descs
 end
 
 -- Stop every shadow + bindable tap (shutdown / reload cleanup helper).
@@ -4214,7 +4240,7 @@ HANDLERS.shadow_start = function(payload)
   local includeUnreliable = true
   if payload.includeUnreliable == false then includeUnreliable = false end
 
-  local descs = shadowCollectDescendants(GAME, SHADOW_SCAN_NODE_CAP)
+  local descs, scanTruncated, totalDescendants = shadowCollectDescendants(GAME, SHADOW_SCAN_NODE_CAP)
   local attached, skipped, totalRemotes = 0, 0, 0
   for i = 1, #descs do
     local inst = descs[i]
@@ -4243,7 +4269,11 @@ HANDLERS.shadow_start = function(payload)
     bufferCap = SHADOW_BUFFER_CAP,
     buffered = #STATE.shadowBuffer,
     scanned = #descs,
-    note = "additive OnClientEvent taps only (no hook); QueueDrainCaveat: connecting early can drain a queued message before a later game handler; UnreliableRemoteEvent is a lossy subset; use shadow_events to page by seq",
+    scanCap = SHADOW_SCAN_NODE_CAP,
+    scanTruncated = scanTruncated == true,
+    totalDescendants = totalDescendants,
+    note = "additive OnClientEvent taps only (no hook); QueueDrainCaveat: connecting early can drain a queued message before a later game handler; UnreliableRemoteEvent is a lossy subset; use shadow_events to page by seq"
+      .. (scanTruncated == true and "; scan capped at " .. tostring(SHADOW_SCAN_NODE_CAP) .. " descendants (prefix only, remotes beyond the cap are not tapped)" or ""),
   }
 end
 
@@ -4340,7 +4370,7 @@ HANDLERS.bindable_listen = function(payload)
     }
   end
 
-  local descs = shadowCollectDescendants(GAME, SHADOW_SCAN_NODE_CAP)
+  local descs, scanTruncated, totalDescendants = shadowCollectDescendants(GAME, SHADOW_SCAN_NODE_CAP)
   local inventory = {}
   local bindableEvents = {}
   local bindableFnCount = 0
@@ -4393,6 +4423,9 @@ HANDLERS.bindable_listen = function(payload)
       bindableEvents = #bindableEvents,
       bindableFunctions = bindableFnCount,
       buffered = #STATE.shadowBuffer,
+      scanCap = SHADOW_SCAN_NODE_CAP,
+      scanTruncated = scanTruncated == true,
+      totalDescendants = totalDescendants,
       note = note,
     }
   end
@@ -4428,6 +4461,9 @@ HANDLERS.bindable_listen = function(payload)
     inventory = inventory,
     inventoryTotal = totalBindables,
     inventoryTruncated = totalBindables > #inventory,
+    scanCap = SHADOW_SCAN_NODE_CAP,
+    scanTruncated = scanTruncated == true,
+    totalDescendants = totalDescendants,
     note = note,
   }
 end
@@ -4453,7 +4489,7 @@ HANDLERS.script_list = function(payload)
   if rootArg == nil or rootArg == "" then rootArg = payload.rootPath end
   local rootPath = nil
   if type(rootArg) == "string" and trimString(rootArg) ~= "" then
-    local okR, rootInst = pcall(resolveInstancePath(rootArg))
+    local okR, rootInst = pcall(resolveInstancePath, rootArg)
     if not okR or not isInstanceValue(rootInst) then
       error("script_list root not found: " .. tostringSafe(rootArg), 0)
     end
@@ -5130,7 +5166,7 @@ HANDLERS.script_grep = function(payload)
   if #rootStrs > 0 then
     for i = 1, #rootStrs do
       local rootStr = rootStrs[i]
-      local okR, rootInst = pcall(resolveInstancePath(rootStr))
+      local okR, rootInst = pcall(resolveInstancePath, rootStr)
       if not okR or not isInstanceValue(rootInst) then
         error("script_grep root not found: " .. tostringSafe(rootStr), 0)
       end
@@ -6185,6 +6221,12 @@ HANDLERS.signal_extras = function(payload)
     out.argumentsSkipped = "missing capability: getsignalarguments"
   end
   out.replicatesignal = round2OptionalFn("replicatesignal") ~= nil
+  -- A-L3: without an explicit enabled toggle this call is metadata-only:
+  -- the signal is neither fired nor replicated here.
+  out.mode = p.enabled ~= nil and "metadata+enabled-toggle" or "metadata-only"
+  if p.enabled == nil then
+    out.note = "metadata only: signal not fired or replicated by this call (pass enabled to toggle a connection)"
+  end
   if p.enabled ~= nil then
     local enFn = round2OptionalFn("setconnectionenabled")
     if enFn ~= nil then
@@ -6261,13 +6303,13 @@ HANDLERS.teleport_queue_read = function(payload)
     if not ok then error("getteleportqueue failed: " .. tostringSafe(list), 0) end
     local items, truncated = round2SerializeList(list, cap)
     local count = type(list) == "table" and #list or 0
-    return { queue = items, items = items, count = count, truncated = truncated, source = "native" }
+    return { queue = items, items = items, count = count, truncated = truncated, source = "native", nativeAvailable = true }
   end
   local st = tpShadowStore()
   local items, truncated = round2SerializeList(st.entries, cap)
   return {
     queue = items, items = items, count = #st.entries, truncated = truncated,
-    source = "shadow", shadowWrapped = st.wrapped == true,
+    source = "shadow", nativeAvailable = false, shadowWrapped = st.wrapped == true,
     caveat = "getteleportqueue unavailable on this executor; showing entries queued since loader load via hook-wrapped queue_on_teleport mirror",
   }
 end
@@ -6294,7 +6336,19 @@ HANDLERS.teleport_queue_clear = function(payload)
     via = usedName
   end
   st.entries = {}
-  return { cleared = true, via = via, shadowCleared = shadowCleared }
+  -- A-P4/B1: never claim the real queue is known-cleared when no native
+  -- clear ran. `cleared` stays true only for the shadow mirror we own;
+  -- clearedKnown/source say which queue actually existed to clear.
+  local nativeCleared = fn ~= nil
+  return {
+    cleared = true, via = via, shadowCleared = shadowCleared,
+    clearedKnown = nativeCleared,
+    source = nativeCleared and "native" or "shadow",
+    nativeAvailable = nativeCleared,
+    shadowWrapped = st.wrapped == true,
+    caveat = nativeCleared and nil
+      or "no native clearteleportqueue/clear_teleport_queue on this executor; only the loader-startup mirror was cleared - entries queued before load or via other paths are unknown",
+  }
 end
 
 -- script provenance ---------------------------------------------------------
@@ -6461,7 +6515,41 @@ end
 -- the pollLoop then sees active=false at the top of its next iteration and exits.
 HANDLERS.shutdown = function(payload)
   STATE.active = false
+  -- A-C1/B7: clear pollRunning here AND at pollLoop exit (below). Leaving it
+  -- true made a shut-down loader look still-polling on live inspection.
+  STATE.pollRunning = false
   STATE.draining = true
+  -- A-C2/B6: best-effort hook restoration on shutdown, restorefunction only
+  -- when present in the live environment (resolveName typeof gate). The
+  -- flow store lives in GENv under the same key flow_stop uses; the spy
+  -- state is the shared getRemoteSpy() table. Failures stay pass-through
+  -- and are reported, never claimed restored. Polyfills are shared executor
+  -- environment additions and are intentionally left installed (reported
+  -- as such below, not silently implied restored).
+  local hookRestored = { flow = false, remoteSpy = false }
+  do
+    local rf = resolveName("restorefunction")
+    local flowStore = safeIndex(GENv, "__ROBLOX_MCP_FLOW__")
+    if type(flowStore) == "table" then
+      flowStore.recording = false
+      if isFunctionValue(rf) and isFunctionValue(flowStore.orig) then
+        local okRf = pcall(rf, flowStore.orig)
+        if okRf then hookRestored.flow = true end
+      end
+    end
+    local spy = getRemoteSpy()
+    if spy ~= nil then
+      spy.active = false
+      if spy.hooked == true and isFunctionValue(rf) and isFunctionValue(spy.original) then
+        local okRf2 = pcall(rf, spy.original)
+        if okRf2 then
+          hookRestored.remoteSpy = true
+          spy.hooked = false
+          spy.original = nil
+        end
+      end
+    end
+  end
   -- Deactivation also drops the shadow taps right away (the callbacks would
   -- otherwise self-disconnect on their next event via the STATE.active guard).
   pcall(shadowStopAll)
@@ -6470,7 +6558,13 @@ HANDLERS.shutdown = function(payload)
   restoreConsoleIfOurs()
   local discarded = discardQueuedJobs("shutdown")
   startDrainWatchdog()
-  return { shutdown = true, queuedDiscarded = discarded, inflight = STATE.inflight }
+  return {
+    shutdown = true, queuedDiscarded = discarded, inflight = STATE.inflight,
+    pollRunning = false,
+    hooksRestored = hookRestored,
+    polyfillsRestored = false,
+    note = "hooks restored only via restorefunction when available (see hooksRestored); polyfills left installed in the shared executor environment",
+  }
 end
 
 -- Game info / teleport / server hop / remote spy poll fallback ---------
@@ -6842,6 +6936,10 @@ HANDLERS.remote_spy_poll = function(payload)
     mode = spy.mode,
     filter = spy.filter,
     methods = spy.methods,
+    -- B4: the samples in THIS result are tree signatures/counts only, even
+    -- when a hook-backed session exists; they never carry call arguments.
+    signaturesOnly = true,
+    capturesArguments = false,
     note = hooks
       and "hook-backed spy session: sample signatures supplement the installed hook (state shared with remote_spy_start/remote_events)"
       or "inferred activity only: no hooks installed; compare sample signatures over the window",
@@ -7185,6 +7283,40 @@ HANDLERS.nil_instances = function(payload)
   return out
 end
 
+-- Pure-Luau base64 (arithmetic only, no executor API). A-F2/A-F3: raw
+-- latin1 chunks are not transport-safe - bytes >= 128 in a JSON string body
+-- are mangled by UTF-8 decoding on the HTTP/JSON path (HttpService
+-- JSONEncode output or the fallback encoder emitting raw high bytes), which
+-- shifts every later offset and surfaces as parser errors such as
+-- "varint-too-long" / bogus proto sizes. Base64 is pure ASCII and survives
+-- any JSON transport; the host already decodes a `base64` field.
+local DISCOVER_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function discoverBase64(s)
+  local out = {}
+  local n = #s
+  local i = 1
+  while i <= n do
+    local a = string.byte(s, i)
+    local b = string.byte(s, i + 1)
+    local c = string.byte(s, i + 2)
+    local x = a * 65536 + (b or 0) * 256 + (c or 0)
+    table.insert(out, string.sub(DISCOVER_B64, math.floor(x / 262144) % 64 + 1, math.floor(x / 262144) % 64 + 1))
+    table.insert(out, string.sub(DISCOVER_B64, math.floor(x / 4096) % 64 + 1, math.floor(x / 4096) % 64 + 1))
+    if b == nil then
+      table.insert(out, "==")
+    else
+      table.insert(out, string.sub(DISCOVER_B64, math.floor(x / 64) % 64 + 1, math.floor(x / 64) % 64 + 1))
+      if c == nil then
+        table.insert(out, "=")
+      else
+        table.insert(out, string.sub(DISCOVER_B64, x % 64 + 1, x % 64 + 1))
+      end
+    end
+    i = i + 3
+  end
+  return table.concat(out)
+end
+
 HANDLERS.script_bytecode = function(payload)
   payload = payloadTable(payload)
   if GAME == nil then
@@ -7208,20 +7340,16 @@ HANDLERS.script_bytecode = function(payload)
     bc = string.sub(bc, 1, DISCOVER_BYTECODE_CAP)
     truncated = true
   end
-  -- Serializer truncates strings at 2000 chars, so return <=1500-char
-  -- latin1 chunks; the tool joins them and parses server-side.
-  local chunks = {}
-  local pos = 1
-  while pos <= #bc do
-    table.insert(chunks, string.sub(bc, pos, pos + 1499))
-    pos = pos + 1500
-  end
+  -- Base64 (ASCII-safe) instead of latin1 chunks: see discoverBase64 above.
+  -- The host decodes rec.base64 before parsing; the latin1-chunks branch on
+  -- the host remains for older loaders.
+  local encoded = discoverBase64(bc)
   return {
     name = entry.name, class = entry.class, className = entry.class,
-    path = entry.path, encoding = "latin1-chunks", chunks = chunks,
-    chunkCount = #chunks, byteLength = fullLen, returnedBytes = #bc,
+    path = entry.path, encoding = "base64", base64 = encoded,
+    byteLength = fullLen, returnedBytes = #bc,
     truncated = truncated,
-    note = "latin1 chunks capped at 262144 bytes; join in order before parsing (truncation documented)",
+    note = "base64 (ASCII-safe through JSON/UTF-8 transport), capped at 262144 bytes; decode before parsing (truncation documented)",
   }
 end
 
@@ -9206,6 +9334,8 @@ local function pollLoop()
   end
   -- Loop exit (shutdown job or reload takeover): stop pumping and drop jobs
   -- that never started. Queued jobs are NOT answered - see discardQueuedJobs.
+  -- A-C1/B7: pollRunning must not outlive the loop that owned it.
+  STATE.pollRunning = false
   STATE.draining = true
   discardQueuedJobs("poll loop stopped")
 end

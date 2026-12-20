@@ -100,6 +100,11 @@ test("loader shadow static: shadow_start scans RemoteEvent AND UnreliableRemoteE
   assert.match(shadowRegion, /pcall\(function\(\) return root:GetDescendants\(\) end\)/);
   assert.match(shadowRegion, /SHADOW_SCAN_NODE_CAP = 20000/);
   assert.match(startBlock, /shadowCollectDescendants\(GAME, SHADOW_SCAN_NODE_CAP\)/);
+  // B4: the 20000-node cap must be surfaced, not silently prefix-only.
+  assert.match(shadowRegion, /return out, #descs > maxNodes, #descs/);
+  assert.match(startBlock, /scanCap = SHADOW_SCAN_NODE_CAP/);
+  assert.match(startBlock, /scanTruncated = scanTruncated == true/);
+  assert.match(startBlock, /totalDescendants = totalDescendants/);
 });
 
 // ---------------------------------------------------------------------------
@@ -234,7 +239,7 @@ test("loader shadow static: shadow_stop disconnects every tap, clears the map, i
 
 test("loader shadow static: shutdown deactivation also drops shadow + bindable taps", () => {
   const shutdownIdx: number = mustIdx("HANDLERS.shutdown = function(");
-  const block: string = src.slice(shutdownIdx, shutdownIdx + 600);
+  const block: string = src.slice(shutdownIdx, shutdownIdx + 3000);
   assert.match(block, /STATE\.active = false/);
   assert.match(block, /pcall\(shadowStopAll\)/);
   assert.match(shadowRegion, /local function shadowStopAll\(\)[\s\S]{0,260}shadowDisconnectMap\(STATE\.shadowConnections\)[\s\S]{0,120}shadowDisconnectMap\(STATE\.bindableConnections\)/);

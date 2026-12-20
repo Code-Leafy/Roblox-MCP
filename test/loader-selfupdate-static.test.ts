@@ -101,15 +101,24 @@ test("selfupdate: spawned fetch uses httpRequest GET /loader.lua then loadstring
 
 test("selfupdate: successful update run relies on the new chunk takeover to deactivate this STATE", () => {
   const branchIdx: number = poll.indexOf("if bridgeNewer and STATE.active and STATE.pollRunning");
-  const branch: string = poll.slice(branchIdx, poll.indexOf("-- Fetch + run the pure-Luau polyfill", branchIdx));
+  // Rescope to the poll-loop BODY: the loop-exit tail (after the while loop)
+  // legitimately clears pollRunning on shutdown/takeover exit (A-C1/B7) and
+  // is asserted separately below; the invariant under test is that the
+  // in-loop self-update branch never self-deactivates mid-loop.
+  const exitIdx: number = poll.indexOf("-- Loop exit (shutdown job or reload takeover)", branchIdx);
+  assert.ok(exitIdx > branchIdx, "poll loop-exit tail present after the loop body");
+  const branch: string = poll.slice(branchIdx, exitIdx);
   assert.match(branch, /loader self-update applied/);
   // Takeover block in the reloaded chunk still deactivates the previous STATE.
   const guardIdx: number = src.indexOf("existingGuard()");
   assert.ok(src.indexOf("existing.active = false", guardIdx) > guardIdx);
   assert.ok(src.indexOf("existing.pollRunning = false", guardIdx) > guardIdx);
-  // The spawned logic never mutates active/pollRunning itself: takeover owns it.
+  // The spawned in-loop logic never mutates active/pollRunning itself: takeover owns it.
   assert.doesNotMatch(branch, /STATE\.active = false/);
   assert.doesNotMatch(branch, /STATE\.pollRunning = false/);
+  // Loop-exit path (after the while loop ends) does clear pollRunning.
+  const loopExit: string = poll.slice(exitIdx);
+  assert.match(loopExit, /STATE\.pollRunning = false/);
 });
 
 test("selfupdate: fetched loader carries the bridge token header (substituted copy authenticates)", () => {

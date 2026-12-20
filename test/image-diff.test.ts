@@ -392,6 +392,35 @@ test("dimension mismatch returns sameSize:false (does not throw)", () => {
   assert.equal(d.totalPixels, 6); // image A's pixel count; nothing was compared
 });
 
+test("Cand1/Tier-A regression: screenshot_diff path (base64) single-pixel change + height-only mismatch", () => {
+  // Tier-A live pass only diffed an image against itself (0 changed). Pin the
+  // two paths it left untested through diffPngBase64, the exact helper the
+  // screenshot_diff tool handler calls: one changed RGBA pixel, and a
+  // same-width/different-height pair (must be sameSize:false, not a throw,
+  // and not mistaken for "identical").
+  const a = encodePng({ width: 2, height: 2, colorType: 6, pixels: new Uint8Array(16).fill(200) });
+  const bPix = new Uint8Array(16).fill(200);
+  bPix[3] = 199; // pixel (0,0) alpha differs by 1
+  const b = encodePng({ width: 2, height: 2, colorType: 6, pixels: bPix });
+  const d = diffPngBase64(Buffer.from(a).toString("base64"), Buffer.from(b).toString("base64"));
+  assert.equal(d.sameSize, true);
+  assert.equal(d.changedPixels, 1);
+  assert.deepEqual(d.bbox, { minX: 0, minY: 0, maxX: 0, maxY: 0 });
+  assert.equal(d.meanAbsDelta, 0.0625); // 1 / (4 pixels * 4 channels)
+  const taller = encodePng({ width: 2, height: 3, colorType: 6, pixels: new Uint8Array(24).fill(200) });
+  const m = diffPngBase64(Buffer.from(a).toString("base64"), Buffer.from(taller).toString("base64"), { threshold: 7 });
+  assert.equal(m.sameSize, false);
+  assert.equal(m.width, 2);
+  assert.equal(m.height, 2);
+  assert.equal(m.widthB, 2);
+  assert.equal(m.heightB, 3);
+  assert.equal(m.changedPixels, 0);
+  assert.equal(m.pctChanged, 0);
+  assert.equal(m.meanAbsDelta, 0);
+  assert.equal(m.bbox, null);
+  assert.equal(m.threshold, 7);
+});
+
 test("base64 helpers: data URL, bare base64, invalid input", () => {
   const a = encodePng({ width: 1, height: 1, colorType: 2, pixels: new Uint8Array([0, 0, 0]) });
   const b = encodePng({ width: 1, height: 1, colorType: 2, pixels: new Uint8Array([255, 255, 255]) });

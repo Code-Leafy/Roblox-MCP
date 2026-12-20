@@ -231,7 +231,10 @@ test("loader network static: script_list filters exclude/class/root/gameOnly wit
   assert.match(scriptListBlock, /payload\.className/);
   assert.match(scriptListBlock, /payload\.class/);
   assert.match(scriptListBlock, /payload\.root/);
-  assert.match(scriptListBlock, /resolveInstancePath\(rootArg\)/);
+  // A-F1: resolver+arg passed separately into pcall; the eager-evaluation
+  // form pcall(resolveInstancePath(rootArg)) must not return.
+  assert.match(scriptListBlock, /pcall\(resolveInstancePath, rootArg\)/);
+  assert.doesNotMatch(scriptListBlock, /pcall\(resolveInstancePath\(/);
   assert.match(scriptListBlock, /gameOnly/);
   assert.match(scriptListBlock, /LC\.isCharacterPath/);
   assert.match(scriptListBlock, /totalCount = filteredTotal/);

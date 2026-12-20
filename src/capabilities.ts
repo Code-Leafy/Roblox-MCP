@@ -13,8 +13,20 @@
  * the canonical name, an alias, or a namespace.name form was actually
  * reported in the scan (values "nil"/"undefined"/"" count as absent,
  * mirroring gate() in ./tools.ts).
+ *
+ * Scan honesty (Tier-A L2): the loader scan runs in the loader+polyfill
+ * environment, and any rescan after roblox/polyfills.lua has loaded will
+ * report polyfill-installed names exactly like executor-native ones. A
+ * "present" verdict below therefore means present-in-scan only — it is
+ * not proof that the executor natively provides the API, nor that the API
+ * behaves correctly (presence != behavioural proof; see probe tiers in
+ * src/probe/probes.ts). `polyfillAvailable` on a resolved entry marks the
+ * ambiguous case: the polyfill catalog (src/host/polyfillCatalog.ts) has
+ * an available polyfill/bridge for that name, so this scan hit could have
+ * been polyfill-provided rather than executor-native.
  */
 import type { CapabilityReport } from "./bridge.js";
+import { polyfillFor } from "./host/polyfillCatalog.js";
 import registryJson from "../capabilities.json" with { type: "json" };
 
 /** One normalized registry entry (shape of each item in capabilities.json). */
@@ -42,6 +54,16 @@ export interface ResolvedEntry {
   /** Actual scan key that matched (scan casing preserved), or null. */
   matchedName: string | null;
   typeof: string | null;
+  /**
+   * True when the polyfill catalog has an available polyfill/bridge for
+   * this canonical/matched name. Such a scan hit is ambiguous: it may be
+   * polyfill-provided (loader rescan after polyfills.lua) rather than
+   * executor-native. False does not prove native provenance either (the
+   * loader itself installs some globals); it only means the catalog
+   * offers no polyfill for the name. Presence alone never proves
+   * behaviour — that is the probe tiers' job.
+   */
+  polyfillAvailable: boolean;
 }
 
 export interface CapabilityResolution {
@@ -170,7 +192,9 @@ export function resolveCapabilities(
     }
     if (hit) {
       presentCount += 1;
-      resolved[entry.canonical] = { status: "present", matchedName: hit.name, typeof: hit.type };
+      const polyfillAvailable =
+        polyfillFor(hit.name)?.status === "available" || polyfillFor(entry.canonical)?.status === "available";
+      resolved[entry.canonical] = { status: "present", matchedName: hit.name, typeof: hit.type, polyfillAvailable };
       const namespaces = [...entry.namespaces];
       const dot = entry.canonical.indexOf(".");
       if (dot > 0) {
@@ -179,7 +203,7 @@ export function resolveCapabilities(
       }
       for (const ns of namespaces) (byNamespace[ns] ??= []).push(entry.canonical);
     } else {
-      resolved[entry.canonical] = { status: "missing", matchedName: null, typeof: null };
+      resolved[entry.canonical] = { status: "missing", matchedName: null, typeof: null, polyfillAvailable: false };
     }
   }
 
@@ -196,7 +220,9 @@ export function resolveCapabilities(
   const executor = detectExecutorName(report);
   const scannedAt = report?.scannedAt ?? "";
   const summary =
-    `executor=${executor} scannedAt=${scannedAt} present ${presentCount}/${registry.length} canonicals; ` +
+    `executor=${executor} scannedAt=${scannedAt} present ${presentCount}/${registry.length} canonicals ` +
+    `(scan-presence only, in the loader+polyfill environment: not proof of native executor APIs or of behaviour; ` +
+    `per-entry polyfillAvailable marks hits a catalog polyfill/bridge could have provided); ` +
     (missingTools.length ? `missingTools: ${missingTools.join(", ")}` : "missingTools: none (all gated tools satisfied)");
   return { executor, scannedAt, resolved, byNamespace, missingTools, summary };
 }

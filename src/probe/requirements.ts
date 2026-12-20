@@ -466,8 +466,16 @@ export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   signal_extras: { tool: "signal_extras", kind: "client-job" },
   teleport_queue_read: {
     tool: "teleport_queue_read", kind: "client-job",
-    // Loader shadow (queue_on_teleport mirror) makes queue_on_teleport
-    // sufficient; the loader handler degrades honestly when neither works.
+    // Any-of semantics (validated, Tier-A): getteleportqueue is the
+    // native getter; queue_on_teleport alone only enables the loader's
+    // shadow mirror (entries queued since loader load, and only when the
+    // loader could wrap the writer at load). Listing-enabled via the
+    // second alternative therefore does NOT prove a native getter exists
+    // or that pre-load queue entries are visible — the handler reports
+    // source ("native"|"shadow"), shadowWrapped and a caveat per call.
+    // probe.getteleportqueue_typeof has no runner probe (see probes.ts);
+    // like other round2 *_typeof ids it can only ever be "not run" here,
+    // which evaluateTool treats as enabled-by-presence, never as a pass.
     capabilities: [["getteleportqueue", "queue_on_teleport"]], probes: ["probe.getteleportqueue_typeof"],
   },
   teleport_queue_clear: {

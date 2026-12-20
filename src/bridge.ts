@@ -115,6 +115,8 @@ export interface ClientEntry {
 
 export interface ClientStatus {
   connected: boolean;
+  /** Top-level mirror of attachment.attached — always boolean (false when no session), never absent. */
+  attached: boolean;
   clientKey: string | null;
   lastSeenAt: string | null;
   pendingJobs: number;
@@ -1415,8 +1417,10 @@ export class Bridge {
     }
     let queued = this.legacyQueue.length;
     for (const s of this.sessions.values()) queued += s.queue.length;
+    const attachment = this.attachmentState();
     return {
       connected: this.lastSeenAt !== null && now - this.lastSeenAt.getTime() < this.offlineAfterMs,
+      attached: attachment.attached,
       clientKey: legacyKey,
       lastSeenAt: this.lastSeenAt ? this.lastSeenAt.toISOString() : null,
       pendingJobs: this.pending.size,
@@ -1426,7 +1430,7 @@ export class Bridge {
       executor: this.capabilities?.executor ?? null,
       port: this.port,
       protocolVersion: BRIDGE_PROTOCOL_VERSION,
-      attachment: this.attachmentState(),
+      attachment,
       clients,
       metrics: this.metrics(),
     };
@@ -2256,6 +2260,17 @@ export class Bridge {
         }
         if (result.ok) this.counters.jobsCompleted += 1; else this.counters.jobsFailed += 1;
         pending.resolve(result);
+        // B7: an ok shutdown result is definitive - expire that session now
+        // (via the normal prune path) instead of showing it active/connected
+        // until offlineAfterMs elapses with no further polls to correct it.
+        if (pending.kind === "shutdown" && result.ok) {
+          const shutKey = pending.sessionKey ?? session?.key ?? null;
+          const shutSession = shutKey !== null ? this.sessions.get(shutKey) : undefined;
+          if (shutSession) {
+            shutSession.lastSeenAt = Date.now() - this.sessionTtlMs - 1;
+            this.pruneSessions(Date.now());
+          }
+        }
         this.sendJson(res, 200, { ok: true });
         return;
       }

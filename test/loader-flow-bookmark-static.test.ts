@@ -156,6 +156,14 @@ test("loader flow/bookmark static: flow_stop sets recording=false and best-effor
   assert.match(flowStopBlock, /remains as a pass-through/);
 });
 
+test("loader flow/bookmark static: remote_spy_stop mirrors flow restore attempt (A-C2/B6)", () => {
+  const spyStop: string = sliceBetween("HANDLERS.remote_spy_stop = function", "HANDLERS.remote_events");
+  assert.match(spyStop, /resolveName\("restorefunction"\)/);
+  assert.match(spyStop, /pcall\(rf, spy\.original\)/);
+  assert.match(spyStop, /restored = restored/);
+  assert.match(spyStop, /remains as a pass-through/);
+});
+
 // ---------------------------------------------------------------------------
 // Bookmarks
 // ---------------------------------------------------------------------------
