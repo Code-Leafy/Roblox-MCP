@@ -32,6 +32,14 @@
 //   * NEWCLOSURE is followed by one CAPTURE word per upvalue. CAPTURE is a fixed
 //     one-word opcode, so a linear AUX-aware walk still lands exactly on every
 //     word: the CAPTURE words are simply counted as LOP_CAPTURE.
+//   * Transport (A-F2/A-F3, live Frost v14 specimens): the parser needs the
+//     EXACT source bytes. Raw latin1 chunks carried in JSON strings are not
+//     byte-exact across UTF-8 HTTP/JSON transports (bytes >= 128 expand or
+//     collapse), which shifts offsets and surfaces as "varint-too-long" /
+//     bogus proto sizes after the (mostly ASCII) string table. The loader
+//     therefore sends base64; callers must not feed UTF-8-mangled text here.
+//     A blob that still fails after byte-exact transport is reported as a
+//     typed partial (recovered strings, errors[]) - never guessed at.
 
 export interface BytecodeParseOptions {
   /** Maximum string-table entries kept/exposed (default 20000). */

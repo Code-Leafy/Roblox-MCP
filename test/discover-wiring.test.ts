@@ -169,12 +169,16 @@ test("loader discover: nil_instances honest when getnilinstances absent", () => 
   assert.match(b, /ok = false, error = "unavailable: getnilinstances not present"/);
 });
 
-test("loader discover: script_bytecode chunks latin1 at <=1500 chars, capped 262144", () => {
+test("loader discover: script_bytecode returns ASCII-safe base64, capped 262144 (A-F2/A-F3)", () => {
   const b = block("HANDLERS.script_bytecode = function", "-- Poll loop: GET /poll");
   assert.match(b, /resolveName\("getscriptbytecode"\)/);
   assert.match(loaderSrc, /DISCOVER_BYTECODE_CAP = 262144/);
-  assert.match(b, /pos \+ 1499/);
-  assert.match(b, /encoding = "latin1-chunks"/);
+  // Raw latin1 in JSON strings is mangled by UTF-8 transport for bytes >= 128;
+  // the loader must send base64 (host decodes rec.base64) and no latin1 chunks.
+  assert.match(b, /encoding = "base64"/);
+  assert.match(b, /base64 = encoded/);
+  assert.match(b, /discoverBase64\(bc\)/);
+  assert.ok(!/encoding\s*=\s*"latin1-chunks"/.test(b), "script_bytecode must not return latin1-chunks encoding");
   assert.match(b, /truncated = truncated/);
 });
 

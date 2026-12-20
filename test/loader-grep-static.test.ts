@@ -44,7 +44,11 @@ test("loader grep static: query accepts query/pattern/text aliases and is requir
 test("loader grep static: roots/root scope the scan to resolved subtrees, deduped", () => {
   assert.match(grepBlock, /payload\.roots/);
   assert.match(grepBlock, /payload\.root/);
-  assert.match(grepBlock, /resolveInstancePath\(rootStr\)/);
+  // A-F1: resolver+arg passed separately into pcall (the old
+  // pcall(resolveInstancePath(rootStr)) evaluated the resolver first, then
+  // tried to call the returned Instance, rejecting every parented root).
+  assert.match(grepBlock, /pcall\(resolveInstancePath, rootStr\)/);
+  assert.ok(!/pcall\(resolveInstancePath\(/.test(src), "no eager-evaluation pcall(resolveInstancePath(...)) remains");
   assert.match(grepBlock, /pcall\(getDescendantsList, rootInst\)/);
   assert.match(grepBlock, /script_grep root not found/);
   assert.match(grepBlock, /collectScriptInstances\(\)/);

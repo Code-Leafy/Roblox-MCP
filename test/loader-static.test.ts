@@ -77,10 +77,16 @@ test("loader static: shutdown job kind stops the loop and restores wrappers", ()
   const m = /HANDLERS\.shutdown\s*=\s*function\s*\(/.exec(src);
   assert.ok(m, "HANDLERS.shutdown handler registered");
   const start: number = m.index;
-  const block: string = src.slice(start, start + 500);
+  const block: string = src.slice(start, start + 3000);
   assert.match(block, /STATE\.active\s*=\s*false/);
+  // A-C1/B7: shutdown clears pollRunning (loop exit clears it too, below).
+  assert.match(block, /STATE\.pollRunning\s*=\s*false/);
   assert.match(block, /restoreConsoleIfOurs\(\)/);
   assert.match(block, /shutdown\s*=\s*true/);
+  assert.match(block, /hooksRestored/);
+  assert.match(block, /polyfillsRestored\s*=\s*false/);
+  const pollLoop: string = section("local function pollLoop()", "discardQueuedJobs(\"poll loop stopped\")");
+  assert.match(pollLoop, /STATE\.pollRunning\s*=\s*false/);
   // dispatchJob must POST /result after running the handler so shutdown resolves.
   const dispatchIdx: number = src.indexOf("local function dispatchJob(");
   const resultPostIdx: number = src.indexOf('httpPostJson, "/result"');
@@ -218,4 +224,20 @@ test("bootstrapper: fetches the bridge-served loader with no secret in the repo 
   assert.ok(boot.includes("could not fetch"), "failure guidance explains the server must be running");
   assert.ok(!boot.includes("__ROBLOX_MCP_BRIDGE_TOKEN__"), "no token placeholder or secret in the bootstrapper");
   assert.ok(boot.includes("QUICKSTART"), "compact quickstart present for code-only readers");
+});
+
+test("loader static: instance_search scan is capped and surfaces scanTruncated (A-L5)", () => {
+  const search: string = section("HANDLERS.instance_search = function", "local EXPLORER_MAX_PROPS = 200");
+  assert.match(search, /local scanCap = 200000/);
+  assert.match(search, /scanLimit = math\.min\(#descs, scanCap\)/);
+  assert.match(search, /for i = 1, scanLimit do/);
+  assert.match(search, /scanTruncated = #descs > scanCap/);
+});
+
+test("loader static: teleport_queue_clear never claims known-cleared without a native clear (A-P4/B1)", () => {
+  const c = /HANDLERS\.teleport_queue_clear = function\(payload\)([\s\S]*?)\nend/.exec(src);
+  assert.ok(c, "teleport_queue_clear present");
+  assert.match(c[1], /clearedKnown = nativeCleared/);
+  assert.match(c[1], /source = nativeCleared and "native" or "shadow"/);
+  assert.match(c[1], /only the loader-startup mirror was cleared/);
 });
