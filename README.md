@@ -6,15 +6,15 @@
 
 ### Attach your AI to the live game — build cheats on your executor.
 
-Built for Roblox script and cheat developers who run executors. Paste the loader once and
-your AI client (Claude, Cursor, VS Code…) **scans what your executor really exposes,
-decompiles and searches every script in the live game, learns remotes instead of guessing
-arguments, and iterates on cheats with execute, diff, and rollback** — no copy of the place
-needed. Want the whole map in Studio too? Built-in `saveinstance_export` - the best
-offline copy we have measured (100% of 153,622 instances, 99.91% bytecode recovery) -
-writes a Studio-openable `.rbxl` with scripts included, bytecode-backed where decompile fails.
-140 registered tools (77 listed, 63 gated until a scan proves the API exists) that refuse
-to guess: if it wasn't in the scan, it isn't called.
+**Live game, no copy needed.** Paste the loader once — your AI client scans what your
+executor actually exposes, decompiles and searches every script, learns real remote schemas,
+and builds or iterates cheats with execute, diff, and rollback.
+
+**Whole map to Studio.** Built-in `saveinstance_export` writes a Studio-openable `.rbxl`
+with scripts included — 100% of 153,622 instances, 99.91% bytecode recovery where decompile fails.
+
+**140 tools, zero guessed calls.** Every capability is gated on the live scan: if it wasn't
+in the scan, it isn't called.
 
 [![CI](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Code-Leafy/Roblox-MCP/actions/workflows/codeql.yml)
