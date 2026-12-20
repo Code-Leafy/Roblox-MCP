@@ -8,7 +8,7 @@
 
 Paste one loader into your executor. From then on your MCP client (Claude, Cursor, VS Code…)
 can **scan the game, decompile and search its scripts, spy on and learn its remotes, execute
-Luau, and automate input** — through 139 purpose-built tools that refuse to guess: every
+Luau, and automate input** — through 140 purpose-built tools that refuse to guess: every
 capability-gated tool blocks until a runtime scan proves your executor really exposes the API
 it needs.
 
@@ -19,9 +19,9 @@ it needs.
 [![Node](https://img.shields.io/badge/Node-%E2%89%A520-green?logo=node.js)](https://nodejs.org)
 [![Downloads](https://img.shields.io/github/downloads/Code-Leafy/Roblox-MCP/total?label=downloads)](https://github.com/Code-Leafy/Roblox-MCP/releases)
 
-**139 tools · 7 resources · 3 prompts · loopback-only · no guessed calls · 1200+ tests**
+**140 tools · 7 resources · 3 prompts · loopback-only · no guessed calls · 1200+ tests**
 
-[**AI setup prompt**](#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai) · [**Quickstart**](#quickstart) · [**What you can do**](#what-you-can-do) · [**All 139 tools**](#all-139-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
+[**AI setup prompt**](#dont-want-to-set-it-up-yourself-give-this-prompt-to-your-ai) · [**Quickstart**](#quickstart) · [**What you can do**](#what-you-can-do) · [**All 140 tools**](#all-140-tools) · [**Beginner Tutorial**](docs/TUTORIAL.md) · [**User Guide**](docs/GUIDE.md) · [**Full reference**](docs/reference.md)
 
 </div>
 
@@ -139,7 +139,7 @@ no fabricated source**.
 | | Raw executor scripting | Generic "execute Lua" MCP | **Roblox-MCP** |
 | --- | --- | --- | --- |
 | Knows what your executor supports | You memorize it | Assumes | **Runtime scan + capability gates** |
-| Game/script/remote intelligence | Manual `print` fishing | Blind execution | **139 exploration, corpus, graph & learning tools** |
+| Game/script/remote intelligence | Manual `print` fishing | Blind execution | **140 exploration, corpus, graph & learning tools** |
 | Safe experimentation | None | None | **Preflight scan, snapshots, diff, rollback, undo** |
 | Honest failures | Silent nils | Timeouts | **Structured errors naming the missing API** |
 | Works with your AI client | No | Minimal | **Full MCP: tools + resources + prompts** |
@@ -150,7 +150,7 @@ no fabricated source**.
 MCP client (Claude / Cursor / …)
         │  stdio (JSON-RPC, MCP)
         ▼
-src/server.ts ── McpServer (139 tools · 7 resources · 3 prompts)
+src/server.ts ── McpServer (140 tools · 7 resources · 3 prompts)
         │
         ▼  in-process
 Bridge (src/bridge.ts) ── HTTP on 127.0.0.1:$ROBLOX_MCP_PORT (default 8787)
@@ -206,13 +206,13 @@ stop the server when you're done. Full threat model: [`SECURITY.md`](SECURITY.md
 
 ## Resources & prompts
 
-Beyond the 139 tools, Roblox-MCP registers **7 resources** (`roblox://place/{placeId}`,
+Beyond the 140 tools, Roblox-MCP registers **7 resources** (`roblox://place/{placeId}`,
 `roblox://remotes/{placeId}`, `roblox://scripts/{placeId}`, `roblox://library/{name}`,
 `roblox://clients`, `roblox://tools`, `roblox://cookbook`) and **3 guided prompts**
 (`analyze-game`, `dump-game`, `cookbook`) that walk your AI through the right tool
 sequence instead of improvising.
 
-## All 139 tools
+## All 140 tools
 
 ### Core & execution
 

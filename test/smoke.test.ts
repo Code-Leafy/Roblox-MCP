@@ -103,7 +103,7 @@ const PINNED_TOOLS: string[] = [
   "instance_set_properties", "instance_create", "instance_destroy", "instance_undo",
   "host_close_roblox", "world_to_screen", "tool_search",
   "remote_fire", "watch_start", "watch_stop", "watch_events", "watch_list",
-  "job_start", "job_status", "job_cancel", "scripts_search_corpus", "saveinstance_retrieve",
+  "job_start", "job_status", "job_cancel", "scripts_search_corpus", "saveinstance_retrieve", "saveinstance_bytecode_extract",
   "remote_schema", "game_dump", "autoexec_install", "screenshot_diff", "profile_prune",
   "fpscap_get", "fpscap_set", "thread_identity_get", "thread_identity_set", "actors_list",
   "metatable_inspect", "hidden_props", "signal_extras", "teleport_queue_read", "teleport_queue_clear",
@@ -131,7 +131,7 @@ const PINNED_TOOLS: string[] = [
 // FIX-8 server-side tools (job x3, watch x4, scripts_search_corpus,
 // saveinstance_retrieve) stay listed, while remote_fire alone is the FIX-8
 // client-job hidden pre-connect (executor_compile gated on loadstring), leaving 75 listed after FIX-15 (api_lookup/dead_remotes/remote_template plus bridge_attach/wait_for_client/remote_watch/job_poll server-side; flow_recorder/bookmark/ui_text and the six FIX-15 loader jobs hidden; heap_strings getgc-gated hidden) (round3 web/server/host tools listed; reference_graph/game_brief server-side listed; screenshot server-side executor-first/host-fallback); ROBLOX_MCP_DYNAMIC_TOOLS=0
-// lists all 139. FIX-15 adds four server-side listed tools and six hidden
+// lists all 140. FIX-15 adds four server-side listed tools and six hidden
 // client jobs. Expected sets are derived from dist/probe/requirements.js
 // below.
 const GATED_TOOLS: string[] = [
@@ -342,7 +342,7 @@ async function listToolsViaStdio(extraEnv: Record<string, string>): Promise<stri
   }
 }
 
-test("stdio tools/list at startup (dynamic, no client) returns exactly the requirements-derived always-on set (76 on win32)", { timeout: 30000 }, async () => {
+test("stdio tools/list at startup (dynamic, no client) returns exactly the requirements-derived always-on set (77 on win32)", { timeout: 30000 }, async () => {
   const mod = (await import("../dist/probe/requirements.js")) as {
     TOOL_REQUIREMENTS: Record<string, { tool: string }>;
     evaluateTool: (req: never, ctx: { platform: string; clientPresent: boolean }) => { enabled: boolean };
@@ -362,17 +362,17 @@ test("stdio tools/list at startup (dynamic, no client) returns exactly the requi
   assert.ok(expected.includes("game_profile"), "game_profile listed pre-connect (server-side)");
   assert.ok(expected.includes("remote_shadow_query"), "remote_shadow_query listed pre-connect (server-side)");
   assert.ok(expected.includes("coverage_report"), "coverage_report listed pre-connect (server-side)");
-  if (process.platform === "win32") assert.equal(expected.length, 76, `expected 76 startup tools, derived ${expected.length}`);
+  if (process.platform === "win32") assert.equal(expected.length, 77, `expected 76 startup tools, derived ${expected.length}`);
   assert.ok(expected.includes("remote_template"), "remote_template listed pre-connect (server-side)");
   const names: string[] = await listToolsViaStdio({});
   assert.equal(names.length, expected.length, `expected ${expected.length} tools, got ${names.length}: ${names.join(",")}`);
   assert.deepEqual([...names].sort(), [...expected].sort());
 });
 
-test("stdio tools/list with ROBLOX_MCP_DYNAMIC_TOOLS=0 returns all 139 registered tools", { timeout: 30000 }, async () => {
+test("stdio tools/list with ROBLOX_MCP_DYNAMIC_TOOLS=0 returns all 140 registered tools", { timeout: 30000 }, async () => {
   const names: string[] = await listToolsViaStdio({ ROBLOX_MCP_DYNAMIC_TOOLS: "0" });
-  // PINNED_TOOLS is the full 139-name registered set; dynamic-off list equals it.
-  assert.equal(names.length, 139, `expected 139 tools, got ${names.length}: ${names.join(",")}`);
+  // PINNED_TOOLS is the full 140-name registered set; dynamic-off list equals it.
+  assert.equal(names.length, 140, `expected 140 tools, got ${names.length}: ${names.join(",")}`);
   assert.ok(names.includes("bytecode_disasm"), "bytecode_disasm listed with dynamic tools off");
   assert.deepEqual([...names].sort(), [...PINNED_TOOLS].sort());
 });

@@ -62,6 +62,7 @@ export const MUTATING_TOOLS: ReadonlySet<string> = new Set([
   "game_profile",
   "profile_prune",
   "saveinstance_retrieve",
+  "saveinstance_bytecode_extract",
   "scripts_harvest",
   // host control / input
   "host_focus_roblox",

@@ -368,12 +368,12 @@ const FIX8_TOOLS = ["remote_fire", "watch_start", "watch_stop", "watch_events", 
 
 test("tool count is 128 (95 prior + 17 round2 + bytecode_disasm + client_alias + executor_compile/reference_graph/game_brief + flow_recorder/bookmark/api_lookup + remote_template/heap_strings) and client arg present on job-dispatching tools", async (t) => {
   const s = await setup(t);
-  assert.equal(s.handlers.size, 139);
+  assert.equal(s.handlers.size, 140);
   assert.ok(s.handlers.has("remote_template") && s.handlers.has("heap_strings"), "remote_template/heap_strings registered");
   assert.ok(s.handlers.has("bytecode_disasm"), "bytecode_disasm registered (DECOMPILE)");
   assert.ok(s.handlers.has("executor_selftest"), "meta selftest registered");
   assert.ok(s.handlers.has("executor_tools_status"), "meta tools_status registered");
-  assert.equal(s.handles.size, 139, "registerTools returns Map of handles");
+  assert.equal(s.handles.size, 140, "registerTools returns Map of handles");
   assert.ok(s.handlers.has("flow_recorder") && s.handlers.has("bookmark") && s.handlers.has("api_lookup"), "flow/bookmark/api_lookup registered");
   assert.ok(s.handlers.has("executor_compile") && s.handlers.has("reference_graph") && s.handlers.has("game_brief"), "phase-1 wiring tools registered");
   assert.ok("cleanup" in (s.schemas.get("script_beautify") ?? {}), "script_beautify schema has cleanup opt-in");
@@ -560,7 +560,7 @@ test("meta tools: tools_status shape + selftest without runner reports unavailab
   assert.equal(status.ok, true);
   assert.equal(typeof status.dynamicTools, "boolean");
   assert.ok(Array.isArray(status.tools), "tools_status.tools array");
-  assert.equal((status.tools as Array<Record<string, unknown>>).length, 139);
+  assert.equal((status.tools as Array<Record<string, unknown>>).length, 140);
   const meta = (status.tools as Array<Record<string, unknown>>).filter((x) => x.name === "executor_selftest" || x.name === "executor_tools_status");
   assert.equal(meta.length, 2);
   for (const m of meta) assert.equal(m.enabled, true, `${String(m.name)} always enabled`);
@@ -723,12 +723,12 @@ test("decompile wiring: bytecode_disasm dispatches script_bytecode job and disas
   assert.equal(blocked.calls.filter((c) => c.kind === "script_bytecode").length, 0, "no job dispatched when gated");
 });
 
-test("decompile wiring: tools_status includes bytecode_disasm gated pre-connect; startup-listed derives to 76 (FIX-15 server-side tools listed; D11 saveinstance_export always listed)", async (t) => {
+test("decompile wiring: tools_status includes bytecode_disasm gated pre-connect; startup-listed derives to 77 (FIX-15 server-side tools listed; D11 saveinstance_export always listed)", async (t) => {
   const s = await setup(t);
   const ev = computeEnabled({ platform: "win32", clients: [], dynamicTools: true });
   assert.ok(!ev.enabled.includes("bytecode_disasm"), "bytecode_disasm hidden pre-connect (client-job gated)");
   assert.ok(ev.disabled.some((d) => d.name === "bytecode_disasm"), "bytecode_disasm listed as disabled pre-connect");
-  assert.equal(ev.enabled.length, 76, "startup-listed is 76 (139 registered - 63 gated; FIX-15 bridge/job/watch tools listed server-side; D11 saveinstance_export always listed)");
+  assert.equal(ev.enabled.length, 77, "startup-listed is 77 (140 registered - 63 gated; FIX-15 bridge/job/watch tools listed server-side; D11 saveinstance_export always listed)");
   assert.ok(ev.enabled.includes("api_lookup"), "api_lookup listed pre-connect (server-side)");
   assert.ok(!ev.enabled.includes("flow_recorder") && !ev.enabled.includes("bookmark"), "flow_recorder/bookmark hidden pre-connect (status_pill mirror)");
   assert.ok(ev.enabled.includes("reference_graph") && ev.enabled.includes("game_brief"), "reference_graph/game_brief server-side listed pre-connect");
@@ -2061,7 +2061,7 @@ test("friction: executor_tools_status summaryOnly shape; absent summaryOnly keep
   assert.equal(sum.authoritativeKey, "Solara#1");
   assert.equal(typeof sum.enabledCount, "number");
   assert.equal(typeof sum.disabledCount, "number");
-  assert.equal((sum.enabledCount as number) + (sum.disabledCount as number), 139);
+  assert.equal((sum.enabledCount as number) + (sum.disabledCount as number), 140);
   const fullDisabled = (full.tools as Array<{ name: string; enabled: boolean }>).filter((x) => !x.enabled).map((x) => x.name);
   assert.deepEqual(sum.disabled, fullDisabled, "disabled is names-only list matching full tools");
   assert.equal(sum.tools, undefined, "summaryOnly omits full tools array");

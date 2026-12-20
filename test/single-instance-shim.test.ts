@@ -72,7 +72,7 @@ class StdioHarness {
       ...(process.env as Record<string, string>),
       ROBLOX_MCP_PORT: String(port),
       ROBLOX_MCP_TOKEN: TEST_TOKEN,
-      // Dynamic wiring off -> all 139 registered tools listed on both sides.
+      // Dynamic wiring off -> all 140 registered tools listed on both sides.
       ROBLOX_MCP_DYNAMIC_TOOLS: "0",
       ...extraEnv,
     };
@@ -233,7 +233,7 @@ test("duplicate spawn shims to primary /mcp instead of taking over (no kill)", {
     // 1. Primary answers initialize + full registered tools/list on stdio#1.
     await primary.initialize();
     const primaryTools = await primary.listTools();
-    assert.equal(primaryTools.length, 139, `primary expected 139 tools, got ${primaryTools.length}`);
+    assert.equal(primaryTools.length, 140, `primary expected 140 tools, got ${primaryTools.length}`);
     assert.ok(primaryTools.some((t) => t.name === "bridge_attach"), "primary lists bridge_attach");
 
     // 2. Duplicate spawn connects on stdio#2 (only after the primary is bound,

@@ -140,7 +140,7 @@ export interface ToolEvaluation {
 const HOOKS: string[][] = [["hookmetamethod", "hookfunction"]];
 const INPUT_PROBES = ["probe.input_wrappers_presence", "probe.virtualinputmanager_service"];
 
-/** 64 tools from src/tools.ts + 2 meta + 15 fix18 wiring tools + instance_undo/host_close_roblox/world_to_screen/tool_search (85) + 10 FIX-8 wiring tools (remote_fire, watch tools, job tools, scripts_search_corpus, saveinstance_retrieve) = 95 + 17 round2 tools (remote_schema, game_dump, autoexec_install, screenshot_diff, profile_prune, fpscap/thread/actors/metatable/hidden/signal/teleport-queue/provenance/status-pill loader jobs) = 112 + bytecode_disasm (DECOMPILE) = 113 + 4 round3 tools (roblox_charts, asset_info, executor_compat, host_video_capture) = 117 + client_alias (server-side) = 118 + executor_compile/reference_graph/game_brief = 121 + flow_recorder/bookmark/api_lookup = 124 + ui_text/dead_remotes = 126 + remote_template/heap_strings/registry_find = 129 total + 10 FIX-15 wiring tools = 139 total. */
+/** 64 tools from src/tools.ts + 2 meta + 15 fix18 wiring tools + instance_undo/host_close_roblox/world_to_screen/tool_search (85) + 10 FIX-8 wiring tools (remote_fire, watch tools, job tools, scripts_search_corpus, saveinstance_retrieve) = 95 + 17 round2 tools (remote_schema, game_dump, autoexec_install, screenshot_diff, profile_prune, fpscap/thread/actors/metatable/hidden/signal/teleport-queue/provenance/status-pill loader jobs) = 112 + bytecode_disasm (DECOMPILE) = 113 + 4 round3 tools (roblox_charts, asset_info, executor_compat, host_video_capture) = 117 + client_alias (server-side) = 118 + executor_compile/reference_graph/game_brief = 121 + flow_recorder/bookmark/api_lookup = 124 + ui_text/dead_remotes = 126 + remote_template/heap_strings/registry_find = 129 total + 10 FIX-15 wiring tools = 139 total + saveinstance_bytecode_extract (server-side) = 140 total. */
 export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   // --- Meta / status (always listed, exempt from every gate) ---
   executor_selftest: { tool: "executor_selftest", kind: "meta" },
@@ -421,6 +421,9 @@ export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   job_cancel: { tool: "job_cancel", kind: "server-side" },
   scripts_search_corpus: { tool: "scripts_search_corpus", kind: "server-side" },
   saveinstance_retrieve: { tool: "saveinstance_retrieve", kind: "server-side" },
+  // Host-only .rbxl bytecode extraction (A3 §3.4): server-side => always
+  // listed, no capabilities/probes/platform gate, no client needed.
+  saveinstance_bytecode_extract: { tool: "saveinstance_bytecode_extract", kind: "server-side" },
 
   // --- Round2 wiring tools. Capability/probe names align EXACTLY with the
   // loader ROUND2 handlers' gated names (roblox/loader.lua round2GatedFn /

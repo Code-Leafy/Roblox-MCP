@@ -95,7 +95,7 @@ In your MCP client, call in this order:
 3. `executor_selftest` — optional behavioral probes; shows what is enabled
    and why (`executor_tools_status` explains any hidden tool).
 4. Now use tools: `instance_tree`, `script_search`, `remote_list`,
-   `script_decompile`, `executor_execute`, … 139 tools in total; use
+   `script_decompile`, `executor_execute`, … 140 tools in total; use
    `tool_search` with a keyword to find one without listing them all.
 
 The `analyze-game` prompt is a guided version of this sequence — ask your
@@ -116,6 +116,10 @@ first harvest for you.
   dispatch (`preflight_block` to hard-refuse). Use `diff: true` to snapshot
   before/after, `rollback: true` to undo an execution, and `instance_undo`
   for property edits.
+- **Recovering failed decompiles:** after `saveinstance_export` with
+  `scripts.saveBytecodeIfNoDecompile:true`, `saveinstance_bytecode_extract`
+  (host-only, no client needed) pulls the embedded bytecode out of the stored
+  `.rbxl` and writes verified `.luac` sidecars under `exports/bytecode/`.
 - **State survives restarts** under `.roblox-mcp/` (profiles, corpus,
   learned schemas, finished jobs). Watchers restore **stopped** — restart
   them explicitly after a server restart.

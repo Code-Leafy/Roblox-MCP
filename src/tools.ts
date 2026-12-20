@@ -70,6 +70,10 @@ import {
   type RetrieveResult,
   type WriteVfsLike,
 } from "./host/saveinstanceRetrieve.js";
+import {
+  extractSaveinstanceBytecode as extractSaveinstanceBytecodeDefault,
+  type BytecodeExtractResult,
+} from "./host/saveinstanceBytecode.js";
 import { worldToScreen as projectWorldToScreen, type CameraCFrameLike, type Vec3Like } from "./analyze/projection.js";
 import { harvestScripts, type HarvestDeps, type HarvestManifest } from "./multi/harvest.js";
 import { lookupClass, lookupMember, searchApi } from "./analyze/apiCatalog.js";
@@ -243,6 +247,8 @@ export interface RegisterToolsDeps {
   locateSaveinstance?: (opts: LocateOptions) => Promise<LocateResult>;
   /** Injectable saveinstance retrieve step (tests); default retrieveSaveinstanceExport. */
   retrieveSaveinstance?: (loc: { path: string; size?: number }, opts: Parameters<typeof retrieveSaveinstanceExport>[1]) => Promise<RetrieveResult>;
+  /** Injectable saveinstance bytecode extraction step (tests); default extractSaveinstanceBytecode. */
+  extractSaveinstanceBytecode?: (input: Parameters<typeof extractSaveinstanceBytecodeDefault>[0]) => Promise<BytecodeExtractResult>;
   /** Mutable durability status surfaced additively by executor_status (server DI in src/server.ts writes {savedAt, restored, filePath?}). */
   durabilityState?: { savedAt?: number | null; restored?: boolean; filePath?: string };
   /** Loader source for autoexec_install (tests); default reads <cwd>/roblox/loader.lua at call time. */
@@ -1278,6 +1284,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     deps.exportsVfs ?? deps.saveinstanceVfs ?? new VirtualFS(deps.exportsStoreDir ?? anchoredStateDir());
   const locateSaveinstance = deps.locateSaveinstance ?? locateSaveinstanceExport;
   const retrieveSaveinstance = deps.retrieveSaveinstance ?? retrieveSaveinstanceExport;
+  const extractSaveinstanceBytecode = deps.extractSaveinstanceBytecode ?? extractSaveinstanceBytecodeDefault;
 
   /** R4: persist the export record at exports/<exportId>.json (best-effort, reported when it fails). */
   async function persistSaveinstanceExportRecord(exportId: string, record: Record<string, unknown>): Promise<{ recordPath: string } | { error: string }> {
@@ -4468,7 +4475,8 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   // saveinstance_export — design §5 / §9 (D1–D12 frozen).
   // Host-side contract: strict arg validation (unknown keys rejected), caps
   // clamped per §5.5 (clamps reported in capsEffective), derived bridge
-  // timeout `clamp(timeBudgetMs + 30_000, 60_000, 1_860_000)`, typed
+  // timeout `clamp(timeBudgetMs + 30_000, 60_000, 3_660_000)` (auto-sentinel
+  // budgets derive the full 3,660,000 — the loader may rescale, A3 §1.8/§2.3), typed
   // five-code failure taxonomy, and R4 export-record persistence.
   // Always listed (D11); the handler inspects the cached scan itself for the
   // executor fallback instead of a listing gate.
@@ -4478,12 +4486,12 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   const SI_MAX_BYTES_DEFAULT = 268435456;
   const SI_MAX_BYTES_HARD = 1073741824;
   const SI_TIME_BUDGET_DEFAULT_MS = 600000;
-  const SI_TIME_BUDGET_HARD_MS = 1800000;
+  const SI_TIME_BUDGET_HARD_MS = 3600000;
   const SI_CHUNK_BYTES_DEFAULT = 4194304;
   const SI_CHUNK_BYTES_HARD = 16777216;
   const SI_TIMEOUT_MARGIN_MS = 30_000;
   const SI_TIMEOUT_MIN_MS = 60_000;
-  const SI_TIMEOUT_MAX_MS = 1_860_000;
+  const SI_TIMEOUT_MAX_MS = 3_660_000;
   const SI_ROOT_DEFAULT = "game";
   const SI_EXPORT_ARG_KEYS = new Set([
     "root", "format", "engine", "maxInstances", "maxBytes", "timeBudgetMs", "chunkBytes",
@@ -4492,7 +4500,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   const SI_SCRIPTS_ARG_KEYS = new Set(["mode", "saveBytecodeIfNoDecompile", "perScriptTimeoutMs"]);
   const SI_FAILURE_CODES = new Set(["too_large", "timeout", "invalid_argument", "not_found", "io"]);
   regTool("saveinstance_export", {
-    description: "Export the client's DataModel (or an instance subtree) to a Studio-openable file via the loader's built-in pure-Luau serializer (loader saveinstance_export job; always listed, D11). Args (design §9.1): root (default \"game\"), format \"binary\"|\"xml\" (default binary), engine \"auto\"|\"builtin\"|\"executor\" (default auto; auto falls through to the scan-proven executor saveinstance() ONLY when the builtin serializer is unavailable), maxInstances (default 200000, hard 1000000), maxBytes (default 268435456, hard 1073741824), timeBudgetMs (default 600000, hard 1800000), scripts {mode, saveBytecodeIfNoDecompile, perScriptTimeoutMs}, confirm:true, optional timeoutMs (derived clamp(timeBudgetMs+30000, 60000, 1860000) when omitted), client. Unknown keys are rejected typed invalid_argument. Returns {ok, exportId, engine, transport, format, complete, artifactPath, artifactName, startedAtMs, sizeBytes, sha256, capsEffective, attempts, skipped, scripts, elapsedMs, progress?, timeoutMs, timeoutDerived, recordPath?} on success; typed failures carry code too_large|timeout|invalid_argument|not_found|io + reason + attempts + partial + progress?/histogram?.",
+    description: "Export the client's DataModel (or an instance subtree) to a Studio-openable file via the loader's built-in pure-Luau serializer (loader saveinstance_export job; always listed, D11). Args (design §9.1): root (default \"game\"), format \"binary\"|\"xml\" (default binary), engine \"auto\"|\"builtin\"|\"executor\" (default auto; auto falls through to the scan-proven executor saveinstance() ONLY when the builtin serializer is unavailable), maxInstances (default 200000, hard 1000000), maxBytes (default 268435456, hard 1073741824), timeBudgetMs (default 600000, hard 3600000; omitted or exactly 600000 is the auto sentinel — the loader rescales the budget after enumeration, up to the hard cap, while any other explicit value is honored verbatim), scripts {mode, saveBytecodeIfNoDecompile, perScriptTimeoutMs}, confirm:true, optional timeoutMs (derived clamp(timeBudgetMs+30000, 60000, 3660000) when omitted; auto-sentinel budgets derive the full 3660000), client. Unknown keys are rejected typed invalid_argument. Returns {ok, exportId, engine, transport, format, complete, artifactPath, artifactName, startedAtMs, sizeBytes, sha256, capsEffective, attempts, skipped, scripts, elapsedMs, progress?, timeoutMs, timeoutDerived, recordPath?} on success; typed failures carry code too_large|timeout|invalid_argument|not_found|io + reason + attempts + partial + progress?/histogram?.",
     inputSchema: {
       root: str, format: z.enum(["binary", "xml"]).optional(), engine: z.enum(["auto", "builtin", "executor"]).optional(),
       maxInstances: num, maxBytes: num, timeBudgetMs: num, chunkBytes: num,
@@ -4579,8 +4587,16 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
           perScriptTimeoutMs = Math.min(30000, Math.max(0, f));
         }
       }
-      // timeout: explicit ms honoured, else derived clamp(timeBudgetMs + margin, 60s, 31min)
-      const derivedTimeoutMs = Math.min(SI_TIMEOUT_MAX_MS, Math.max(SI_TIMEOUT_MIN_MS, timeBudgetMs + SI_TIMEOUT_MARGIN_MS));
+      // timeout: explicit ms honoured, else derived clamp(timeBudgetMs + margin, 60s, 61min).
+      // Auto sentinel (A3 §1.8/§2.3): an omitted budget or exactly 600000 lets the
+      // loader rescale up to the 3600000 hard cap after enumeration, and the host
+      // cannot know expectedScripts pre-dispatch — so the derived bridge timeout
+      // is the full SI_TIMEOUT_MAX_MS, never clamp(600000+margin).
+      const budgetAuto = a.timeBudgetMs === undefined || a.timeBudgetMs === null ||
+        (typeof a.timeBudgetMs === "number" && Number.isFinite(a.timeBudgetMs) && Math.floor(a.timeBudgetMs) === SI_TIME_BUDGET_DEFAULT_MS);
+      const derivedTimeoutMs = budgetAuto
+        ? SI_TIMEOUT_MAX_MS
+        : Math.min(SI_TIMEOUT_MAX_MS, Math.max(SI_TIMEOUT_MIN_MS, timeBudgetMs + SI_TIMEOUT_MARGIN_MS));
       let timeoutMs = derivedTimeoutMs;
       let timeoutDerived = true;
       if (a.timeoutMs !== undefined && a.timeoutMs !== null) {
@@ -5974,6 +5990,60 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     } catch (e) { return codedErrorResult(e); }
   });
 
+  // Shared exportId correlation for saveinstance_retrieve and
+  // saveinstance_bytecode_extract (A3 §4 B2.2 factoring — one locate path,
+  // no copy-paste): record artifactPath wins when absolute, otherwise the
+  // exact export is located by id under the candidate dirs.
+  async function resolveSaveinstanceExportIdSource(
+    exportIdArg: string,
+    locateOpts: LocateOptions,
+    toolName: string,
+  ): Promise<
+    | { ok: true; sourcePath: string; extensionHint?: string; found: unknown[]; searchedDirs: string[]; record: Record<string, unknown> | null }
+    | { ok: false; result: ToolResult }
+  > {
+    const record = await readSaveinstanceExportRecord(exportIdArg);
+    let extensionHint: string | undefined;
+    const recordArtifactPath = record && typeof record.artifactPath === "string" && record.artifactPath.length > 0
+      ? record.artifactPath : undefined;
+    if (recordArtifactPath !== undefined) {
+      const extMatch = recordArtifactPath.match(/(\.[a-z0-9]+)(?:\.partial)?$/i);
+      if (extMatch) extensionHint = extMatch[1]!.toLowerCase();
+    }
+    if (recordArtifactPath !== undefined && isAbsolute(recordArtifactPath)) {
+      return { ok: true, sourcePath: recordArtifactPath, extensionHint, found: [], searchedDirs: [], record };
+    }
+    const located = await locateSaveinstance({
+      ...locateOpts,
+      nameHint: exportIdArg,
+      ...(typeof record?.startedAtMs === "number" && locateOpts.sinceMs === undefined
+        ? { sinceMs: Math.max(0, Math.floor(record.startedAtMs) - 1000) } : {}),
+    });
+    const found = located.found ?? [];
+    const searchedDirs = located.searchedDirs ?? [];
+    const lowerId = exportIdArg.toLowerCase();
+    const matches = (found as Array<{ path: string; size?: number }>).filter((f) =>
+      typeof f?.path === "string" && f.path.toLowerCase().includes(lowerId));
+    const normalisedHint = recordArtifactPath ? recordArtifactPath.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase() : undefined;
+    const exact = normalisedHint !== undefined
+      ? matches.filter((f) => f.path.replace(/\\/g, "/").toLowerCase().endsWith(normalisedHint) || f.path.replace(/\\/g, "/").toLowerCase().endsWith(normalisedHint.replace(/\.partial$/, "")))
+      : [];
+    const chosen = exact[0] ?? matches[0];
+    if (!chosen) {
+      return {
+        ok: false,
+        result: textResult({
+          ok: false, code: "not_found",
+          error: record
+            ? `${toolName}: no artifact for exportId "${exportIdArg}" found in the searched directories`
+            : `${toolName}: no export record and no artifact with id "${exportIdArg}" found`,
+          exportId: exportIdArg, found, searchedDirs,
+        }, true),
+      };
+    }
+    return { ok: true, sourcePath: chosen.path, extensionHint, found, searchedDirs, record };
+  }
+
   regTool("saveinstance_retrieve", {
     description: "Copy a saveinstance export from the executor-side filesystem into the exports VFS (exports/[placeId/]<file>) without modifying the source. Correlation (design §6 R4 / §9.3): pass exportId (preferred — uses the host export record + exact artifact match, correlation:\"exportId\"), or sourcePath (absolute path, correlation:\"explicit-path\"), or legacy sinceMs/nameHint/candidateDirs/executorName newest-mtime search (correlation:\"mtime-window\" + confidence:\"low\"). Streaming binary-safe copy (1 MiB chunks, no utf8 decode); result {ok, storedPath, sourcePath, size, sha256 (over stored bytes), format binary|xml|unknown, complete, correlation, exportId?, confidence?, found?, searchedDirs?}. R5 completeness: binary artifacts need the END chunk + </roblox> trailer, XML artifacts must close with </roblox>, and .partial names are never complete; incomplete artifacts fail typed io/incomplete_artifact unless allowPartial:true (then complete:false). Default maxBytes 268435456 (256 MiB). Optional compression:\"none\"|\"lz4\" (default \"none\", phase 1): \"lz4\" host-recompresses each binary chunk as a raw LZ4 block during the copy (END never compressed; incompressible chunks stored raw; pre-compressed artifacts pass through untouched), and the result gains compression:{mode,chunks,chunksCompressed,chunksStoredRaw,verifyFailures,bytesBefore,bytesAfter} with size/sha256 still over the stored (possibly compressed) bytes.",
     inputSchema: {
@@ -6033,45 +6103,13 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       let record: Record<string, unknown> | null = null;
       if (exportIdArg !== undefined) {
         correlation = "exportId";
-        record = await readSaveinstanceExportRecord(exportIdArg);
-        const recordArtifactPath = record && typeof record.artifactPath === "string" && record.artifactPath.length > 0
-          ? record.artifactPath : undefined;
-        if (recordArtifactPath !== undefined) {
-          // Place (.rbxl) vs model (.rbxm) hint from the loader's final artifact name.
-          const extMatch = recordArtifactPath.match(/(\.[a-z0-9]+)(?:\.partial)?$/i);
-          if (extMatch) extensionHint = extMatch[1]!.toLowerCase();
-        }
-        if (recordArtifactPath !== undefined && isAbsolute(recordArtifactPath)) {
-          sourcePath = recordArtifactPath;
-        } else {
-          // Executor-relative artifact path: find the exact export by id under the candidate dirs.
-          const located = await locateSaveinstance({
-            ...locateOpts,
-            nameHint: exportIdArg,
-            ...(typeof record?.startedAtMs === "number" && locateOpts.sinceMs === undefined
-              ? { sinceMs: Math.max(0, Math.floor(record.startedAtMs) - 1000) } : {}),
-          });
-          found = located.found ?? [];
-          searchedDirs = located.searchedDirs ?? [];
-          const lowerId = exportIdArg.toLowerCase();
-          const matches = (found as Array<{ path: string; size?: number }>).filter((f) =>
-            typeof f?.path === "string" && f.path.toLowerCase().includes(lowerId));
-          const normalisedHint = recordArtifactPath ? recordArtifactPath.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase() : undefined;
-          const exact = normalisedHint !== undefined
-            ? matches.filter((f) => f.path.replace(/\\/g, "/").toLowerCase().endsWith(normalisedHint) || f.path.replace(/\\/g, "/").toLowerCase().endsWith(normalisedHint.replace(/\.partial$/, "")))
-            : [];
-          const chosen = exact[0] ?? matches[0];
-          if (!chosen) {
-            return textResult({
-              ok: false, code: "not_found",
-              error: record
-                ? `saveinstance_retrieve: no artifact for exportId "${exportIdArg}" found in the searched directories`
-                : `saveinstance_retrieve: no export record and no artifact with id "${exportIdArg}" found`,
-              exportId: exportIdArg, found: found ?? [], searchedDirs: searchedDirs ?? [],
-            }, true);
-          }
-          sourcePath = chosen.path;
-        }
+        const resolved = await resolveSaveinstanceExportIdSource(exportIdArg, locateOpts, "saveinstance_retrieve");
+        if (!resolved.ok) return resolved.result;
+        sourcePath = resolved.sourcePath;
+        extensionHint = resolved.extensionHint;
+        found = resolved.found;
+        searchedDirs = resolved.searchedDirs;
+        record = resolved.record;
       } else if (sourcePathArg !== undefined) {
         correlation = "explicit-path";
         sourcePath = sourcePathArg;
@@ -6129,6 +6167,163 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       if (isSaveinstanceRetrieveError(e)) {
         return textResult({
           ok: false, code: e.code,
+          ...(e.reason !== undefined ? { reason: e.reason } : {}),
+          error: e.message,
+          ...(e.details ?? {}),
+        }, true);
+      }
+      return codedErrorResult(e);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // saveinstance_bytecode_extract — A3 §3.3 (host-only, server-side: works
+  // offline on a retrieved file with no client connected; sidecar writes
+  // make it tier "mutating" via MUTATING_TOOLS). Parses embedded
+  // roblox-mcp-bc-b64/v1 bytecode out of a binary .rbxl/.rbxm artifact,
+  // verifies length+md5 per entry (corrupt entries counted, never emitted,
+  // never fatal), and writes one verified .luac sidecar per unique hash.
+  // ---------------------------------------------------------------------------
+  const SI_EXTRACT_ARG_KEYS = new Set([
+    "exportId", "sourcePath", "storedPath", "pathFilter", "bytecodeHash",
+    "maxBytes", "maxExtractions", "allowPartial", "writeSidecars", "returnBytes",
+  ]);
+  regTool("saveinstance_bytecode_extract", {
+    description: "Extract embedded bytecode from a saveinstance binary artifact, host-side only (no client/executor needed; always listed). Args: exactly one of exportId (same record/locate correlation as saveinstance_retrieve), sourcePath (absolute explicit path), or storedPath (path inside the exports VFS, e.g. \"exports/<file>.rbxl\") — no mtime-window guessing. Optional pathFilter (substring on instance path), bytecodeHash (exact \"b:<hex>\"), maxBytes (default 268435456, hard 1073741824), maxExtractions (hard stop on verified uniques, default 100000), allowPartial (default false; incomplete artifacts fail typed io/incomplete_artifact), writeSidecars (default true: one .luac per unique verified hash under exports/bytecode/<stem>/, artifact never modified), returnBytes \"none\"|\"inline\" (default \"none\"; \"inline\" only when total verified bytes <= 8 MiB else typed too_large). Dual-mode walk: uncompressed and LZ4-retrieved files both parse; ZSTD chunks are counted unsupportedZstdChunks and skipped. Unknown keys rejected typed invalid_argument. Returns {ok, correlation, sourcePath, storedPath?, exportId?, size, sha256 (over source bytes), complete, summary{sourcesScanned, placeholdersSeen, plainPlaceholders, embeddedFound, extracted, uniqueBytecode, duplicateInstances, unsupportedVersion, verifyFailed[], unsupportedZstdChunks, pathMismatch}, entries[{path, className, instanceRef, reason, bytecodeHash, md5, bytecodeLen, byteLen, bytecodeSha256, sidecarPath?, bytecodeBase64?}] (first 1000, entriesTruncated when more), bytes? (returnBytes:\"inline\" only)}; corrupt entries (bad base64/length/md5) are listed in summary.verifyFailed and never emitted. XML artifacts fail typed unsupported_format.",
+    inputSchema: {
+      exportId: str, sourcePath: str, storedPath: str, pathFilter: str, bytecodeHash: str,
+      maxBytes: num, maxExtractions: num, allowPartial: z.boolean().optional(),
+      writeSidecars: z.boolean().optional(), returnBytes: z.enum(["none", "inline"]).optional(),
+    },
+  }, async (a: Args) => {
+    try {
+      const bad = (error: string) => textResult({ ok: false, code: "invalid_argument", error }, true);
+      for (const key of Object.keys(a)) {
+        if (!SI_EXTRACT_ARG_KEYS.has(key)) return bad(`saveinstance_bytecode_extract: unknown argument "${key}" (allowed: ${[...SI_EXTRACT_ARG_KEYS].join(", ")})`);
+      }
+      const provided = (["exportId", "sourcePath", "storedPath"] as const).filter((k) => a[k] !== undefined);
+      if (provided.length !== 1) {
+        return bad("saveinstance_bytecode_extract: exactly one of exportId, sourcePath, storedPath must be given");
+      }
+      let exportIdArg: string | undefined;
+      if (a.exportId !== undefined) {
+        if (typeof a.exportId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(a.exportId)) {
+          return bad("saveinstance_bytecode_extract: exportId must match ^[A-Za-z0-9_-]{1,80}$");
+        }
+        exportIdArg = a.exportId;
+      }
+      let sourcePathArg: string | undefined;
+      if (a.sourcePath !== undefined) {
+        if (typeof a.sourcePath !== "string" || a.sourcePath.trim().length === 0) {
+          return bad("saveinstance_bytecode_extract: sourcePath must be a non-empty string");
+        }
+        const sp = a.sourcePath.trim();
+        sourcePathArg = isAbsolute(sp) ? sp : resolve(sp);
+      }
+      let storedPathArg: string | undefined;
+      if (a.storedPath !== undefined) {
+        if (typeof a.storedPath !== "string" || a.storedPath.trim().length === 0) {
+          return bad("saveinstance_bytecode_extract: storedPath must be a non-empty string");
+        }
+        storedPathArg = a.storedPath.trim().replace(/\\/g, "/");
+        if (isAbsolute(storedPathArg) || /^[A-Za-z]:/.test(storedPathArg) || storedPathArg.split("/").includes("..")) {
+          return bad("saveinstance_bytecode_extract: storedPath must be a VFS-relative path without \"..\" segments");
+        }
+      }
+      let pathFilter: string | undefined;
+      if (a.pathFilter !== undefined) {
+        if (typeof a.pathFilter !== "string") return bad("saveinstance_bytecode_extract: pathFilter must be a string");
+        pathFilter = a.pathFilter;
+      }
+      let bytecodeHash: string | undefined;
+      if (a.bytecodeHash !== undefined) {
+        if (typeof a.bytecodeHash !== "string" || !/^b:[0-9a-fA-F]{32}$/.test(a.bytecodeHash)) {
+          return bad('saveinstance_bytecode_extract: bytecodeHash must be exact "b:<md5-hex>"');
+        }
+        bytecodeHash = a.bytecodeHash;
+      }
+      let maxBytes: number | undefined;
+      if (a.maxBytes !== undefined) {
+        if (typeof a.maxBytes !== "number" || !Number.isFinite(a.maxBytes) || a.maxBytes < 1) {
+          return bad("saveinstance_bytecode_extract: maxBytes must be a positive finite number");
+        }
+        maxBytes = Math.min(1073741824, Math.floor(a.maxBytes));
+      }
+      let maxExtractions: number | undefined;
+      if (a.maxExtractions !== undefined) {
+        if (typeof a.maxExtractions !== "number" || !Number.isFinite(a.maxExtractions) || a.maxExtractions < 0) {
+          return bad("saveinstance_bytecode_extract: maxExtractions must be a non-negative finite number");
+        }
+        maxExtractions = Math.floor(a.maxExtractions);
+      }
+      if (a.allowPartial !== undefined && typeof a.allowPartial !== "boolean") {
+        return bad("saveinstance_bytecode_extract: allowPartial must be a boolean");
+      }
+      if (a.writeSidecars !== undefined && typeof a.writeSidecars !== "boolean") {
+        return bad("saveinstance_bytecode_extract: writeSidecars must be a boolean");
+      }
+      if (a.returnBytes !== undefined && a.returnBytes !== "none" && a.returnBytes !== "inline") {
+        return bad('saveinstance_bytecode_extract: returnBytes must be "none" or "inline"');
+      }
+      const writeSidecars = a.writeSidecars !== false;
+
+      let correlation: "exportId" | "explicit-path" | "stored-path";
+      let filePath: string;
+      if (exportIdArg !== undefined) {
+        correlation = "exportId";
+        const resolved = await resolveSaveinstanceExportIdSource(exportIdArg, {}, "saveinstance_bytecode_extract");
+        if (!resolved.ok) return resolved.result;
+        filePath = resolved.sourcePath;
+      } else if (sourcePathArg !== undefined) {
+        correlation = "explicit-path";
+        filePath = sourcePathArg;
+      } else {
+        correlation = "stored-path";
+        const vfsRoot = ((exportsVfs as unknown as { rootDir?: string }).rootDir)
+          ?? deps.exportsStoreDir ?? anchoredStateDir();
+        filePath = join(vfsRoot, ...(storedPathArg as string).split("/"));
+      }
+
+      const extracted = await extractSaveinstanceBytecode({
+        filePath,
+        ...(pathFilter !== undefined ? { pathFilter } : {}),
+        ...(bytecodeHash !== undefined ? { bytecodeHash } : {}),
+        ...(maxBytes !== undefined ? { maxBytes } : {}),
+        ...(maxExtractions !== undefined ? { maxExtractions } : {}),
+        allowPartial: a.allowPartial === true,
+        writeSidecars,
+        ...(writeSidecars ? {
+          writeSidecar: async (sidecarPath: string, bytes: Buffer) => {
+            if (typeof exportsVfs.writeBuffer === "function") {
+              await exportsVfs.writeBuffer(sidecarPath, bytes);
+            } else if (typeof exportsVfs.writefile === "function") {
+              await exportsVfs.writefile(sidecarPath, bytes.toString("latin1"));
+            } else {
+              throw new Error("exports VFS has no write surface for bytecode sidecars");
+            }
+          },
+        } : {}),
+        returnBytes: a.returnBytes === "inline" ? "inline" : "none",
+      });
+      return textResult({
+        ok: true,
+        correlation,
+        sourcePath: extracted.sourcePath,
+        ...(correlation === "stored-path" ? { storedPath: storedPathArg } : {}),
+        ...(exportIdArg !== undefined ? { exportId: exportIdArg } : {}),
+        size: extracted.size,
+        sha256: extracted.sha256,
+        complete: extracted.complete,
+        summary: extracted.summary,
+        entries: extracted.entries,
+        ...(extracted.entriesTruncated ? { entriesTruncated: true } : {}),
+        ...(extracted.bytes !== undefined ? { bytes: extracted.bytes } : {}),
+      });
+    } catch (e) {
+      if (isSaveinstanceRetrieveError(e)) {
+        return textResult({
+          ok: false,
+          code: e.reason === "unsupported_format" ? "unsupported_format" : e.code,
           ...(e.reason !== undefined ? { reason: e.reason } : {}),
           error: e.message,
           ...(e.details ?? {}),

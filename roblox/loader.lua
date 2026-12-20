@@ -8061,7 +8061,7 @@ local SI_HARD_MAX_INSTANCES = 1000000
 local SI_DEFAULT_MAX_BYTES = 268435456
 local SI_HARD_MAX_BYTES = 1073741824
 local SI_DEFAULT_TIME_BUDGET_MS = 600000
-local SI_HARD_TIME_BUDGET_MS = 1800000
+local SI_HARD_TIME_BUDGET_MS = 3600000
 local SI_DEFAULT_CHUNK_BYTES = 4194304
 local SI_HARD_CHUNK_BYTES = 16777216
 local SI_JOB_CHUNK_MAX = 2097152
@@ -8967,7 +8967,16 @@ local function siScriptPlaceholder(reason, className, inst)
   local path = ""
   local okP, p = pcall(function() return instancePath(inst) end)
   if okP and type(p) == "string" then path = p end
-  return "--[[\n  saveinstance: source unavailable (reason=" .. reason .. ")\n  class=" .. className .. " path=" .. path .. "\n]]"
+  -- Header-injection sanitize (A2 §2.3): an instance name containing
+  -- "]]" or a newline would terminate the block comment early.
+  local function cleanField(s)
+    s = tostring(s or "")
+    s = string.gsub(s, "\r", " ")
+    s = string.gsub(s, "\n", " ")
+    s = string.gsub(s, "%]%]", "] ]")
+    return s
+  end
+  return "--[[\n  saveinstance: source unavailable (reason=" .. cleanField(reason) .. ")\n  class=" .. cleanField(className) .. " path=" .. cleanField(path) .. "\n]]"
 end
 
 -- Decompiler attribution swap (user requirement): strip up to the first
@@ -9011,6 +9020,20 @@ local function siCaptureScript(inst, className, ctx)
   local function placeholder(reason)
     ctx.scripts.placeholders[reason] = (ctx.scripts.placeholders[reason] or 0) + 1
     if reason == "server_only" then ctx.scripts.serverAbsent = ctx.scripts.serverAbsent + 1 end
+    -- Split timeout reasons (A3 §1.5): timeoutsByReason counts instances
+    -- by final reason here, the single counting point for every
+    -- placeholder emitted below (plain or embedded).
+    if ctx.scripts.timeoutsByReason ~= nil then
+      if reason == "decompile_timeout_budget_exhausted" then
+        ctx.scripts.timeoutsByReason.budget_exhausted = (ctx.scripts.timeoutsByReason.budget_exhausted or 0) + 1
+      elseif reason == "decompile_timeout_alloc_exceeded" then
+        ctx.scripts.timeoutsByReason.alloc_exceeded = (ctx.scripts.timeoutsByReason.alloc_exceeded or 0) + 1
+      elseif reason == "decompile_timeout_orphan_gate" then
+        ctx.scripts.timeoutsByReason.orphan_gate = (ctx.scripts.timeoutsByReason.orphan_gate or 0) + 1
+      elseif reason == "decompile_timeout_race" then
+        ctx.scripts.timeoutsByReason.race = (ctx.scripts.timeoutsByReason.race or 0) + 1
+      end
+    end
     return siScriptPlaceholder(reason, className, inst), "placeholder"
   end
   if ctx.noscripts then return placeholder("noscripts") end
@@ -9020,13 +9043,25 @@ local function siCaptureScript(inst, className, ctx)
   -- getscriptbytecode output, else nil (no dedupe). STALL FIX: the key
   -- computation itself is raced with a bounded timeout in a spawned
   -- thread (a synchronous getscripthash/getscriptbytecode hang froze
-  -- the column with no slice ticks); timed-out key/decompile threads
-  -- are registered as orphans and capped so they cannot pile up and
-  -- starve the scheduler. Cache eviction drops the oldest half instead
-  -- of clearing all (clear-all thrashed below the clone working set).
-  local function pruneOrphans()
-    local orphans = ctx.scriptOrphans
-    if orphans == nil then return 0 end
+  -- the column with no slice ticks); timed-out threads are registered
+  -- as orphans. A3 §1.2: key/fetch races and decompile races use
+  -- SEPARATE orphan pools (cap 4 each) so neither can close the other
+  -- gate; the decompile gate drain-waits (bounded, A3 §1.1) instead of
+  -- placeholder-skipping, and both cache stages run before any gate.
+  -- Cache eviction drops the oldest half instead of clearing all
+  -- (clear-all thrashed below the clone working set).
+  local capturedBc = nil
+  local capturedBcLen = nil
+  local function orphanPoolFor(pool)
+    if pool == "key" then
+      if ctx.scriptOrphansKey == nil then ctx.scriptOrphansKey = {} end
+      return ctx.scriptOrphansKey
+    end
+    if ctx.scriptOrphansDecompile == nil then ctx.scriptOrphansDecompile = {} end
+    return ctx.scriptOrphansDecompile
+  end
+  local function pruneOrphans(pool)
+    local orphans = orphanPoolFor(pool)
     local alive = 0
     for i = 1, #orphans do
       if not orphans[i].done then
@@ -9035,11 +9070,26 @@ local function siCaptureScript(inst, className, ctx)
       end
     end
     for i = alive + 1, #orphans do orphans[i] = nil end
+    -- Episode tracking (A3 §1.1): first >=cap observation opens an
+    -- episode (decompile-pool transitions count orphanGateEpisodes);
+    -- dropping below cap clears it.
+    if ctx.orphanEpisodeSinceMs == nil then ctx.orphanEpisodeSinceMs = {} end
+    local poolName = (pool == "key") and "key" or "decompile"
+    if alive >= 4 then
+      if ctx.orphanEpisodeSinceMs[poolName] == nil then
+        ctx.orphanEpisodeSinceMs[poolName] = osClockMs()
+        if poolName == "decompile" and ctx.scripts ~= nil then
+          ctx.scripts.orphanGateEpisodes = (ctx.scripts.orphanGateEpisodes or 0) + 1
+        end
+      end
+    else
+      ctx.orphanEpisodeSinceMs[poolName] = nil
+    end
     return alive
   end
-  local function raceSpawn(fn, timeoutMs)
+  local function raceSpawn(fn, timeoutMs, pool)
     -- Returns (finished, packedResults) ; on timeout the child keeps
-    -- running as a tracked orphan (done observed via shared state).
+    -- running as a tracked orphan in its pool (done observed via state).
     local state = { done = false, packed = nil }
     local started = spawnThread(function()
       state.packed = packResults(pcall(fn))
@@ -9051,38 +9101,229 @@ local function siCaptureScript(inst, className, ctx)
       ctx.yieldSlice()
     end
     if not state.done then
-      if ctx.scriptOrphans == nil then ctx.scriptOrphans = {} end
-      ctx.scriptOrphans[#ctx.scriptOrphans + 1] = state
+      local orphans = orphanPoolFor(pool)
+      orphans[#orphans + 1] = state
+      if ctx.scripts ~= nil then
+        if pool == "key" then
+          ctx.scripts.orphanPeakKey = math.max(ctx.scripts.orphanPeakKey or 0, #orphans)
+        else
+          ctx.scripts.orphanPeakDecompile = math.max(ctx.scripts.orphanPeakDecompile or 0, #orphans)
+        end
+      end
       return false, nil, state
     end
     return true, state.packed, state
   end
+  local function drainWait(pool)
+    -- Bounded drain-wait (A3 §1.1): 500ms per capture, 5000ms per
+    -- continuous gate-closed episode, drainBudgetRemainingMs per export
+    -- (<=120000, 20% of the effective budget), 250ms hard-budget reserve.
+    -- Returns true when the pool is below cap. Waited time is deducted
+    -- from the export drain budget whenever the loop iterated.
+    if pruneOrphans(pool) < 4 then return true end
+    local poolName = (pool == "key") and "key" or "decompile"
+    if (ctx.drainBudgetRemainingMs or 0) <= 0 then
+      if ctx.drainBudgetCounted == nil then ctx.drainBudgetCounted = {} end
+      local epSince = ctx.orphanEpisodeSinceMs[poolName]
+      if ctx.drainBudgetCounted[poolName] ~= epSince then
+        ctx.drainBudgetCounted[poolName] = epSince
+        ctx.scripts.drainBudgetExhaustedEpisodes = (ctx.scripts.drainBudgetExhaustedEpisodes or 0) + 1
+      end
+      return false
+    end
+    local now0 = osClockMs()
+    local episodeSince = ctx.orphanEpisodeSinceMs[poolName] or now0
+    local deadline = math.min(now0 + 500, episodeSince + 5000, now0 + (ctx.drainBudgetRemainingMs or 0), (ctx.startMs or 0) + (ctx.timeBudgetMs or 0) - 250)
+    local waitStartMs = now0
+    local iterated = false
+    while pruneOrphans(pool) >= 4 and osClockMs() < deadline do
+      iterated = true
+      ctx.yieldSlice()
+    end
+    if iterated then
+      local waitedMs = osClockMs() - waitStartMs
+      ctx.drainBudgetRemainingMs = (ctx.drainBudgetRemainingMs or 0) - waitedMs
+      ctx.scripts.drainWaits = (ctx.scripts.drainWaits or 0) + 1
+      ctx.scripts.drainWaitMsTotal = (ctx.scripts.drainWaitMsTotal or 0) + waitedMs
+      ctx.scripts.drainWaitMsMax = math.max(ctx.scripts.drainWaitMsMax or 0, waitedMs)
+    end
+    return pruneOrphans(pool) < 4
+  end
+  local function computeBcMd5(bc)
+    -- md5 hex of bytecode via probe-proven crypt.hash (A2 §3.5): accepts
+    -- a 32-hex result or a 16-raw-byte result (normalized to hex); the
+    -- (bc, "md5") shape is tried first, then the no-algo default shape.
+    if type(bc) ~= "string" or bc == "" then return nil end
+    if ctx.cryptHashFn == nil or not ctx.cryptHashWorks then return nil end
+    local okH, h = pcall(ctx.cryptHashFn, bc, "md5")
+    if not (okH and type(h) == "string" and h ~= "") then
+      local okH2, h2 = pcall(ctx.cryptHashFn, bc)
+      if okH2 and type(h2) == "string" and h2 ~= "" then h = h2 else h = nil end
+    end
+    if type(h) ~= "string" then return nil end
+    if #h == 32 and string.match(h, "^[0-9a-fA-F]+$") ~= nil then return string.lower(h) end
+    if #h == 16 then
+      local parts = {}
+      for i = 1, 16 do parts[i] = string.format("%02x", string.byte(h, i)) end
+      return table.concat(parts)
+    end
+    return nil
+  end
+  local function sampleDecompileDuration(ms)
+    if ctx.decompileDurationsMs == nil then ctx.decompileDurationsMs = {} end
+    ctx.decompileDurationsMs[#ctx.decompileDurationsMs + 1] = math.floor(ms)
+  end
+  local function captureBcOnce()
+    -- Capture bytecode exactly once per capture (A3 §2.2): reuse the key
+    -- race's retained fetch when present; else one raced
+    -- getscriptbytecode on the KEY pool (250ms, skipped at pool >= 4).
+    -- Presence is not callable: the fetch is pcall-wrapped and proven by
+    -- a string result with length > 0 (probe-once ctx.bytecodeFnWorks).
+    if capturedBc ~= nil then return true end
+    if ctx.bytecodeFn == nil then return false end
+    if pruneOrphans("key") >= 4 then
+      ctx.scripts.bytecodeSkippedOrphanGate = (ctx.scripts.bytecodeSkippedOrphanGate or 0) + 1
+      return false
+    end
+    local finishedBc, packedBc = raceSpawn(function()
+      local okBc, bc = pcall(ctx.bytecodeFn, inst)
+      if not okBc or type(bc) ~= "string" or #bc == 0 then return nil end
+      return bc
+    end, 250, "key")
+    if not finishedBc then
+      ctx.scripts.bytecodeFetchTimeouts = (ctx.scripts.bytecodeFetchTimeouts or 0) + 1
+      return false
+    end
+    if packedBc ~= nil and packedBc[1] == true and type(packedBc[2]) == "string" and #packedBc[2] > 0 then
+      capturedBc = packedBc[2]
+      capturedBcLen = #capturedBc
+      ctx.bytecodeFnWorks = true
+      return true
+    end
+    return false
+  end
+  local function siEmbedBcPlaceholder(reason)
+    -- Embedded-bytecode placeholder (A2 §2/§5, exact roblox-mcp-bc-b64/v1
+    -- contract): base64 body wrapped at 76 chars (alphabet has no "]",
+    -- so the block comment can never terminate early), md5+len header
+    -- for host-side verify-before-trust extraction. Caller guarantees
+    -- ctx.saveBytecode; embed also requires remainingMs > 0 and a
+    -- probe-proven md5. Separate bounded b64 cache keyed by md5hex --
+    -- never ctx.scriptDedupe (32MiB source cache must not thrash).
+    if not ctx.saveBytecode then return nil end
+    if capturedBc == nil then return nil end
+    local remainingMsNow = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
+    if remainingMsNow <= 0 then return nil end
+    local md5hex = computeBcMd5(capturedBc)
+    if md5hex == nil then return nil end
+    if ctx.bcB64Cache == nil then ctx.bcB64Cache = {} end
+    local b64 = ctx.bcB64Cache[md5hex]
+    if b64 ~= nil then
+      ctx.scripts.bytecodeDedupeHits = (ctx.scripts.bytecodeDedupeHits or 0) + 1
+    else
+      if ctx.bcB64Fn == nil then return nil end
+      local encStartMs = osClockMs()
+      local okE, enc = pcall(ctx.bcB64Fn, capturedBc)
+      ctx.scripts.bytecodeEncodeMs = (ctx.scripts.bytecodeEncodeMs or 0) + (osClockMs() - encStartMs)
+      if not okE or type(enc) ~= "string" then
+        ctx.scripts.bytecodeEncodeFailures = (ctx.scripts.bytecodeEncodeFailures or 0) + 1
+        return nil
+      end
+      b64 = enc
+      ctx.bcB64Cache[md5hex] = b64
+      if ctx.bcB64Order == nil then ctx.bcB64Order = {} end
+      ctx.bcB64Order[#ctx.bcB64Order + 1] = md5hex
+      local cachedCount = #ctx.bcB64Order - (ctx.bcB64Head or 1) + 1
+      if cachedCount >= 8192 then
+        local dropTo = (ctx.bcB64Head or 1) + math.floor(cachedCount / 2)
+        for oi = (ctx.bcB64Head or 1), dropTo - 1 do
+          local victim = ctx.bcB64Order[oi]
+          if victim ~= nil and victim ~= md5hex then ctx.bcB64Cache[victim] = nil end
+        end
+        ctx.bcB64Head = dropTo
+      end
+      ctx.scripts.bytecodeCaptured = (ctx.scripts.bytecodeCaptured or 0) + 1
+      ctx.scripts.bytecodeBytes = (ctx.scripts.bytecodeBytes or 0) + #capturedBc
+    end
+    local path = ""
+    local okP, p = pcall(function() return instancePath(inst) end)
+    if okP and type(p) == "string" then path = p end
+    local function cleanField(s)
+      s = tostring(s or "")
+      s = string.gsub(s, "\r", " ")
+      s = string.gsub(s, "\n", " ")
+      s = string.gsub(s, "%]%]", "] ]")
+      return s
+    end
+    local bodyParts = {}
+    for bi = 1, #b64, 76 do
+      bodyParts[#bodyParts + 1] = string.sub(b64, bi, bi + 75)
+    end
+    ctx.scripts.bytecodeInstances = (ctx.scripts.bytecodeInstances or 0) + 1
+    return "--[[\n  saveinstance: source unavailable (reason=" .. cleanField(reason) .. ")\n  class=" .. cleanField(className) .. " path=" .. cleanField(path) .. "\n  bytecode-format: roblox-mcp-bc-b64/v1\n  bytecode-hash-alg: md5\n  bytecode-hash: b:" .. md5hex .. "\n  bytecode-len: " .. tostring(#capturedBc) .. "\n  bytecode-data:\n" .. table.concat(bodyParts, "\n") .. "\n]]"
+  end
+  local function negativeStore(key, entry)
+    -- Negative cache (A3 §1.4): metadata only (reason + bc hash/len,
+    -- never bytecode bytes), count-capped at 8192 with oldest-half
+    -- eviction on its own order/head -- separate from the 32MiB source
+    -- cache so failures can never evict real decompiled sources.
+    if ctx.scriptNegative == nil then ctx.scriptNegative = {} end
+    if ctx.scriptNegativeOrder == nil then ctx.scriptNegativeOrder = {} end
+    if ctx.scriptNegative[key] == nil then
+      ctx.scriptNegativeOrder[#ctx.scriptNegativeOrder + 1] = key
+      local cachedCount = #ctx.scriptNegativeOrder - (ctx.scriptNegativeHead or 1) + 1
+      if cachedCount >= 8192 then
+        local dropTo = (ctx.scriptNegativeHead or 1) + math.floor(cachedCount / 2)
+        for oi = (ctx.scriptNegativeHead or 1), dropTo - 1 do
+          local victim = ctx.scriptNegativeOrder[oi]
+          if victim ~= nil then ctx.scriptNegative[victim] = nil end
+        end
+        ctx.scriptNegativeHead = dropTo
+      end
+    end
+    ctx.scriptNegative[key] = entry
+    ctx.scripts.negativeStores = (ctx.scripts.negativeStores or 0) + 1
+  end
   local dedupeKey = nil
   if ctx.scriptHashFn ~= nil or (ctx.bytecodeFn ~= nil and ctx.cryptHashFn ~= nil) then
     local keyTimeoutMs = math.min(250, ctx.perScriptTimeoutMs or SI_DEFAULT_SCRIPT_TIMEOUT_MS)
-    if pruneOrphans() < 4 then
+    -- Key stage (A3 §1.2): races on the KEY pool only. At key-pool >= 4
+    -- the key is simply nil (keySkippedOrphanGate) -- never a placeholder
+    -- from this stage, and decompile orphans can no longer deny the
+    -- cache lookup. The bytecode+hash fallback's bc0 is RETAINED in
+    -- capturedBc for template verify, the retry ladder, and embedding.
+    if pruneOrphans("key") >= 4 then
+      ctx.scripts.keySkippedOrphanGate = (ctx.scripts.keySkippedOrphanGate or 0) + 1
+    else
       local finished, packedKey = raceSpawn(function()
         if ctx.scriptHashFn ~= nil then
           local okH, h = pcall(ctx.scriptHashFn, inst)
           if okH and (type(h) == "string" or type(h) == "number") and tostring(h) ~= "" then
-            return "h:" .. tostring(h)
+            return "h:" .. tostring(h), nil
           end
         end
         if ctx.bytecodeFn ~= nil and ctx.cryptHashFn ~= nil then
           local okBc0, bc0 = pcall(ctx.bytecodeFn, inst)
-          if okBc0 and type(bc0) == "string" and bc0 ~= "" then
+          if okBc0 and type(bc0) == "string" and #bc0 > 0 then
             local okH2, h2 = pcall(ctx.cryptHashFn, bc0, "md5")
             if not (okH2 and type(h2) == "string" and h2 ~= "") then
               local okH3, h3 = pcall(ctx.cryptHashFn, bc0)
               if okH3 and type(h3) == "string" and h3 ~= "" then h2 = h3 else h2 = nil end
             end
-            if type(h2) == "string" and h2 ~= "" then return "b:" .. h2 end
+            if type(h2) == "string" and h2 ~= "" then return "b:" .. h2, bc0 end
           end
         end
-        return nil
-      end, keyTimeoutMs)
-      if finished and packedKey ~= nil and packedKey[1] == true and type(packedKey[2]) == "string" then
+        return nil, nil
+      end, keyTimeoutMs, "key")
+      if not finished then
+        ctx.scripts.keyRaceTimeouts = (ctx.scripts.keyRaceTimeouts or 0) + 1
+      elseif packedKey ~= nil and packedKey[1] == true and type(packedKey[2]) == "string" then
         dedupeKey = packedKey[2]
+        if type(packedKey[3]) == "string" and #packedKey[3] > 0 then
+          capturedBc = packedKey[3]
+          capturedBcLen = #capturedBc
+          ctx.bytecodeFnWorks = true
+        end
       end
     end
   end
@@ -9092,6 +9333,31 @@ local function siCaptureScript(inst, className, ctx)
       ctx.scripts.decompiled = ctx.scripts.decompiled + 1
       ctx.scripts.dedupHits = (ctx.scripts.dedupHits or 0) + 1
       return cachedSrc, "decompiled"
+    end
+  end
+  -- Negative-cache hit (A3 §1.4): a clone of a known-failed unique
+  -- regenerates its per-instance placeholder with the stored reason and
+  -- NO decompile race (one key race + at most one bytecode refetch for
+  -- embedding). Runs before template/budget/gate stages, so a closed
+  -- decompile gate can never placeholder a known-failed clone either.
+  if dedupeKey ~= nil and ctx.scriptNegative ~= nil then
+    local negEntry = ctx.scriptNegative[dedupeKey]
+    if negEntry ~= nil then
+      ctx.scripts.negativeHits = (ctx.scripts.negativeHits or 0) + 1
+      local negText, negKind = placeholder(negEntry.reason)
+      if ctx.saveBytecode then
+        if capturedBc == nil then captureBcOnce() end
+        if capturedBc ~= nil then
+          local negMd5 = computeBcMd5(capturedBc)
+          if negEntry.bcHash ~= nil and negMd5 ~= nil and negMd5 ~= negEntry.bcHash then
+            ctx.scripts.bytecodeFetchTimeouts = (ctx.scripts.bytecodeFetchTimeouts or 0) + 1
+          else
+            local embText = siEmbedBcPlaceholder(negEntry.reason)
+            if embText ~= nil then return embText, "placeholder" end
+          end
+        end
+      end
+      return negText, negKind
     end
   end
   -- Template dedupe (placeholder fix): per-player clones share a relative
@@ -9118,7 +9384,15 @@ local function siCaptureScript(inst, className, ctx)
     return className .. "|" .. table.concat(parts, "/")
   end
   local function siFetchBcIdentity()
-    if ctx.bytecodeFn == nil or pruneOrphans() >= 4 then return nil, nil end
+    -- Reuse bytecode retained by the key race (A3 §1.2) instead of
+    -- refetching; otherwise one raced fetch on the KEY pool (250ms,
+    -- skipped at pool >= 4 -> templateSkippedOrphanGate, no drain).
+    if capturedBc ~= nil then return capturedBcLen, computeBcMd5(capturedBc) end
+    if ctx.bytecodeFn == nil then return nil, nil end
+    if pruneOrphans("key") >= 4 then
+      ctx.scripts.templateSkippedOrphanGate = (ctx.scripts.templateSkippedOrphanGate or 0) + 1
+      return nil, nil
+    end
     local finishedBc, packedBc = raceSpawn(function()
       local okBc, bc = pcall(ctx.bytecodeFn, inst)
       if not okBc or type(bc) ~= "string" then return nil, nil end
@@ -9126,9 +9400,16 @@ local function siCaptureScript(inst, className, ctx)
       if ctx.cryptHashWorks and ctx.cryptHashFn ~= nil then
         local okH, hv = pcall(ctx.cryptHashFn, bc, "md5")
         if okH and type(hv) == "string" and hv ~= "" then h = hv end
+        if type(h) == "string" and #h == 16 then
+          local hp = {}
+          for hi = 1, 16 do hp[hi] = string.format("%02x", string.byte(h, hi)) end
+          h = table.concat(hp)
+        elseif type(h) == "string" and #h == 32 then
+          h = string.lower(h)
+        end
       end
       return #bc, h
-    end, 250)
+    end, 250, "key")
     if finishedBc and packedBc ~= nil and packedBc[1] == true then
       return packedBc[2], packedBc[3]
     end
@@ -9141,121 +9422,242 @@ local function siCaptureScript(inst, className, ctx)
     and not (ctx.scriptTemplateUnsafe ~= nil and ctx.scriptTemplateUnsafe[templateKey]) then
     local meta = ctx.scriptTemplateMeta[templateKey]
     local cachedTpl = ctx.scriptDedupe[templateCacheKey]
-    if meta ~= nil and cachedTpl ~= nil and type(meta.bcLen) == "number" and meta.bcLen > 0 then
-      candBcLen, candBcHash = siFetchBcIdentity()
-      if candBcLen ~= nil then
-        if candBcLen == meta.bcLen and (meta.bcHash == nil or candBcHash == nil or candBcHash == meta.bcHash) then
+    if meta ~= nil and cachedTpl ~= nil then
+      -- Template demotion (A3 §1.9): place-root singletons (99.97% at
+      -- place scale) skip the stage entirely; the second sighting of a
+      -- key engages verification. Verify is MANDATORY-HASH: the old
+      -- length-only pass (either hash nil) is abolished.
+      if ctx.scriptTemplateSeen == nil then ctx.scriptTemplateSeen = {} end
+      ctx.scriptTemplateSeen[templateKey] = (ctx.scriptTemplateSeen[templateKey] or 0) + 1
+      local templateSeenCount = ctx.scriptTemplateSeen[templateKey]
+      if ctx.isPlace and templateSeenCount < 2 then
+        ctx.scripts.templateSkippedDemoted = (ctx.scripts.templateSkippedDemoted or 0) + 1
+      else
+        candBcLen, candBcHash = siFetchBcIdentity()
+        if candBcLen ~= nil and meta.bcHash ~= nil and candBcHash ~= nil and candBcHash == meta.bcHash then
           ctx.scripts.decompiled = ctx.scripts.decompiled + 1
           ctx.scripts.templateHits = (ctx.scripts.templateHits or 0) + 1
           return cachedTpl, "decompiled"
         end
-        if ctx.scriptTemplateUnsafe == nil then ctx.scriptTemplateUnsafe = {} end
-        ctx.scriptTemplateUnsafe[templateKey] = true
+        if candBcLen ~= nil then
+          if ctx.scriptTemplateUnsafe == nil then ctx.scriptTemplateUnsafe = {} end
+          ctx.scriptTemplateUnsafe[templateKey] = true
+        end
       end
     end
   end
-  -- Per-script timeout budget allocation: share the remaining export
-  -- timeBudget across the estimated remaining scripts. STALL FIX: the
-  -- old 25ms floor made virtually every decompile race out, spawning
-  -- orphan threads that piled up and starved the scheduler. Now:
-  -- viable floor 200ms (typical Frost decompile is tens of ms); when
-  -- the remaining share falls below 20ms/script the budget is honestly
-  -- exhausted -> counted placeholder WITHOUT spawning (never hang:
-  -- a completed export with placeholders beats a stall). Dedupe hits
-  -- above do not consume budget, so clone-heavy collections mostly
-  -- take the fast path and keep the full allocation for uniques.
-  local budgetTimeoutMs = ctx.perScriptTimeoutMs or SI_DEFAULT_SCRIPT_TIMEOUT_MS
+  -- Per-script timeout budget allocation (A3 §1.6): fair-share allocMs
+  -- over the attempt-based estimator; rung-1 cap1 = min(1000, callerCap)
+  -- floor when allocMs is below it -- a smaller caller cap always wins
+  -- (the old max(200, allocMs) override silently raised sub-200ms caps
+  -- and replaced 3000ms caller caps with 200ms at place scale), and a
+  -- known-large (>64KiB captured) script gets a 2000ms floor when the
+  -- caller cap allows. Cache stages above already ran, so budget/gate
+  -- placeholders here can never deny a cache-servable clone.
+  local callerCap = ctx.perScriptTimeoutMs or SI_DEFAULT_SCRIPT_TIMEOUT_MS
+  local cap1 = callerCap
   do
     local remainingMs = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
     local remainingScripts = (ctx.expectedScripts or 0) - ctx.scripts.total + 1
     if remainingScripts < 1 then remainingScripts = 1 end
-    -- Allocate by estimated UNIQUE remaining sources (observed unique
-    -- ratio), not instances: clone hits are near-free, so fair-share per
-    -- instance starves real uniques (placeholder fix).
+    -- Allocate by estimated UNIQUE remaining sources (observed attempted
+    -- ratio, A3 §1.7), not instances or successes: a failure streak can
+    -- no longer collapse the ratio and inflate the cap to 3000ms/script.
     local captures = ctx.scripts.total or 1
     local ratio = 1
     if captures > 16 then
-      ratio = (ctx.scripts.uniquesSeen or 0) / captures
+      ratio = (ctx.scripts.attempted or 0) / captures
       if ratio < 0.02 then ratio = 0.02 end
       if ratio > 1 then ratio = 1 end
     end
     local remainingUniques = math.max(1, math.floor(remainingScripts * ratio))
     if remainingMs <= 0 then
       if className == "Script" then return placeholder("server_only") end
-      return placeholder("decompile_timeout")
+      return placeholder("decompile_timeout_budget_exhausted")
     end
     local allocMs = math.floor(remainingMs / remainingUniques)
-    -- NOTE: no allocMs<20 early skip: fair-share at column start is
-    -- ~13ms (600s/45k) which would placeholder-skip every module even
-    -- though dedupe makes clones cost ~key-time only. The 200ms floor
-    -- below plus the remainingMs<=0 cutoff bounds total time honestly:
-    -- uniques decompile for real, clones hit cache, and once the hard
-    -- budget is consumed the rest degrade to counted placeholders.
-    if allocMs < budgetTimeoutMs then budgetTimeoutMs = math.max(200, allocMs) end
+    local floor1 = math.min(1000, callerCap)
+    if allocMs < floor1 then cap1 = floor1 else cap1 = math.min(allocMs, callerCap) end
+    if capturedBcLen ~= nil and capturedBcLen > 65536 then
+      cap1 = math.min(math.max(cap1, 2000), callerCap)
+    end
+    if remainingMs < cap1 then
+      if className == "Script" then return placeholder("server_only") end
+      return placeholder("decompile_timeout_alloc_exceeded")
+    end
   end
-  if pruneOrphans() >= 4 then
+  if not drainWait("decompile") then
     if className == "Script" then return placeholder("server_only") end
-    return placeholder("decompile_timeout")
+    return placeholder("decompile_timeout_orphan_gate")
+  end
+  -- Attempt-based estimator (A3 §1.7): count distinct attempted uniques
+  -- BEFORE rung 1 spawns -- once per first-seen dedupeKey, once per
+  -- keyless capture (no set possible; conservative).
+  if dedupeKey ~= nil then
+    if ctx.scriptAttemptedKeys == nil then ctx.scriptAttemptedKeys = {} end
+    if not ctx.scriptAttemptedKeys[dedupeKey] then
+      ctx.scriptAttemptedKeys[dedupeKey] = true
+      ctx.scripts.attempted = (ctx.scripts.attempted or 0) + 1
+    end
+  else
+    ctx.scripts.attempted = (ctx.scripts.attempted or 0) + 1
   end
   local decompileFn = ctx.decompileFn
   if decompileFn ~= nil then
-    local finished, packed = raceSpawn(function()
-      return decompileFn(inst)
-    end, budgetTimeoutMs)
-    if finished then
-      if packed ~= nil and packed[1] == true and type(packed[2]) == "string" and not siLooksLikeDecompileError(packed[2]) then
-        ctx.scripts.decompiled = ctx.scripts.decompiled + 1
-        ctx.scripts.uniquesSeen = (ctx.scripts.uniquesSeen or 0) + 1
-        local srcOut = siSwapDecompilerHeader(packed[2])
-        -- Shared bounded cache (hash + template entries), 32MiB cap sized
-        -- to the unique working set (~3.3k uniques/11.7MB live-measured),
-        -- oldest-first eviction via insertion-order head pointer: never
-        -- wholesale-clear on the clone path.
-        local function siStoreCache(cacheKey)
-          local capBytes = 33554432
-          if #srcOut > capBytes then return end
-          if ctx.scriptDedupe[cacheKey] == nil then
-            if ctx.scriptDedupeOrder == nil then ctx.scriptDedupeOrder = {} end
-            ctx.scriptDedupeOrder[#ctx.scriptDedupeOrder + 1] = cacheKey
-            ctx.scriptDedupeBytes = (ctx.scriptDedupeBytes or 0) + #srcOut
+    -- Retry ladder (A3 §2.2): rung1 decompile(inst) at cap1; on TIMEOUT
+    -- only, capture bytecode once, then rung2 at 1s->3s ceiling and
+    -- rung3 at min(callerCap, 10s) when the caller cap unlocks them,
+    -- each gated on remainingMs > cap and a successful drain-wait.
+    -- A race that FINISHES with error/non-string/error-string is final
+    -- (decompile_failed, no further rungs). Bytecode overload honesty:
+    -- decompile(bytecode) is per-executor variance, never assumed -- a
+    -- rung-2/3 bytecode-mode race finishing <50ms with error/string
+    -- increments bytecodeRetryUnsupported; at 3 the breaker flips the
+    -- export to decompile(inst) for all later attempts. A timeout in
+    -- bytecode-mode proves nothing and does not trip the breaker.
+    local cap2 = 0
+    if callerCap > 1000 then cap2 = math.min(3000, callerCap) end
+    local cap3 = 0
+    if callerCap > 3000 then cap3 = math.min(callerCap, 10000) end
+    local rungCaps = { cap1, cap2, cap3 }
+    local packed = nil
+    local succeeded = false
+    local finalReason = nil
+    local finalStoreNegative = true
+    for rung = 1, 3 do
+      local rungCap = rungCaps[rung]
+      if rungCap <= 0 then
+        if rung == 1 then finalReason = "decompile_timeout_race" end
+        break
+      end
+      if rung > 1 then
+        local remainingNow = (ctx.timeBudgetMs or 0) - (osClockMs() - (ctx.startMs or osClockMs()))
+        if remainingNow <= rungCap then
+          finalReason = "decompile_timeout_alloc_exceeded"
+          finalStoreNegative = false
+          break
+        end
+        if not drainWait("decompile") then
+          finalReason = "decompile_timeout_orphan_gate"
+          finalStoreNegative = false
+          break
+        end
+      end
+      local useBc = false
+      local decompileArg = inst
+      if rung > 1 and capturedBc ~= nil and not ctx.bcRetryUnsupported then
+        useBc = true
+        decompileArg = capturedBc
+      end
+      if useBc then ctx.scripts.bytecodeRetryAttempts = (ctx.scripts.bytecodeRetryAttempts or 0) + 1 end
+      ctx.scripts.attemptsTotal = (ctx.scripts.attemptsTotal or 0) + 1
+      if ctx.scripts.attemptsByRung ~= nil then
+        ctx.scripts.attemptsByRung[rung] = (ctx.scripts.attemptsByRung[rung] or 0) + 1
+      end
+      local raceStartMs = osClockMs()
+      local finished, packedRung = raceSpawn(function()
+        return decompileFn(decompileArg)
+      end, rungCap, "decompile")
+      if finished then
+        local raceDurMs = osClockMs() - raceStartMs
+        sampleDecompileDuration(raceDurMs)
+        if packedRung ~= nil and packedRung[1] == true and type(packedRung[2]) == "string" and not siLooksLikeDecompileError(packedRung[2]) then
+          if ctx.scripts.successesByRung ~= nil then
+            ctx.scripts.successesByRung[rung] = (ctx.scripts.successesByRung[rung] or 0) + 1
           end
-          ctx.scriptDedupe[cacheKey] = srcOut
-          while (ctx.scriptDedupeBytes or 0) > capBytes do
-            local head = ctx.scriptDedupeHead or 1
-            local victim = ctx.scriptDedupeOrder[head]
-            if victim == nil then break end
-            ctx.scriptDedupeHead = head + 1
-            local vlen = ctx.scriptDedupe[victim]
-            if vlen ~= nil and victim ~= cacheKey then
-              ctx.scriptDedupeBytes = ctx.scriptDedupeBytes - #vlen
-              ctx.scriptDedupe[victim] = nil
-              if string.sub(victim, 1, 2) == "t:" and ctx.scriptTemplateMeta ~= nil then
-                ctx.scriptTemplateMeta[string.sub(victim, 3)] = nil
-              end
+          if useBc then
+            ctx.scripts.bytecodeRetrySuccess = (ctx.scripts.bytecodeRetrySuccess or 0) + 1
+          end
+          packed = packedRung
+          succeeded = true
+          break
+        end
+        if useBc and raceDurMs < 50 then
+          ctx.scripts.bytecodeRetryUnsupported = (ctx.scripts.bytecodeRetryUnsupported or 0) + 1
+          if ctx.scripts.bytecodeRetryUnsupported >= 3 then ctx.bcRetryUnsupported = true end
+        end
+        finalReason = "decompile_failed"
+        break
+      end
+      ctx.decompileCensoredTimeouts = (ctx.decompileCensoredTimeouts or 0) + 1
+      finalReason = "decompile_timeout_race"
+      if rung == 1 then captureBcOnce() end
+    end
+    if succeeded and packed ~= nil then
+      ctx.scripts.decompiled = ctx.scripts.decompiled + 1
+      ctx.scripts.uniquesSeen = (ctx.scripts.uniquesSeen or 0) + 1
+      local srcOut = siSwapDecompilerHeader(packed[2])
+      -- Shared bounded cache (hash + template entries), 32MiB cap sized
+      -- to the unique working set (~3.3k uniques/11.7MB live-measured),
+      -- oldest-first eviction via insertion-order head pointer: never
+      -- wholesale-clear on the clone path.
+      local function siStoreCache(cacheKey)
+        local capBytes = 33554432
+        if #srcOut > capBytes then return end
+        if ctx.scriptDedupe[cacheKey] == nil then
+          if ctx.scriptDedupeOrder == nil then ctx.scriptDedupeOrder = {} end
+          ctx.scriptDedupeOrder[#ctx.scriptDedupeOrder + 1] = cacheKey
+          ctx.scriptDedupeBytes = (ctx.scriptDedupeBytes or 0) + #srcOut
+        end
+        ctx.scriptDedupe[cacheKey] = srcOut
+        while (ctx.scriptDedupeBytes or 0) > capBytes do
+          local head = ctx.scriptDedupeHead or 1
+          local victim = ctx.scriptDedupeOrder[head]
+          if victim == nil then break end
+          ctx.scriptDedupeHead = head + 1
+          local vlen = ctx.scriptDedupe[victim]
+          if vlen ~= nil and victim ~= cacheKey then
+            ctx.scriptDedupeBytes = ctx.scriptDedupeBytes - #vlen
+            ctx.scriptDedupe[victim] = nil
+            if string.sub(victim, 1, 2) == "t:" and ctx.scriptTemplateMeta ~= nil then
+              ctx.scriptTemplateMeta[string.sub(victim, 3)] = nil
             end
           end
         end
-        if dedupeKey ~= nil and ctx.scriptDedupe ~= nil then
-          siStoreCache(dedupeKey)
-        end
-        if ctx.scriptDedupe ~= nil and not (ctx.scriptTemplateUnsafe ~= nil and ctx.scriptTemplateUnsafe[templateKey]) then
-          local storeBcLen, storeBcHash = candBcLen, candBcHash
-          if storeBcLen == nil then
-            storeBcLen, storeBcHash = siFetchBcIdentity()
-          end
-          if type(storeBcLen) == "number" and storeBcLen > 0 then
-            if ctx.scriptTemplateMeta == nil then ctx.scriptTemplateMeta = {} end
-            ctx.scriptTemplateMeta[templateKey] = { bcLen = storeBcLen, bcHash = storeBcHash }
-            siStoreCache(templateCacheKey)
-          end
-        end
-        return srcOut, "decompiled"
       end
-    else
-      return placeholder("decompile_timeout")
+      if dedupeKey ~= nil and ctx.scriptDedupe ~= nil then
+        siStoreCache(dedupeKey)
+      end
+      if ctx.scriptDedupe ~= nil and not (ctx.scriptTemplateUnsafe ~= nil and ctx.scriptTemplateUnsafe[templateKey]) then
+        local storeBcLen, storeBcHash = candBcLen, candBcHash
+        if storeBcLen == nil then
+          storeBcLen, storeBcHash = siFetchBcIdentity()
+        end
+        -- Mandatory-hash store (A3 §1.9): template meta/cache entries are
+        -- written only when a bytecode hash was proven this capture.
+        if type(storeBcLen) == "number" and storeBcLen > 0 and storeBcHash ~= nil then
+          if ctx.scriptTemplateMeta == nil then ctx.scriptTemplateMeta = {} end
+          ctx.scriptTemplateMeta[templateKey] = { bcLen = storeBcLen, bcHash = storeBcHash }
+          siStoreCache(templateCacheKey)
+        end
+      end
+      return srcOut, "decompiled"
     end
-    if className == "Script" then return placeholder("server_only") end
-    return placeholder("decompile_failed")
+    -- Final failure: negative-store (hash-keyed only; gate/alloc stops
+    -- store nothing so the next clone retries fresh), then embed
+    -- bytecode when saveBytecodeIfNoDecompile opted in (A3 §1.10) --
+    -- this is the path that makes the old :10941 flag inertness gone:
+    -- embed works WITH a decompiler present, on failure only.
+    -- bytecodeMode's raw-bytecode-as-Source path below is unchanged and
+    -- remains the only counter for scripts.bytecodeStored.
+    if finalReason == nil then finalReason = "decompile_timeout_race" end
+    if className == "Script" and (finalReason == "decompile_failed" or finalReason == "decompile_timeout_alloc_exceeded" or finalReason == "decompile_timeout_orphan_gate") then
+      return placeholder("server_only")
+    end
+    if finalStoreNegative then
+      if dedupeKey ~= nil then
+        negativeStore(dedupeKey, { reason = finalReason, bcHash = computeBcMd5(capturedBc), bcLen = capturedBcLen })
+      else
+        ctx.scripts.negativeSkippedNoKey = (ctx.scripts.negativeSkippedNoKey or 0) + 1
+      end
+    end
+    local finalText, finalKind = placeholder(finalReason)
+    if ctx.saveBytecode then
+      if capturedBc == nil then captureBcOnce() end
+      local embText = siEmbedBcPlaceholder(finalReason)
+      if embText ~= nil then return embText, "placeholder" end
+    end
+    return finalText, finalKind
   end
   if ctx.bytecodeMode and ctx.bytecodeFn ~= nil then
     local okBc, bc = pcall(ctx.bytecodeFn, inst)
@@ -10483,6 +10885,21 @@ local function siRunBuiltin(ctx)
     for i = #childRecs, 1, -1 do stack[#stack + 1] = childRecs[i] end
   end
   ctx.records = records
+  -- Post-enumeration budget rescale (A3 §1.8): expectedScripts is exact
+  -- now. Auto-sentinel budgets (omitted or exactly 600000) scale to
+  -- estUniques x 250ms clamped at the 3600000 hard cap; any other
+  -- explicit budget is honored verbatim. Drain budget derives from the
+  -- EFFECTIVE budget at this same point.
+  ctx.timeBudgetRequestedMs = ctx.timeBudgetMs
+  if ctx.budgetAuto and (ctx.expectedScripts or 0) > 0 then
+    local estUniques = math.ceil(ctx.expectedScripts * 0.68)
+    local scaledMs = estUniques * 250
+    if scaledMs > ctx.timeBudgetMs then
+      ctx.timeBudgetMs = math.min(scaledMs, SI_HARD_TIME_BUDGET_MS)
+      ctx.scripts.budgetRescaled = true
+    end
+  end
+  ctx.drainBudgetRemainingMs = math.min(120000, math.floor(0.2 * ctx.timeBudgetMs))
   ctx.progressDone = #records
   siProgress(ctx, "enumerate")
   ctx.progressPhase = "serialize"
@@ -10938,6 +11355,42 @@ local function siRunBuiltin(ctx)
     complete = false
   end
   if ctx.skipped.attributes > 0 then complete = false end
+  -- Envelope finalization (A3 §1.5/§1.6): duration histogram percentiles
+  -- computed once at envelope build (nearest-rank over finished-race
+  -- samples; timed-out races are censoredTimeouts, excluded), and the
+  -- orphanSkipped/budgetSkipped mirrors derived from timeoutsByReason
+  -- (single source of truth, no drift).
+  do
+    local samples = ctx.decompileDurationsMs or {}
+    table.sort(samples)
+    local buckets = { le25 = 0, le100 = 0, le250 = 0, le500 = 0, le1000 = 0, le3000 = 0, gt3000 = 0 }
+    for si = 1, #samples do
+      local v = samples[si]
+      if v <= 25 then buckets.le25 = buckets.le25 + 1
+      elseif v <= 100 then buckets.le100 = buckets.le100 + 1
+      elseif v <= 250 then buckets.le250 = buckets.le250 + 1
+      elseif v <= 500 then buckets.le500 = buckets.le500 + 1
+      elseif v <= 1000 then buckets.le1000 = buckets.le1000 + 1
+      elseif v <= 3000 then buckets.le3000 = buckets.le3000 + 1
+      else buckets.gt3000 = buckets.gt3000 + 1 end
+    end
+    local hist = { count = #samples, censoredTimeouts = ctx.decompileCensoredTimeouts or 0, buckets = buckets }
+    if #samples > 0 then
+      local function pct(p)
+        local idx = math.ceil(p / 100 * #samples)
+        if idx < 1 then idx = 1 end
+        if idx > #samples then idx = #samples end
+        return samples[idx]
+      end
+      hist.p50Ms = pct(50)
+      hist.p95Ms = pct(95)
+      hist.p99Ms = pct(99)
+    end
+    ctx.scripts.decompileDurationHistogram = hist
+    local tbr = ctx.scripts.timeoutsByReason or {}
+    ctx.scripts.orphanSkipped = tbr.orphan_gate or 0
+    ctx.scripts.budgetSkipped = (tbr.alloc_exceeded or 0) + (tbr.budget_exhausted or 0)
+  end
   local result = {
     ok = true,
     exportId = ctx.exportId,
@@ -10965,6 +11418,7 @@ local function siRunBuiltin(ctx)
       maxInstances = ctx.maxInstances,
       maxBytes = ctx.maxBytes,
       timeBudgetMs = ctx.timeBudgetMs,
+      timeBudgetRequestedMs = ctx.timeBudgetRequestedMs or ctx.timeBudgetMs,
     },
     props = { written = ctx.propsWritten or 0, discoveredExtra = 0 },
     attrsEncoded = ctx.attrsEncoded or 0,
@@ -11011,6 +11465,12 @@ local function siNewCtx(payload, transport)
   ctx.maxInstances = siClampInt(p.maxInstances, SI_DEFAULT_MAX_INSTANCES, SI_HARD_MAX_INSTANCES)
   ctx.maxBytes = siClampInt(p.maxBytes, SI_DEFAULT_MAX_BYTES, SI_HARD_MAX_BYTES)
   ctx.timeBudgetMs = siClampInt(p.timeBudgetMs, SI_DEFAULT_TIME_BUDGET_MS, SI_HARD_TIME_BUDGET_MS)
+  ctx.timeBudgetRequestedMs = ctx.timeBudgetMs
+  -- Auto sentinel (A3 §1.8): an omitted budget or exactly the 600000
+  -- default rescales after enumeration; any other explicit value is a
+  -- hard ceiling honored verbatim (pass e.g. 599999 to pin ~600s).
+  ctx.budgetAuto = (p.timeBudgetMs == nil) or (math.floor(tonumber(p.timeBudgetMs) or 0) == SI_DEFAULT_TIME_BUDGET_MS)
+  ctx.drainBudgetRemainingMs = math.min(120000, math.floor(0.2 * ctx.timeBudgetMs))
   ctx.chunkBytes = siClampInt(p.chunkBytes, SI_DEFAULT_CHUNK_BYTES, SI_HARD_CHUNK_BYTES)
   ctx.chunkTarget = math.min(siClampInt(p.chunkBytes, SI_DEFAULT_CHUNK_BYTES, SI_HARD_CHUNK_BYTES), SI_JOB_CHUNK_MAX)
   if transport == "job-chunks" then
@@ -11036,14 +11496,44 @@ local function siNewCtx(payload, transport)
   ctx.propsWritten = 0
   ctx.progressDone = 0
   ctx.progressSent = 0
-  ctx.scripts = { total = 0, decompiled = 0, placeholders = {}, bytecodeStored = 0, serverAbsent = 0, dedupHits = 0, templateHits = 0, uniquesSeen = 0 }
+  ctx.scripts = { total = 0, decompiled = 0, placeholders = {}, bytecodeStored = 0, serverAbsent = 0, dedupHits = 0, templateHits = 0, uniquesSeen = 0,
+    attempted = 0, attemptsTotal = 0, attemptsByRung = { 0, 0, 0 }, successesByRung = { 0, 0, 0 },
+    timeoutsByReason = { alloc_exceeded = 0, budget_exhausted = 0, race = 0, orphan_gate = 0 },
+    orphanSkipped = 0, budgetSkipped = 0,
+    drainWaits = 0, drainWaitMsTotal = 0, drainWaitMsMax = 0, drainBudgetExhaustedEpisodes = 0, orphanGateEpisodes = 0,
+    orphanPeakKey = 0, orphanPeakDecompile = 0,
+    keyRaceTimeouts = 0, keySkippedOrphanGate = 0, templateSkippedDemoted = 0, templateSkippedOrphanGate = 0,
+    negativeHits = 0, negativeStores = 0, negativeSkippedNoKey = 0,
+    bytecodeRetryAttempts = 0, bytecodeRetrySuccess = 0, bytecodeRetryUnsupported = 0,
+    bytecodeCaptured = 0, bytecodeBytes = 0, bytecodeInstances = 0, bytecodeDedupeHits = 0, bytecodeEncodeMs = 0,
+    bytecodeFetchTimeouts = 0, bytecodeEncodeFailures = 0, bytecodeSkippedOrphanGate = 0,
+    budgetRescaled = false }
   ctx.scriptDedupe = {}
   ctx.scriptDedupeBytes = 0
   ctx.scriptDedupeOrder = {}
   ctx.scriptDedupeHead = 1
   ctx.scriptTemplateMeta = {}
   ctx.scriptTemplateUnsafe = {}
-  ctx.scriptOrphans = {}
+  -- Separate orphan pools (A3 §1.2: key/fetch vs decompile, cap 4 each),
+  -- negative cache, attempted-keys set, template seen counts, bounded
+  -- b64 cache, duration samples, drain episode state -- all on ctx
+  -- (table-bundled; no new top-level locals toward the 200 cap).
+  ctx.scriptOrphansKey = {}
+  ctx.scriptOrphansDecompile = {}
+  ctx.scriptNegative = {}
+  ctx.scriptNegativeOrder = {}
+  ctx.scriptNegativeHead = 1
+  ctx.scriptAttemptedKeys = {}
+  ctx.scriptTemplateSeen = {}
+  ctx.bcB64Cache = {}
+  ctx.bcB64Order = {}
+  ctx.bcB64Head = 1
+  ctx.decompileDurationsMs = {}
+  ctx.decompileCensoredTimeouts = 0
+  ctx.orphanEpisodeSinceMs = {}
+  ctx.drainBudgetCounted = {}
+  ctx.bcRetryUnsupported = false
+  ctx.bytecodeFnWorks = false
   ctx.expectedScripts = 0
   ctx.attrsEncoded = 0
   ctx.skipped = {
@@ -11064,6 +11554,9 @@ local function siNewCtx(payload, transport)
   if not isFunctionValue(ctx.decompileFn) then ctx.decompileFn = nil end
   ctx.bytecodeFn = resolveName("getscriptbytecode")
   if not isFunctionValue(ctx.bytecodeFn) then ctx.bytecodeFn = nil end
+  -- getscriptbytecode presence != callable: ctx.bytecodeFnWorks (init
+  -- above) flips true only on a raced pcall returning a string with
+  -- length > 0 (probe-once proof, see captureBcOnce in siCaptureScript).
   ctx.scriptHashFn = resolveName("getscripthash")
   if not isFunctionValue(ctx.scriptHashFn) then ctx.scriptHashFn = nil end
   ctx.bytecodeMode = ctx.saveBytecode and ctx.decompileFn == nil and ctx.bytecodeFn ~= nil
@@ -11088,6 +11581,47 @@ local function siNewCtx(payload, transport)
       if okP2 and type(h2) == "string" and (#h2 == 32 or #h2 == 16) then
         ctx.cryptHashWorks = true
       end
+    end
+  end
+  -- base64 encoder for embedded bytecode placeholders (A2 §4): scan-gated
+  -- native crypt.base64encode else base64encode, proven probe-once on
+  -- known vectors ("hi"->"aGk=", "f"->"Zg==", ""->"") with standard-
+  -- alphabet validation (presence != correct-standard-alphabet). Fallback:
+  -- pure-Luau chunked encoder closure (48KiB slices, multiple of 3, so
+  -- only the last slice pads) with yieldSlice + deadline abort -> nil,
+  -- which the embed path counts as bytecodeEncodeFailures. Stored on ctx
+  -- (ctx.bcB64Fn) -- no new top-level local.
+  ctx.bcB64NativeFn = resolveName("crypt.base64encode")
+  if not isFunctionValue(ctx.bcB64NativeFn) then ctx.bcB64NativeFn = resolveName("base64encode") end
+  if not isFunctionValue(ctx.bcB64NativeFn) then ctx.bcB64NativeFn = nil end
+  ctx.bcB64Works = false
+  if ctx.bcB64NativeFn ~= nil then
+    local function bcB64ProbeOk(input, expected)
+      local okP, out = pcall(ctx.bcB64NativeFn, input)
+      if not okP or type(out) ~= "string" or out ~= expected then return false end
+      if string.match(out, "^[A-Za-z0-9+/=]*$") == nil then return false end
+      return true
+    end
+    if bcB64ProbeOk("hi", "aGk=") and bcB64ProbeOk("f", "Zg==") and bcB64ProbeOk("", "") then
+      ctx.bcB64Works = true
+    end
+  end
+  if ctx.bcB64Works then
+    ctx.bcB64Fn = ctx.bcB64NativeFn
+  else
+    ctx.bcB64Fn = function(data)
+      local deadlineMs = math.min(osClockMs() + 5000, (ctx.startMs or osClockMs()) + (ctx.timeBudgetMs or 0) - 250)
+      local parts = {}
+      local n = #data
+      local bi = 1
+      while bi <= n do
+        if osClockMs() > deadlineMs then return nil end
+        local chunkEnd = math.min(n, bi + 49151)
+        parts[#parts + 1] = siB64Encode(string.sub(data, bi, chunkEnd))
+        bi = chunkEnd + 1
+        if ctx.yieldSlice ~= nil then ctx.yieldSlice() end
+      end
+      return table.concat(parts)
     end
   end
   -- SSTR MD5 probe counters (fidelity2 B1, A3 §2.3): defaults recorded

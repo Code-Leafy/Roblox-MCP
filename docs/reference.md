@@ -37,7 +37,7 @@ If it wasn't in the scan, it isn't called. That is the whole design.
 LLM / MCP client
         │  stdio (JSON-RPC, MCP)
         ▼
-dist/server.js ── src/server.ts ── McpServer (139 tools + 7 resources + 3 prompts, src/tools.ts)
+dist/server.js ── src/server.ts ── McpServer (140 tools + 7 resources + 3 prompts, src/tools.ts)
         │
         │  in-process
         ▼
@@ -105,7 +105,7 @@ yet" error telling you to load the loader and scan.
 | `ROBLOX_MCP_PORT` | `8787` | Loopback port for the bridge (`127.0.0.1` only). The loader's `BRIDGE_URL` must point at the same port. |
 | `ROBLOX_MCP_TOKEN` | *(unset)* | Optional shared secret. When set, every bridge request must send header `x-roblox-mcp-token: <token>`; requests without it get `401`. The loader must be configured with the same token to poll. |
 | `ROBLOX_MCP_DEBUG` | *(unset)* | Set to `1` for bridge debug logs (poll waiter/job lifecycle) on stderr. Useful when diagnosing hangs — see Troubleshooting. |
-| `ROBLOX_MCP_DYNAMIC_TOOLS` | *(unset; on)* | Set to `0` to disable dynamic tool listing: every registered tool (139) is listed regardless of capabilities/probes (the escape hatch). Any other value keeps capability-based hiding on. See *Dynamic tools (AUTO-TOOLS)* below. |
+| `ROBLOX_MCP_DYNAMIC_TOOLS` | *(unset; on)* | Set to `0` to disable dynamic tool listing: every registered tool (140) is listed regardless of capabilities/probes (the escape hatch). Any other value keeps capability-based hiding on. See *Dynamic tools (AUTO-TOOLS)* below. |
 
 ## Platform support: win32 host only
 
@@ -117,9 +117,9 @@ macOS/Linux they stay unlisted and, if called, return the structured
 Executor-side tools (the client-job family) are platform-independent: they run
 inside Roblox, driven by the loader.
 
-## Tools (139 registered)
+## Tools (140 registered)
 
-All tools are registered in `src/tools.ts` (139 registered; 75 listed at
+All tools are registered in `src/tools.ts` (140 registered; 77 listed at
 dynamic startup on win32 with no client — see *Dynamic tools*). `timeoutMs`
 (default 30000) and an optional per-call `client` routing arg are accepted by
 job-dispatching tools. "Gated" = blocked until the cached scan shows at
@@ -146,6 +146,7 @@ least one of the listed APIs; gated failures now carry
 | Status metrics | `executor_status` | Additive `metrics` field (bridge `clientStatus().metrics` / `Bridge.metrics()` snapshot: jobs/polls/delivery/bytes/sessions counters) alongside the nested `bridge` status |
 | FIX-8 corpus | `scripts_search_corpus` (+ `scripts_harvest` sink) | Persistent `ScriptCorpus` on a VFS rooted at `.roblox-mcp/corpus` (DI in `src/server.ts`). `scripts_harvest` stores every decompiled source via the corpus `put` sink (summary gains `storedSources`/`storeErrors`); `scripts_search_corpus{query,placeId?,limit?,mode?}` substring-searches stored sources by default (line hits with snippets), or TF-IDF semantic search with `mode:"semantic"` (hits incl. `score`/`matchedTerms`) |
 | FIX-8 saveinstance retrieve | `saveinstance_retrieve` | Read-only locate of executor saveinstance exports (candidateDirs arg → `ROBLOX_MCP_SAVEINSTANCE_DIRS` env → derived Frost/Solara workspace folders), newest match copied into the exports VFS (`exports/[placeId/]<file>` under `.roblox-mcp/`); source never modified. Returns `{found, searchedDirs, storedPath, size, sha256}`; not-found honestly lists `searchedDirs` and stores nothing |
+| Saveinstance bytecode extract | `saveinstance_bytecode_extract` | Host-only extraction of embedded `roblox-mcp-bc-b64/v1` bytecode from a binary `.rbxl`/`.rbxm` (exportId/sourcePath/storedPath correlation, no client needed); verifies length+md5 per entry (corrupt entries counted in `summary.verifyFailed`, never emitted), dual-mode uncompressed+LZ4 walk, writes one verified `.luac` sidecar per unique hash under `exports/bytecode/<stem>/`; XML artifacts fail typed `unsupported_format` |
 | Clipboard (bridge route) | — (polyfill/loader) | `setclipboard`/`getclipboard`/`setrbxclipboard` are tier-B available via the bridge `POST|GET /clipboard` route (host clipboard exec on win32/macOS/Linux; 256KB cap). The Lua pack installs them bridge-backed only when the native function is missing. Clipboard is **not** a screenshot API: it never enables the executor `screenshot` tool |
 | fix18 host/projection | `host_close_roblox` (graceful CloseMainWindow + bounded wait, never force-kills), `world_to_screen` (server-side, see below) | `world_to_screen{position:[x,y,z], camera?, viewport:{w,h}, fovY}`: pure projection from a serialized CFrame camera (`components`/`matrixRows`/look+right+up or a `game_info` camera); with no `camera` it fetches `game_info` first |
 | Round2 server-side | `remote_schema`, `screenshot_diff`, `profile_prune` | `remote_schema` merges the stored `RemoteShadowStore` events into per-remote argument schemas (observed types/arity); `screenshot_diff` is a pure PNG pixel diff (color types 0/2/3/6, 8-bit) returning `changedPixels`/`regions`/optional diff PNG; `profile_prune` trims the `GameProfileStore` by `maxProfiles`/`maxAgeMs` and reports `removed[]`. None dispatch a client job |
@@ -300,7 +301,7 @@ mass `GetDescendants()` Destroy/Remove, `:Kick(`/`:Ban(`, `:Shutdown(`):
   resolved constants, basic blocks, imports, evidence header), capped per
   proto by `maxInstructionsPerProto`. It is a client-job gated on
   `getscriptbytecode` specifically (`decompile` alone does not enable it),
-  so it stays hidden pre-connect (75 listed, 139 registered on win32 after
+  so it stays hidden pre-connect (77 listed, 140 registered on win32 after
   FIX-15). `bytecode_constants` remains the constants-only
   view over the same job.
 - **Vendor-none (no external decompiler binary is integrated).** Per
@@ -382,7 +383,7 @@ client-job / meta — platform, capability any-of groups, probe ids,
    gated set (Drawing/WS/connections/GC/saveinstance/telemetry + mutation/
    undo), `remote_fire` (the one FIX-8 client-job) and `flow_recorder`/
    `bookmark`/`ui_text` (status_pill-mirror client-jobs) are hidden
-   (75 listed on win32, 139 registered; `api_lookup`/`dead_remotes`/`remote_template` + the four FIX-15 server-side tools (`bridge_attach`/`wait_for_client`/`remote_watch`/`job_poll`) listed; `heap_strings` and the six FIX-15 loader jobs hidden; `host_close_roblox`,
+   (77 listed on win32, 140 registered; `api_lookup`/`dead_remotes`/`remote_template` + the four FIX-15 server-side tools (`bridge_attach`/`wait_for_client`/`remote_watch`/`job_poll`) listed; `heap_strings` and the six FIX-15 loader jobs hidden; `host_close_roblox`,
    `world_to_screen`, `tool_search` and the FIX-8 server-side tools —
    `watch_*`, `job_*`, `scripts_search_corpus`, `saveinstance_retrieve` —
    are listed at startup on win32).
@@ -694,5 +695,5 @@ capabilities ingest via `POST/GET /capabilities` + `gate()` block/pass,
 (present when `dist/capabilities.js` is built), and stdio `tools/list`
 returning the dynamic startup set (75 on win32, derived from
 `dist/probe/requirements.js` `evaluateTool` no-client context) by default
-and all 139 registered tools with `ROBLOX_MCP_DYNAMIC_TOOLS=0`. Bridges/
+and all 140 registered tools with `ROBLOX_MCP_DYNAMIC_TOOLS=0`. Bridges/
 children are always stopped, on ephemeral free ports.

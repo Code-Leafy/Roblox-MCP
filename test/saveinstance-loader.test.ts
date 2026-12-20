@@ -198,7 +198,7 @@ test("caps defaults and hard clamps are the frozen values", () => {
   has(serializerBlock, "SI_DEFAULT_TIME_BUDGET_MS = 600000");
   has(serializerBlock, "SI_HARD_MAX_INSTANCES = 1000000");
   has(serializerBlock, "SI_HARD_MAX_BYTES = 1073741824");
-  has(serializerBlock, "SI_HARD_TIME_BUDGET_MS = 1800000");
+  has(serializerBlock, "SI_HARD_TIME_BUDGET_MS = 3600000");
 });
 
 // Live-fix (live-verification.md): nil-hole root cause + diagnostic detail.
@@ -281,9 +281,10 @@ test("script policy: decompile race + cache, placeholders, bytecode opt-in off b
   has(serializerBlock, "local capBytes = 33554432", "dedupe cache byte cap sized to unique working set (32MiB)");
   has(serializerBlock, "ctx.scriptDedupeHead", "dedupe eviction head pointer (no clear-all thrash)");
   has(serializerBlock, "dedupHits", "dedup hit counter");
-  has(serializerBlock, "budgetTimeoutMs", "per-script budget-allocated timeout");
+  has(serializerBlock, "local cap1 = callerCap", "rung-1 cap from caller cap (A3 §1.6)");
   has(serializerBlock, "remainingScripts", "remaining-script budget allocation");
-  has(serializerBlock, "math.max(200, allocMs)", "viable 200ms budget floor (not 25ms starvation)");
+  has(serializerBlock, "local floor1 = math.min(1000, callerCap)", "1000ms rung-1 floor, caller-smaller always wins");
+  assert.ok(!serializerBlock.includes("math.max(200, allocMs)"), "old 200ms floor override deleted (A3 §1.6)");
   has(serializerBlock, "if remainingMs <= 0 then", "hard budget cutoff -> counted placeholder degradation");
   assert.ok(!serializerBlock.includes("if allocMs < 20 then"), "no fair-share early skip (would skip all modules before dedupe)");
   // Streamed string columns + bounded sink slices (giant Source column fix).
@@ -298,7 +299,10 @@ test("script policy: decompile race + cache, placeholders, bytecode opt-in off b
   has(serializerBlock, 'saveinstance: source unavailable (reason=', "frozen placeholder shape");
   has(serializerBlock, '"server_only"', "server_only placeholder reason");
   has(serializerBlock, '"decompile_unavailable"', "decompile_unavailable reason");
-  has(serializerBlock, '"decompile_timeout"', "decompile_timeout reason");
+  for (const reason of ['"decompile_timeout_budget_exhausted"', '"decompile_timeout_alloc_exceeded"', '"decompile_timeout_orphan_gate"', '"decompile_timeout_race"']) {
+    has(serializerBlock, reason, `split timeout reason ${reason}`);
+  }
+  assert.ok(!serializerBlock.includes('placeholder("decompile_timeout")'), "no bare decompile_timeout placeholder (A3 §1.5)");
   has(serializerBlock, '"decompile_failed"', "decompile_failed reason");
   has(serializerBlock, '"noscripts"', "noscripts reason");
   has(serializerBlock, "scripts.serverAbsent", "serverAbsent count");
@@ -618,11 +622,13 @@ test("template dedupe: cheap relative-path key, verified reuse, unsafe marking",
 });
 
 test("stall fix: raced dedupe key, orphan cap, budget floor, heartbeat column", () => {
-  has(serializerBlock, "local function raceSpawn(fn, timeoutMs)", "shared bounded race helper");
-  has(serializerBlock, "local function pruneOrphans()", "orphan pruning");
-  has(serializerBlock, "pruneOrphans() >= 4", "orphan cap gates new decompiles");
-  has(serializerBlock, "ctx.scriptOrphans[#ctx.scriptOrphans + 1] = state", "timed-out threads registered as orphans");
-  has(serializerBlock, "math.max(200, allocMs)", "200ms viable per-script floor");
+  has(serializerBlock, "local function raceSpawn(fn, timeoutMs, pool)", "pooled bounded race helper (A3 §1.2)");
+  has(serializerBlock, "local function pruneOrphans(pool)", "per-pool orphan pruning");
+  has(serializerBlock, "ctx.scriptOrphansKey", "key/fetch orphan pool");
+  has(serializerBlock, "ctx.scriptOrphansDecompile", "decompile orphan pool");
+  has(serializerBlock, "orphans[#orphans + 1] = state", "timed-out threads registered in their pool");
+  has(serializerBlock, "local function drainWait(pool)", "bounded drain-wait replaces placeholder-skip (A3 §1.1)");
+  assert.ok(!serializerBlock.includes("pruneOrphans() >= 4"), "old shared-pool instant gate deleted");
   has(serializerBlock, "if remainingMs <= 0 then", "exhausted hard budget -> counted placeholder, no spawn");
   has(serializerBlock, "ctx.currentColumn = cn .. \".\" .. serial", "progress heartbeat names current column");
   has(serializerBlock, "msg.column = ctx.currentColumn", "progress message carries column");
@@ -753,7 +759,206 @@ test("B1 dedupe/budget: hash key, bounded cache, streamed emission preserved", (
   has(serializerBlock, 'pcall(ctx.cryptHashFn, bc0, "md5")', "bytecode md5 fallback");
   has(serializerBlock, "ctx.scriptDedupeOrder", "dedupe insertion order for oldest-first eviction");
   has(serializerBlock, "ctx.scriptOrphans", "timed-out decompile/key orphan registry");
-  has(serializerBlock, "local budgetTimeoutMs", "budget-allocated per-script timeout");
+  has(serializerBlock, "local cap1 = callerCap", "rung-1 budget cap (A3 §1.6)");
   has(serializerBlock, "siEmitChunkHeader(ctx, \"PROP\", totalLen)", "streamed string-column emission preserved");
   has(serializerBlock, "siSinkEmit(ctx, siStrBytes(tostringSafe(values[vi])))", "per-value streamed spool (no retaining all sources)");
+});
+
+// ---------------------------------------------------------------------------
+// Bytecode recovery B1 (A1 §6 knobs, A2 embed contract, A3 §§1-2 frozen):
+// drain-wait orphan gate with separate pools + cache-before-gate pipeline,
+// split timeout reasons + envelope counters + duration histogram, negative
+// cache, attempt estimator, post-enumeration rescale, retry ladder with
+// bytecode-overload breaker, and roblox-mcp-bc-b64/v1 embed-on-failure.
+// ---------------------------------------------------------------------------
+const captureBlock: string = sliceBetween("local function siCaptureScript(inst, className, ctx)", "-- GENERATED from rojo-rbx/rbx-dom@");
+
+test("B1 pipeline order: key -> dedupe -> negative -> template -> budget -> drain -> estimator -> ladder", () => {
+  const order: Array<[string, string]> = [
+    ["key stage", 'ctx.scripts.keySkippedOrphanGate'],
+    ["negative hit", 'ctx.scriptNegative[dedupeKey]'],
+    ["template stage", 'ctx.scriptTemplateSeen[templateKey] ='],
+    ["budget stage", 'return placeholder("decompile_timeout_budget_exhausted")'],
+    ["drain gate", 'if not drainWait("decompile") then'],
+    ["estimator increment", 'ctx.scriptAttemptedKeys[dedupeKey] = true'],
+    ["ladder", 'local rungCaps = { cap1, cap2, cap3 }'],
+  ];
+  let prev = -1;
+  for (const [label, marker] of order) {
+    const idx: number = captureBlock.indexOf(marker);
+    assert.ok(idx > prev, `${label} (${marker}) must follow the previous stage in siCaptureScript`);
+    prev = idx;
+  }
+  // Cache-servable clones can never placeholder for orphan reasons: the
+  // dedupe and negative hits both precede the drain gate.
+  const dedupeIdx: number = captureBlock.indexOf("ctx.scriptDedupe[dedupeKey]");
+  assert.ok(dedupeIdx > 0 && dedupeIdx < prev, "hash dedupe hit precedes the gate");
+});
+
+test("B1 drain-wait bounds + separate pools (500ms / 5s episode / <=120s export, cap 4)", () => {
+  has(serializerBlock, "now0 + 500", "per-capture drain bound 500ms");
+  has(serializerBlock, "episodeSince + 5000", "per-episode drain bound 5000ms");
+  has(serializerBlock, "math.min(120000, math.floor(0.2 * ctx.timeBudgetMs))", "export drain budget <=120000 and 20% of effective budget");
+  has(serializerBlock, "(ctx.timeBudgetMs or 0) - 250", "250ms hard-budget reserve in drain deadline");
+  has(serializerBlock, "waitedMs = osClockMs() - waitStartMs", "drain wait charged from clock");
+  has(serializerBlock, "ctx.scripts.drainWaits", "drainWaits counter");
+  has(serializerBlock, "ctx.scripts.drainWaitMsTotal", "drainWaitMsTotal counter");
+  has(serializerBlock, "ctx.scripts.drainWaitMsMax", "drainWaitMsMax counter");
+  has(serializerBlock, "ctx.scripts.drainBudgetExhaustedEpisodes", "drainBudgetExhaustedEpisodes counter (once per episode)");
+  has(serializerBlock, "ctx.scripts.orphanGateEpisodes", "orphanGateEpisodes counter");
+  has(serializerBlock, "ctx.scripts.orphanPeakKey", "orphanPeakKey counter");
+  has(serializerBlock, "ctx.scripts.orphanPeakDecompile", "orphanPeakDecompile counter");
+  has(serializerBlock, 'raceSpawn(function()', "raced spawns");
+  has(serializerBlock, '"key")', "key-pool races");
+  has(serializerBlock, '"decompile")', "decompile-pool races");
+  // Gate exhaustion emits the distinct reason, stores no negative entry.
+  has(captureBlock, 'return placeholder("decompile_timeout_orphan_gate")', "drain exhaustion reason at the pre-ladder gate");
+});
+
+test("B1 split reasons + envelope counters (attempted, timeoutsByReason, mirrors, histogram)", () => {
+  for (const field of [
+    "attempted = 0", "attemptsTotal = 0", "attemptsByRung = { 0, 0, 0 }", "successesByRung = { 0, 0, 0 }",
+    "timeoutsByReason = { alloc_exceeded = 0, budget_exhausted = 0, race = 0, orphan_gate = 0 }",
+    "orphanSkipped = 0", "budgetSkipped = 0",
+    "keyRaceTimeouts = 0", "keySkippedOrphanGate = 0", "templateSkippedDemoted = 0", "templateSkippedOrphanGate = 0",
+    "negativeHits = 0", "negativeStores = 0", "negativeSkippedNoKey = 0",
+    "bytecodeRetryAttempts = 0", "bytecodeRetrySuccess = 0", "bytecodeRetryUnsupported = 0",
+    "bytecodeCaptured = 0", "bytecodeBytes = 0", "bytecodeInstances = 0", "bytecodeDedupeHits = 0", "bytecodeEncodeMs = 0",
+    "bytecodeFetchTimeouts = 0", "bytecodeEncodeFailures = 0", "bytecodeSkippedOrphanGate = 0",
+    "budgetRescaled = false",
+  ]) {
+    has(serializerBlock, field, `scripts envelope field ${field}`);
+  }
+  // Mirrors computed at envelope build from timeoutsByReason (no drift).
+  has(serializerBlock, "ctx.scripts.orphanSkipped = tbr.orphan_gate or 0", "orphanSkipped mirror");
+  has(serializerBlock, "ctx.scripts.budgetSkipped = (tbr.alloc_exceeded or 0) + (tbr.budget_exhausted or 0)", "budgetSkipped mirror");
+  // Duration histogram: buckets + nearest-rank percentiles + censored count.
+  for (const field of ["le25", "le100", "le250", "le500", "le1000", "le3000", "gt3000", "censoredTimeouts", "p50Ms", "p95Ms", "p99Ms"]) {
+    has(serializerBlock, field, `histogram field ${field}`);
+  }
+  has(serializerBlock, "ctx.scripts.decompileDurationHistogram = hist", "histogram folded into scripts envelope");
+  has(serializerBlock, "sampleDecompileDuration(raceDurMs)", "finished races sampled");
+  has(serializerBlock, "ctx.decompileCensoredTimeouts = (ctx.decompileCensoredTimeouts or 0) + 1", "timed-out races censored, excluded from percentiles");
+  // Reason mapping lives in the single placeholder() counting point.
+  has(captureBlock, "ctx.scripts.timeoutsByReason.budget_exhausted", "budget_exhausted counted in placeholder()");
+  has(captureBlock, "ctx.scripts.timeoutsByReason.alloc_exceeded", "alloc_exceeded counted in placeholder()");
+  has(captureBlock, "ctx.scripts.timeoutsByReason.orphan_gate", "orphan_gate counted in placeholder()");
+  has(captureBlock, "ctx.scripts.timeoutsByReason.race", "race counted in placeholder()");
+});
+
+test("B1 negative cache: bounded metadata-only, keyed store, hit spawns no ladder", () => {
+  has(serializerBlock, "ctx.scriptNegative = {}", "negative table init");
+  has(serializerBlock, "ctx.scriptNegativeOrder", "negative eviction order");
+  has(serializerBlock, "ctx.scriptNegativeHead", "negative eviction head");
+  has(serializerBlock, "cachedCount >= 8192", "8192-entry cap with oldest-half eviction");
+  has(captureBlock, "negativeStore(dedupeKey, { reason = finalReason", "final failure stores by dedupeKey (keyed only)");
+  has(captureBlock, "negativeSkippedNoKey", "keyless failures counted, not stored");
+  has(serializerBlock, "ctx.scripts.negativeHits = (ctx.scripts.negativeHits or 0) + 1", "negativeHits counter");
+});
+
+test("B1 estimator + floor: attempt-based ratio, 1000ms floor, large-class 2000ms, caller cap wins", () => {
+  has(captureBlock, "ratio = (ctx.scripts.attempted or 0) / captures", "attempt-based ratio numerator (not successes)");
+  has(captureBlock, "ctx.scripts.attempted = (ctx.scripts.attempted or 0) + 1", "attempted increment (before rung 1)");
+  has(serializerBlock, "ctx.scripts.uniquesSeen = (ctx.scripts.uniquesSeen or 0) + 1", "uniquesSeen kept for back-compat reporting");
+  has(serializerBlock, "local floor1 = math.min(1000, callerCap)", "floor1 = min(1000, callerCap)");
+  has(serializerBlock, "if allocMs < floor1 then cap1 = floor1 else cap1 = math.min(allocMs, callerCap) end", "cap1 formula (never raises a smaller caller cap)");
+  has(serializerBlock, "capturedBcLen > 65536", "size class L gate");
+  has(serializerBlock, "cap1 = math.min(math.max(cap1, 2000), callerCap)", "2000ms floor for known-large, bounded by caller cap");
+  has(captureBlock, 'return placeholder("decompile_timeout_alloc_exceeded")', "alloc_exceeded when remainingMs < cap1");
+});
+
+test("B1 retry ladder: 1s -> 3s -> min(callerCap,10s), capture-once, overload breaker, error is final", () => {
+  has(captureBlock, "if callerCap > 1000 then cap2 = math.min(3000, callerCap) end", "cap2 = min(3000, callerCap) when callerCap > 1000");
+  has(captureBlock, "if callerCap > 3000 then cap3 = math.min(callerCap, 10000) end", "cap3 = min(callerCap, 10000) when callerCap > 3000");
+  has(captureBlock, "if rung == 1 then captureBcOnce() end", "bytecode captured once, at rung-1 timeout");
+  has(captureBlock, "if rung > 1 and capturedBc ~= nil and not ctx.bcRetryUnsupported then", "rung 2/3 decompile(bytecode) unless breaker tripped");
+  has(captureBlock, "if useBc and raceDurMs < 50 then", "immediate-error breaker window <50ms");
+  has(captureBlock, "ctx.scripts.bytecodeRetryUnsupported >= 3", "breaker trips at 3 unsupported finishes");
+  has(captureBlock, "ctx.bcRetryUnsupported = true", "breaker flips export to decompile(inst)");
+  has(captureBlock, "ctx.scripts.bytecodeRetrySuccess", "bytecode-mode success counted");
+  has(captureBlock, 'finalReason = "decompile_failed"', "finished-with-error is final (no further rungs)");
+  has(captureBlock, "ctx.scripts.attemptsByRung[rung]", "per-rung attempts counted");
+  has(captureBlock, "ctx.scripts.successesByRung[rung]", "per-rung successes counted");
+});
+
+test("B1 rescale: 600000 auto-sentinel, 0.68 estimate x 250ms, 3600000 hard cap, requested reported", () => {
+  has(serializerBlock, "ctx.budgetAuto = (p.timeBudgetMs == nil) or (math.floor(tonumber(p.timeBudgetMs) or 0) == SI_DEFAULT_TIME_BUDGET_MS)", "auto sentinel: omitted or exactly-default budget");
+  has(serializerBlock, "local estUniques = math.ceil(ctx.expectedScripts * 0.68)", "post-enumeration unique estimate");
+  has(serializerBlock, "local scaledMs = estUniques * 250", "250ms/unique rescale target");
+  has(serializerBlock, "ctx.scripts.budgetRescaled = true", "budgetRescaled flag");
+  has(serializerBlock, "timeBudgetRequestedMs = ctx.timeBudgetRequestedMs or ctx.timeBudgetMs", "capsEffective reports requested budget");
+  has(serializerBlock, "ctx.drainBudgetRemainingMs = math.min(120000, math.floor(0.2 * ctx.timeBudgetMs))", "drain budget from effective budget at rescale");
+});
+
+test("B1 template demotion: place singletons skip, mandatory-hash verify, hash-proven store only", () => {
+  has(captureBlock, "if ctx.isPlace and templateSeenCount < 2 then", "place-root singleton demotion");
+  has(captureBlock, "ctx.scripts.templateSkippedDemoted", "templateSkippedDemoted counter");
+  has(captureBlock, "meta.bcHash ~= nil and candBcHash ~= nil and candBcHash == meta.bcHash", "mandatory-hash hit condition");
+  assert.ok(!serializerBlock.includes("(meta.bcHash == nil or candBcHash == nil or candBcHash == meta.bcHash)"), "length-only verify pass abolished");
+  has(captureBlock, "storeBcLen > 0 and storeBcHash ~= nil", "template meta stored only when hash proven");
+});
+
+test("B1 embed contract roblox-mcp-bc-b64/v1: markers, 76-char wrap, sanitize, encoder probe-once", () => {
+  has(serializerBlock, "bytecode-format: roblox-mcp-bc-b64/v1", "format marker v1");
+  has(serializerBlock, "bytecode-hash-alg: md5", "hash alg md5");
+  has(serializerBlock, "bytecode-hash: b:", "hash field b:<hex>");
+  has(serializerBlock, "bytecode-len: ", "length field");
+  has(serializerBlock, "bytecode-data:", "data marker");
+  has(serializerBlock, "string.sub(b64, bi, bi + 75)", "76-char body wrap");
+  has(serializerBlock, 'string.gsub(s, "%]%]", "] ]")', "header ]] sanitize (A2 §2.3)");
+  has(serializerBlock, 'resolveName("crypt.base64encode")', "native encoder scan-gated (crypt.base64encode)");
+  has(serializerBlock, 'resolveName("base64encode")', "native encoder scan-gated (base64encode)");
+  has(serializerBlock, 'bcB64ProbeOk("hi", "aGk=")', "probe vector hi->aGk=");
+  has(serializerBlock, 'bcB64ProbeOk("f", "Zg==")', "probe vector f->Zg== (padding)");
+  has(serializerBlock, "ctx.bcB64Fn", "encoder stored on ctx (no new top-level local)");
+  has(serializerBlock, "ctx.bcB64Works", "encoder probe-once result on ctx");
+  has(serializerBlock, "siB64Encode(string.sub(data, bi, chunkEnd))", "pure-Luau fallback chunk encoder");
+  has(serializerBlock, "osClockMs() + 5000", "pure encoder deadline abort bound");
+  // Embed fires on failure WITH a decompiler present (the :10941 inert
+  // bug fix): saveBytecode gate + capture + embed at final failure.
+  has(captureBlock, "if capturedBc == nil then captureBcOnce() end", "embed fetch captured once at final failure");
+  has(captureBlock, "local embText = siEmbedBcPlaceholder(finalReason)", "embed attempted at final failure");
+  has(serializerBlock, "scriptsOpt.saveBytecodeIfNoDecompile == true", "embed default OFF (explicit true only)");
+  has(serializerBlock, "ctx.bytecodeMode = ctx.saveBytecode and ctx.decompileFn == nil and ctx.bytecodeFn ~= nil", "bytecodeMode raw path unchanged (A3 D9)");
+  // bytecodeStored stays truthful: only the raw bytecodeMode path counts.
+  assert.equal((serializerBlock.match(/scripts\.bytecodeStored = ctx\.scripts\.bytecodeStored \+ 1\)|scripts\.bytecodeStored = \(ctx\.scripts\.bytecodeStored or 0\) \+ 1/g) ?? []).length, 0, "no alternate bytecodeStored increment form");
+  assert.equal((serializerBlock.match(/bytecodeStored = ctx\.scripts\.bytecodeStored \+ 1/g) ?? []).length + (serializerBlock.match(/bytecodeStored = \(ctx\.scripts\.bytecodeStored or 0\) \+ 1/g) ?? []).length, 1, "bytecodeStored incremented exactly once (bytecodeMode only)");
+});
+
+test("B1 embed vectors: base64 + MD5 reference checks against node:crypto/Buffer", () => {
+  // Independent TS reference encoder (Buffer) -- never the Luau encoder.
+  assert.equal(Buffer.from("hi", "utf8").toString("base64"), "aGk=", "b64 hi vector (loader probe)");
+  assert.equal(Buffer.from("f", "utf8").toString("base64"), "Zg==", "b64 f vector (loader probe)");
+  assert.equal(Buffer.from("", "utf8").toString("base64"), "", "b64 empty vector");
+  const edge: Buffer = Buffer.from([0, 1, 2, 253, 254, 255]);
+  assert.equal(edge.toString("base64"), "AAEC/f7/", "b64 all-byte-range edge vector");
+  // MD5 of the same edge bytes: header bytecode-hash must be this hex.
+  const edgeMd5: string = createHash("md5").update(edge).digest("hex");
+  assert.match(edgeMd5, /^[0-9a-f]{32}$/, "md5 hex shape");
+  // 76-char wrap round-trip: unwrapping must restore the encoded stream.
+  const long: string = Buffer.from("x".repeat(5000), "utf8").toString("base64");
+  const wrapped: string[] = [];
+  for (let i = 0; i < long.length; i += 76) wrapped.push(long.slice(i, i + 76));
+  assert.ok(wrapped.slice(0, -1).every((l: string): boolean => l.length === 76), "all but last line exactly 76 chars");
+  assert.equal(wrapped.join(""), long, "wrap is lossless");
+  // Loader carries the probed MD5 empty/abc vectors (SSTR probe, prior fix).
+  has(serializerBlock, '"d41d8cd98f00b204e9800998ecf8427e"', "loader MD5 empty vector");
+  has(serializerBlock, '"900150983cd24fb0d6963f7d28e17f72"', "loader MD5 abc vector");
+});
+
+test("B1 getscriptbytecode probe-once: pcall + string + length<=0 rejected, Works proven on success", () => {
+  has(serializerBlock, "ctx.bytecodeFnWorks = false", "bytecodeFnWorks init false (presence != callable)");
+  has(serializerBlock, "ctx.bytecodeFnWorks = true", "proven true on raced fetch success");
+  has(captureBlock, 'if not okBc or type(bc) ~= "string" or #bc == 0 then return nil end', "capture: pcall + string + length check");
+  has(serializerBlock, 'resolveName("getscriptbytecode")', "getscriptbytecode scan-gated");
+});
+
+test("B1 no-poisoning: negative/b64/drain state stays off the merge layer and out of siMergedProps", () => {
+  const mergedBlock: string = sliceBetween("local function siMergedProps(className)", "local function siReadPropValue");
+  for (const token of ["scriptNegative", "bcB64Cache", "drainBudget", "scriptAttemptedKeys", "bcRetryUnsupported"]) {
+    assert.ok(!mergedBlock.includes(token), `siMergedProps untouched by ${token}`);
+  }
+  // Negative metadata never stores bytecode bytes.
+  has(captureBlock, "negativeStore(dedupeKey, { reason = finalReason, bcHash = computeBcMd5(capturedBc), bcLen = capturedBcLen })", "negative entry is metadata only");
+  assert.ok(!serializerBlock.includes("scriptNegative[key] = capturedBc"), "bytecode bytes never enter the negative cache");
 });

@@ -616,8 +616,9 @@ function pushTail(tail: Buffer, chunk: Buffer, max: number): Buffer {
 // stored artifact at the destination intact.
 // ---------------------------------------------------------------------------
 
-/** Sequential exact-size reader over a createReadStream async iterable. */
-class SequentialChunkReader {
+/** Sequential exact-size reader over a createReadStream async iterable.
+ * Exported (visibility-only, A3 §3.1) for the bytecode extractor walker. */
+export class SequentialChunkReader {
   private readonly iterator: AsyncIterator<Buffer | string>;
   private buffered: Buffer = Buffer.alloc(0);
   private eof = false;
@@ -673,7 +674,7 @@ class SequentialChunkReader {
   }
 }
 
-interface BinaryChunkHeader {
+export interface BinaryChunkHeader {
   name: string;
   nameBytes: Buffer;
   compLen: number;
@@ -681,7 +682,7 @@ interface BinaryChunkHeader {
   bodyLen: number;
 }
 
-function parseChunkHeader(header: Buffer): BinaryChunkHeader {
+export function parseChunkHeader(header: Buffer): BinaryChunkHeader {
   const compLen = header.readUInt32LE(4);
   const uncompLen = header.readUInt32LE(8);
   return {
