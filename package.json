@@ -1,7 +1,7 @@
 {
   "name": "roblox-mcp",
   "version": "1.0.2",
-  "description": "MCP server that attaches your AI to the live Roblox game - build cheats on your executor with 140 capability-gated tools, no guessed executor calls. Optional built-in saveinstance: 100% map, 99.91% bytecode recovery (measured live).",
+  "description": "MCP server that attaches your AI to the live Roblox game - build cheats on your executor with 140 capability-gated tools, no guessed executor calls. Built-in saveinstance: 100% map, 99.91% bytecode recovery (measured live).",
   "type": "module",
   "main": "dist/server.js",
   "license": "MIT",

@@ -55,7 +55,7 @@ jobs:
 
           ## Saveinstance engine - the best offline copy, measured live
 
-          Copying the whole game into Studio is optional. When you want it, our built-in saveinstance is the most complete one we have measured:
+          Built-in saveinstance - the best offline copy, measured live. Our saveinstance engine is the most complete one we have measured:
 
           - **Full map fidelity - 100%**: 153,622 / 153,622 instances and 315 / 315 classes serialized from a live 144 MB Blade Ball export; 3,668 property chunks, 43,203 Content references, 18,457 non-empty attribute blobs (1.35 MB), exact chunk walk to EOF.
           - **Bytecode recovery - 99.91%**: 1,136 of 1,137 decompile-failure script placeholders embeds decode-verified bytecode readings; only 1 plain placeholder (0.0021% of 46,429 script sources scanned); 0 corrupt, 0 unsupported versions, 0 path mismatches. `saveinstance_bytecode_extract` recovers them host-side as `.luac` sidecars.
