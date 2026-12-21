@@ -1,9 +1,9 @@
 <p align="center"><img src="assets/readme/top-banner.svg" alt="Roblox-MCP: give your AI hands in a live Roblox game. Claude, Cursor, or VS Code connects to a running Roblox game." width="100%"></p>
 
-<p align="center"><img src="assets/readme/version.svg" alt="release v1.0.2">
-<img src="assets/readme/tools.svg" alt="140 tools">
+<p align="center"><img src="assets/readme/version.svg" alt="release v1.0.3">
+<img src="assets/readme/tools.svg" alt="177 tools">
 <img src="assets/readme/resources.svg" alt="7 resources + 3 prompts">
-<img src="assets/readme/tests.svg" alt="tests 1391 passing"></p>
+<img src="assets/readme/tests.svg" alt="tests 1458 passing"></p>
 
 <p align="center"><a href="#example">Example</a> · <a href="#quick-start">Quick start</a> · <a href="#what-it-does">What it does</a> · <a href="#works-with-any-executor">Any executor</a> · <a href="#export-to-studio">Export to Studio</a> · <a href="#tools-and-resources">Tools</a> · <a href="docs/TUTORIAL.md">Tutorial</a> · <a href="docs/reference.md">Reference</a></p>
 
@@ -19,7 +19,7 @@ Ask for something real. The AI maps the place, harvests the scripts, reads the c
 
 **You need:** Windows, an MCP client (Claude Desktop, Claude Code, Cursor, or VS Code), and an executor with an HTTP function (`request`, `http_request`, or `syn.request`).
 
-1. **Run `START.bat`.** Download `roblox-mcp-v1.0.2.zip` from [Releases](https://github.com/Code-Leafy/Roblox-MCP/releases), unzip the folder, and run `START.bat`. It installs Node if missing, builds, starts the server, and copies the loader line. Wait for `SERVER RUNNING`.
+1. **Run `START.bat`.** Download `roblox-mcp-v1.0.3.zip` from [Releases](https://github.com/Code-Leafy/Roblox-MCP/releases), unzip the folder, and run `START.bat`. It installs Node if missing, builds, starts the server, and copies the loader line. Wait for `SERVER RUNNING`.
 2. **Connect your MCP client.** Copy `mcp.example.json` into your client's config, keep your other servers, and point `args` at `dist\server.js` inside the unzipped folder. Restart the client.
 3. **Paste the loader in-game.** Open your executor, paste the loader line, and run it once per game session. It only talks to `127.0.0.1:8787`.
 
@@ -52,7 +52,7 @@ Ask for something real. The AI maps the place, harvests the scripts, reads the c
 
 ## Works with any executor
 
-Executors do not expose the same functions. One has `decompile` and another only `getscriptbytecode`. One has `request` and another `syn.request`. At connect time the loader checks which functions exist using `typeof` only, with no hooks, test calls, or input. It sends the 121-API matrix to the server, which lists the tools that can run and keeps the rest gated with the missing API named. Of the 140 tools, 77 are listed by default and 63 wait for the scan.
+Executors do not expose the same functions. One has `decompile` and another only `getscriptbytecode`. One has `request` and another `syn.request`. At connect time the loader checks which functions exist using `typeof` only, with no hooks, test calls, or input. It sends the 121-API matrix to the server, which lists the tools that can run and keeps the rest gated with the missing API named. Of the 177 tools, 89 are listed by default and 88 wait for the scan.
 
 <img src="assets/readme/shot-scan.svg" alt="Example Claude session: a prompt asks what the executor can actually do. The client calls executor_capabilities, shows the JSON result with presentCount 84 and missing APIs including request, WebSocket.connect, and hookfunction, and notes that missing ones stay gated." width="100%">
 
@@ -74,13 +74,13 @@ Every export prints its own counters, so you can check these numbers on your own
 
 ## Tools and resources
 
-- **140 tools** across 9 groups (full list below).
+- **177 tools** across 9 groups (full list below).
 - **7 resources:** `roblox://place/{placeId}`, `roblox://remotes/{placeId}`, `roblox://scripts/{placeId}`, `roblox://library/{name}`, `roblox://clients`, `roblox://tools`, `roblox://cookbook`.
 - **3 guided prompts:** `analyze-game`, `dump-game`, `cookbook`.
 - **Local only.** The MCP server and loopback bridge run as one process on `127.0.0.1:8787`, and the loader only needs loopback HTTP. Protocol v14 is checked on both sides, and a mismatch logs a warning instead of failing hard.
 
 <details>
-<summary>All 140 tools by group</summary>
+<summary>All 177 tools by group</summary>
 
 <table>
 <thead><tr><th>Group</th><th>Count</th><th>Tools</th></tr></thead>
@@ -119,7 +119,7 @@ Every export prints its own counters, so you can check these numbers on your own
 <tbody>
 <tr><td>Knows what your executor supports</td><td>You memorize it</td><td>Assumes</td><td><strong>Runtime scan + capability gates</strong></td></tr>
 <tr><td>Copy the game to Studio</td><td>XML savers / network-fetched serializers</td><td>—</td><td><strong>Built-in binary serializer, bytecode-backed, offline</strong></td></tr>
-<tr><td>Game / script / remote intelligence</td><td>Manual <code>print</code> fishing</td><td>Blind execution</td><td><strong>140 exploration, corpus, graph &amp; learning tools</strong></td></tr>
+<tr><td>Game / script / remote intelligence</td><td>Manual <code>print</code> fishing</td><td>Blind execution</td><td><strong>177 exploration, corpus, graph &amp; learning tools</strong></td></tr>
 <tr><td>Safe experimentation</td><td>None</td><td>None</td><td><strong>Preflight scan, snapshots, diff, rollback, undo</strong></td></tr>
 <tr><td>Honest failures</td><td>Silent nils</td><td>Timeouts</td><td><strong>Structured errors naming the missing API</strong></td></tr>
 <tr><td>Works with your AI client</td><td>No</td><td>Minimal</td><td><strong>Full MCP: tools + resources + prompts</strong></td></tr>
@@ -133,7 +133,7 @@ Every export prints its own counters, so you can check these numbers on your own
 <pre><code><span class="tok-f">MCP client</span> (Claude / Cursor / ...)
         │  stdio (JSON-RPC, MCP)
         ▼
-<span class="tok-f">src/server.ts</span> ── McpServer (140 tools · 7 resources · 3 prompts)
+<span class="tok-f">src/server.ts</span> ── McpServer (177 tools · 7 resources · 3 prompts)
         │
         ▼  in-process
 <span class="tok-f">Bridge (src/bridge.ts)</span> ── HTTP on <span class="tok-s">127.0.0.1:$ROBLOX_MCP_PORT</span> (default 8787)
