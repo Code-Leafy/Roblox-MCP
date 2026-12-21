@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PROBES, PRESENCE_PROBES, BEHAVIORAL_PROBES, scoreDecompiledSource } from "../dist/probe/probes.js";
 import { ProbeRunner, interpretProbeResult, type ProbeReport } from "../dist/probe/runner.js";
+import { TOOL_REQUIREMENTS } from "../dist/probe/requirements.js";
 
 interface JobResultLike { ok: boolean; value?: unknown; error?: string; logs?: unknown }
 interface Call { kind: string; payload: { code?: string }; opts?: { clientKey?: string; timeoutMs?: number } }
@@ -36,14 +37,27 @@ class FakeBridge {
 
 function sleep(ms: number): Promise<void> { return new Promise<void>((r) => setTimeout(r, ms)); }
 
-test("catalog: 28 probes (20 original + 7 fix18 + decompile_quality), 14 presence / 14 behavioral, deepOnly on decompile_quality + decompile + Drawing + screenshot", () => {
+test("catalog: 37 probes (20 original + 7 fix18 + decompile_quality + hooks_liveness + 8 Epic2 liveness), 14 presence / 23 behavioral, deepOnly on decompile_quality + decompile + Drawing + screenshot + hooks_liveness + 8 Epic2", () => {
   // Exact counts from the PROBES export (dynamic import above).
-  assert.equal(PROBES.length, 28);
+  assert.equal(PROBES.length, 37);
   assert.equal(PRESENCE_PROBES.length, 14);
-  assert.equal(BEHAVIORAL_PROBES.length, 14);
+  assert.equal(BEHAVIORAL_PROBES.length, 23);
   assert.equal(PROBES.length, PRESENCE_PROBES.length + BEHAVIORAL_PROBES.length);
   const deepOnly = PROBES.filter((p) => p.deepOnly).map((p) => p.name).sort();
-  assert.deepEqual(deepOnly, ["probe.decompile_first_script", "probe.decompile_quality", "probe.drawing_new_temp", "probe.screenshot_capture"]);
+  assert.deepEqual(deepOnly, ["probe.debug_getconstants_liveness", "probe.debug_getinfo_liveness", "probe.debug_getprotos_liveness", "probe.decompile_first_script", "probe.decompile_fixture_liveness", "probe.decompile_quality", "probe.drawing_liveness", "probe.drawing_new_temp", "probe.getconnections_liveness", "probe.getscriptbytecode_liveness", "probe.hooks_liveness", "probe.screenshot_capture", "probe.upvalues_liveness"]);
+  // hooks_liveness is followed by the 8 Epic2 liveness probes, which trail
+  // the catalog (getscriptbytecode_liveness last), all behavioral + deepOnly.
+  const hl = PROBES.find((p) => p.name === "probe.hooks_liveness");
+  assert.ok(hl, "probe.hooks_liveness present");
+  assert.equal(hl!.tier, "behavioral");
+  assert.equal(hl!.deepOnly, true);
+  assert.equal(PROBES[PROBES.length - 9]?.name, "probe.hooks_liveness", "hooks_liveness precedes the 8 Epic2 liveness probes");
+  assert.equal(PROBES[PROBES.length - 1]?.name, "probe.getscriptbytecode_liveness", "getscriptbytecode_liveness trails the catalog");
+  assert.ok(hl!.code.includes("local function dummy(x)"), "dummy closure with counter");
+  assert.ok(hl!.code.includes("dummyHits"), "dummy counter upvalue");
+  assert.ok(hl!.code.includes("hookfunction"), "hook install");
+  assert.ok(hl!.code.includes("restorefunction"), "restore path");
+  assert.ok(hl!.code.includes("__namecall liveness not probed"), "honest namecall skip");
   assert.equal(new Set(PROBES.map((p) => p.name)).size, PROBES.length);
   // Spot-check fix18 probe definitions.
   const byName = new Map(PROBES.map((p) => [p.name, p]));
@@ -331,4 +345,33 @@ test("B3/B4 verdict: timeout floor protects presence probes from poll latency (n
   const runner = new ProbeRunner({ bridge });
   const report = await runner.runForClient("client-a", "scan-latency-1");
   assert.equal(report.probes.find((p) => p.name === "probe.getgenv")?.status, "pass");
+});
+
+test("probe.hooks_liveness: not submitted without deep, submitted on deep with dummy-hook snippet; report-only (no TOOL_REQUIREMENTS reference)", async () => {
+  const bridge = new FakeBridge(async () => ({ ok: true, value: { ok: true, detail: "ok" } }));
+  const runner = new ProbeRunner({ bridge });
+
+  const shallow = await runner.runForClient("client-a", "scan-hl-1");
+  const skipped = shallow.probes.find((p) => p.name === "probe.hooks_liveness");
+  assert.equal(skipped?.tier, "behavioral");
+  assert.equal(skipped?.status, "skipped", "deepOnly behavioral probe is skipped without deep");
+  assert.ok(
+    !bridge.calls.some((c) => (c.payload.code ?? "").includes("probe.hooks_liveness")),
+    "hooks_liveness snippet is never submitted without deep",
+  );
+
+  const deep = await runner.runForClient("client-a", "scan-hl-2", { deep: true });
+  assert.equal(deep.probes.find((p) => p.name === "probe.hooks_liveness")?.status, "pass");
+  const call = bridge.calls.find((c) => (c.payload.code ?? "").includes("probe.hooks_liveness"));
+  assert.ok(call, "deep run submits the hooks_liveness snippet");
+  for (const needle of ["local function dummy(x)", "dummyHits", "hookfunction", "restorefunction", "__namecall liveness not probed"]) {
+    assert.ok((call!.payload.code ?? "").includes(needle), `submitted snippet contains ${needle}`);
+  }
+
+  // Report-only by design: a dummy-hook failure must never auto-disable tools,
+  // so no requirement entry may list it in probes or requireProbePass.
+  for (const [tool, req] of Object.entries(TOOL_REQUIREMENTS)) {
+    assert.ok(!(req.probes ?? []).includes("probe.hooks_liveness"), `${tool} probes must not reference probe.hooks_liveness`);
+    assert.ok(!(req.requireProbePass ?? []).includes("probe.hooks_liveness"), `${tool} requireProbePass must not reference probe.hooks_liveness`);
+  }
 });

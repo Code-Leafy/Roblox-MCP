@@ -171,3 +171,47 @@ test("validation: bad fov/viewport/vectors throw RangeError; alias export exists
   }), RangeError);
   assert.equal(proj.projectWorldToScreen, proj.worldToScreen);
 });
+
+test("screen_to_world round-trip: world -> pixel -> ray point at |world-origin| recovers the world point", () => {
+  const cases: Array<{ camera: proj.CameraCFrameLike; world: proj.Vec3; fov: number }> = [
+    { camera: IDENTITY, world: { x: 5, y: -3, z: -20 }, fov: 90 },
+    { camera: IDENTITY, world: { x: -7, y: 4, z: -12 }, fov: 70 },
+    {
+      camera: {
+        position: { x: 100, y: 50, z: 20 },
+        rightVector: { x: 0, y: 0, z: -1 },
+        upVector: { x: 0, y: 1, z: 0 },
+        lookVector: { x: 1, y: 0, z: 0 },
+      },
+      world: { x: 130, y: 55, z: 8 },
+      fov: 80,
+    },
+  ];
+  for (const c of cases) {
+    const px: proj.WorldToScreenResult = proj.worldToScreen({
+      cameraCFrame: c.camera, fovYDegrees: c.fov, viewport: VP, world: c.world,
+    });
+    assert.equal(px.behind, false, `world point in front: ${JSON.stringify(c.world)}`);
+    assert.ok(px.x !== null && px.y !== null, "pixel present");
+    const dx: number = c.world.x - c.camera.position.x;
+    const dy: number = c.world.y - c.camera.position.y;
+    const dz: number = c.world.z - c.camera.position.z;
+    const dist: number = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const ray: proj.ScreenToWorldRayResult = proj.screenToWorldRay({
+      screenX: px.x!, screenY: px.y!, cameraCFrame: c.camera, fovYDegrees: c.fov, viewport: VP, distance: dist,
+    });
+    assert.ok(ray.point !== undefined, "distance yields a point");
+    closeTo(ray.point!.x, c.world.x, 1e-6, "round-trip world x");
+    closeTo(ray.point!.y, c.world.y, 1e-6, "round-trip world y");
+    closeTo(ray.point!.z, c.world.z, 1e-6, "round-trip world z");
+    closeTo(ray.origin.x, c.camera.position.x, 1e-12, "ray origin is camera x");
+    closeTo(ray.origin.y, c.camera.position.y, 1e-12, "ray origin is camera y");
+    closeTo(ray.origin.z, c.camera.position.z, 1e-12, "ray origin is camera z");
+    // Inverse direction again: projecting the ray point returns the pixel.
+    const back: proj.WorldToScreenResult = proj.worldToScreen({
+      cameraCFrame: c.camera, fovYDegrees: c.fov, viewport: VP, world: ray.point!,
+    });
+    closeTo(back.x, px.x!, 1e-6, "world_to_screen(screenToWorldRay(p)) x");
+    closeTo(back.y, px.y!, 1e-6, "world_to_screen(screenToWorldRay(p)) y");
+  }
+});

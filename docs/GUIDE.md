@@ -95,7 +95,7 @@ In your MCP client, call in this order:
 3. `executor_selftest` — optional behavioral probes; shows what is enabled
    and why (`executor_tools_status` explains any hidden tool).
 4. Now use tools: `instance_tree`, `script_search`, `remote_list`,
-   `script_decompile`, `executor_execute`, … 140 tools in total; use
+   `script_decompile`, `executor_execute`, … 177 tools in total; use
    `tool_search` with a keyword to find one without listing them all.
 
 The `analyze-game` prompt is a guided version of this sequence — ask your
@@ -123,6 +123,34 @@ first harvest for you.
 - **State survives restarts** under `.roblox-mcp/` (profiles, corpus,
   learned schemas, finished jobs). Watchers restore **stopped** — restart
   them explicitly after a server restart.
+
+### Dev loop for long-lived scripts (sessions)
+
+For code that must keep running in the client across many tool calls —
+a watcher, poller, or ticker — use the session runner instead of a
+blocking `executor_execute`:
+
+1. `script_session_start{id, code}` spawns the chunk and returns
+   `{id, ok}` immediately (it never blocks the job on your loop). The
+   loader publishes `getgenv().__ROBLOX_MCP_SESSIONS[id] = {stop=false}`
+   first; your chunk polls that session's `stop` flag every iteration
+   and exits when it flips.
+2. **Stop before re-run.** `script_session_stop{id}` sets the flag
+   (cooperative — Luau threads cannot be hard-killed, so the chunk must
+   poll). Re-starting the same `id` replaces the running session and
+   reports `replaced: true`; check `script_session_list` first so a
+   replace is a decision, not an accident. For non-session installs
+   (connections, hooks), keep a stop marker in your own `getgenv` key,
+   call the previous install's stop first, then publish yours.
+3. **Verify without new execute snippets.** Log with `print` and read
+   `console_read`; keep counters/config in your own `getgenv` keys and
+   read them back with `genv_get` (seed with `genv_set`).
+   Loader-internal `__ROBLOX_MCP_*` keys are refused by `genv_get`/`genv_set`
+   — use the session tools for session state.
+4. Only `script_session_start` is gated on `loadstring` in the scan
+   (like `executor_compile`) and refuses before a successful
+   `executor_capabilities` scan; `script_session_stop`/`script_session_list`
+   need only a scan/client, so stopping always works.
 
 ## 8. Stop and update
 

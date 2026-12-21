@@ -533,9 +533,15 @@ export function renderExplorerSummary(report: CompletenessReport): string {
       : "Top classes: none",
   );
   const services = sortedCountsDesc(isPlainObject(r.byService) ? r.byService : undefined);
+  // Summary stays short like Top classes above (full byService remains in
+  // the report object); the dropped count is disclosed, never silent.
+  const servicesShown = services.slice(0, 10);
   lines.push(
     services.length > 0
-      ? `Services: ${services.map((s) => `${s.name}=${s.count}`).join(", ")}`
+      ? `Services: ${servicesShown.map((s) => `${s.name}=${s.count}`).join(", ")}` +
+          (services.length > servicesShown.length
+            ? ` …(+${services.length - servicesShown.length} more)`
+            : "")
       : "Services: unknown",
   );
   if (typeof r.propertyCoveragePct === "number" && Number.isFinite(r.propertyCoveragePct)) {

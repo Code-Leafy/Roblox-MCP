@@ -29,6 +29,7 @@ echo         %LIME_N%.=%RESET%%GREEN_N%########++=:.%RESET%
 echo.
 echo %LIME%            Roblox-MCP%RESET%
 echo %GREEN%          by Code-Leafy%RESET%
+echo %GREEN_N%          https://github.com/Code-Leafy/Roblox-MCP%RESET%
 echo.
 echo %LIME%STEP 0 - CHECKING NODE.JS%RESET%
 call :CheckNode

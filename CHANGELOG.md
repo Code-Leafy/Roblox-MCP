@@ -6,6 +6,25 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [1.0.3] - 2026-12-22
+
+### Added
+
+- AI-assistance tool waves (Epic 1): function-handle inspection (function_info/constants/protos, script_decompile by closure), script sessions (script_session_start/stop/list), genv_get/genv_set with loader-internal key denial, hook_inventory, players_snapshot, workspace_raycast, mouse_move/mouse_button, screen_to_world, typed wrappers over existing loader handlers (module_dump/modules_list/gui_buttons/nil_instances/gethui_tree), deep report-only probe.hooks_liveness, cookbook dev-loop recipes.
+- Coverage wave (Epic 2): http_request, server-side file_read/file_write/file_list over host VFS, fire family + replicatesignal (mutating tier), teleport_queue_write, clipboard_read/write, crypt_op, getinstances/getloadedmodules/getrunnablescripts, compareinstances, identifyexecutor; bridge-backed file/HTTP polyfills; capabilities registry expanded 74 -> 130 canonical entries.
+- Work at Pizza Place reverse-engineering research (docs/research/work-at-pizza-place/): bootstrap, service/script/remote/jobs maps, Frost cross-check, synthesis index and ranked MCP interview backlog.
+
+### Changed
+
+- Tool surface: **177 registered / 89 listed / 88 gated**. Wire protocol remains v14 (additive job kinds/results only).
+- Economy: game_tree_render fetch-once cache, top-10 tool description trims, tool_search hit truncation, executor_execute 200k string bound tools-side, loader console gap honesty (firstSeq/droppedCount) and unknown-job-kind error codes.
+
+### Fixed
+
+- Loader ambiguous-syntax closure starts (`;(function()` at Epic1/Epic2 sections) that strict parsers (Frost) could swallow as call arguments so handler sections never registered.
+- search_gc upvalueContains false-value filtering; crypt_op nested-args op resolution; workspace_raycast silent-unfiltered paths (filter container typing, RaycastParams/FilterType availability) now typed errors; descendants-fallback cap honesty; screenshot base64 mime/byteLength; module_dump bridge-timeout grace so abandonedThread result is reachable; mouse_button validation/normalization.
+- Loader transport excludes polyfill bridge-request implementation (bridge traffic can no longer recurse through /proxy/http to rejected loopback hosts).
+
 ## [1.0.2] - 2026-12-20
 
 ### Added
@@ -105,6 +124,7 @@ First stable release of Roblox-MCP.
   Node + a supporting executor do.
 - `npm test` builds first, then runs the suite with Node type-stripping.
 
+[1.0.3]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.3
 [1.0.2]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.2
 [1.0.1]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.0

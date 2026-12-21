@@ -115,6 +115,9 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }, opts: { en
         }
         return { ok: true, value: { name: "game", class: "DataModel", path: "game", children: [{ name: "A", class: "Part", path: "game.A" }] } };
       }
+      if (kind === "screenshot") {
+        return { ok: true, value: { ok: true, base64: "QUJD", dataBase64: "QUJD", mimeType: "image/png", width: 640, height: 480, via: "takescreenshot" } };
+      }
       if (kind === "script_search") {
         const q = (payload as { query?: unknown }).query;
         if (q === "zzz-none") return { ok: true, value: [] };
@@ -366,14 +369,14 @@ const FIX18_TOOLS = ["drawing_create", "drawing_update", "drawing_remove", "draw
 
 const FIX8_TOOLS = ["remote_fire", "watch_start", "watch_stop", "watch_events", "watch_list", "job_start", "job_status", "job_cancel", "scripts_search_corpus", "saveinstance_retrieve"];
 
-test("tool count is 128 (95 prior + 17 round2 + bytecode_disasm + client_alias + executor_compile/reference_graph/game_brief + flow_recorder/bookmark/api_lookup + remote_template/heap_strings) and client arg present on job-dispatching tools", async (t) => {
+test("tool count is 177 (159 prior + 18 Epic2 Audit-A tools) and client arg present on job-dispatching tools", async (t) => {
   const s = await setup(t);
-  assert.equal(s.handlers.size, 140);
+  assert.equal(s.handlers.size, 177);
   assert.ok(s.handlers.has("remote_template") && s.handlers.has("heap_strings"), "remote_template/heap_strings registered");
   assert.ok(s.handlers.has("bytecode_disasm"), "bytecode_disasm registered (DECOMPILE)");
   assert.ok(s.handlers.has("executor_selftest"), "meta selftest registered");
   assert.ok(s.handlers.has("executor_tools_status"), "meta tools_status registered");
-  assert.equal(s.handles.size, 140, "registerTools returns Map of handles");
+  assert.equal(s.handles.size, 177, "registerTools returns Map of handles");
   assert.ok(s.handlers.has("flow_recorder") && s.handlers.has("bookmark") && s.handlers.has("api_lookup"), "flow/bookmark/api_lookup registered");
   assert.ok(s.handlers.has("executor_compile") && s.handlers.has("reference_graph") && s.handlers.has("game_brief"), "phase-1 wiring tools registered");
   assert.ok("cleanup" in (s.schemas.get("script_beautify") ?? {}), "script_beautify schema has cleanup opt-in");
@@ -560,7 +563,7 @@ test("meta tools: tools_status shape + selftest without runner reports unavailab
   assert.equal(status.ok, true);
   assert.equal(typeof status.dynamicTools, "boolean");
   assert.ok(Array.isArray(status.tools), "tools_status.tools array");
-  assert.equal((status.tools as Array<Record<string, unknown>>).length, 140);
+  assert.equal((status.tools as Array<Record<string, unknown>>).length, 177);
   const meta = (status.tools as Array<Record<string, unknown>>).filter((x) => x.name === "executor_selftest" || x.name === "executor_tools_status");
   assert.equal(meta.length, 2);
   for (const m of meta) assert.equal(m.enabled, true, `${String(m.name)} always enabled`);
@@ -723,12 +726,12 @@ test("decompile wiring: bytecode_disasm dispatches script_bytecode job and disas
   assert.equal(blocked.calls.filter((c) => c.kind === "script_bytecode").length, 0, "no job dispatched when gated");
 });
 
-test("decompile wiring: tools_status includes bytecode_disasm gated pre-connect; startup-listed derives to 77 (FIX-15 server-side tools listed; D11 saveinstance_export always listed)", async (t) => {
+test("decompile wiring: tools_status includes bytecode_disasm gated pre-connect; startup-listed derives to 89 (FIX-15 server-side tools listed; D11 saveinstance_export always listed; Epic2 file_* server-side listed)", async (t) => {
   const s = await setup(t);
   const ev = computeEnabled({ platform: "win32", clients: [], dynamicTools: true });
   assert.ok(!ev.enabled.includes("bytecode_disasm"), "bytecode_disasm hidden pre-connect (client-job gated)");
   assert.ok(ev.disabled.some((d) => d.name === "bytecode_disasm"), "bytecode_disasm listed as disabled pre-connect");
-  assert.equal(ev.enabled.length, 77, "startup-listed is 77 (140 registered - 63 gated; FIX-15 bridge/job/watch tools listed server-side; D11 saveinstance_export always listed)");
+  assert.equal(ev.enabled.length, 89, "startup-listed is 89 (177 registered - 88 gated; FIX-15 bridge/job/watch tools listed server-side; D11 saveinstance_export always listed; Epic2 file_* listed)");
   assert.ok(ev.enabled.includes("api_lookup"), "api_lookup listed pre-connect (server-side)");
   assert.ok(!ev.enabled.includes("flow_recorder") && !ev.enabled.includes("bookmark"), "flow_recorder/bookmark hidden pre-connect (status_pill mirror)");
   assert.ok(ev.enabled.includes("reference_graph") && ev.enabled.includes("game_brief"), "reference_graph/game_brief server-side listed pre-connect");
@@ -1584,7 +1587,17 @@ test("phase1: instance_tree shape compact returns compactTree digest; default id
   const cv = unwrapDeep(compact.value as Record<string, unknown>);
   assert.equal(cv.format, "compact-v1");
   assert.equal(cv.nodeCount, 2);
+  assert.equal("p" in (cv.root as Record<string, unknown>), false, "shape:\"compact\" stays path-free by default");
   assert.ok("shape" in (s.schemas.get("instance_tree") ?? {}), "instance_tree schema has shape");
+  // Epic2 final: shape:"compact-path" (additive) preserves source paths as `p`.
+  const compactPath = textOf(await s.handlers.get("instance_tree")!({ root: "game", client: "Frost#1", shape: "compact-path" }));
+  assert.equal(compactPath.ok, true, JSON.stringify(compactPath));
+  const cpv = unwrapDeep(compactPath.value as Record<string, unknown>);
+  assert.equal(cpv.format, "compact-v1");
+  const cpRoot = cpv.root as Record<string, unknown>;
+  assert.equal(cpRoot.p, "game");
+  const cpKid = (cpRoot.kids as Array<Record<string, unknown>>)[0] as Record<string, unknown>;
+  assert.equal(cpKid.p, "game.A");
   // game_profile compact get + what_changed (real store seeded via ingest).
   await s.profileStore.ingest("123", { discovery: { scripts: ["game.A"], remotes: ["BuyItem"] } });
   await s.profileStore.ingest("123", { discovery: { scripts: ["game.B"], remotes: ["SellItem"] } });
@@ -1648,8 +1661,14 @@ test("screenshot routing: capture API present -> bridge submitJob kind=screensho
     present: { takescreenshot: "function", getgenv: "function" },
     hostClients: [{ pid: 4242, hwnd: 777, isForeground: true }],
   });
-  const r = textOf(await s.handlers.get("screenshot")!({}));
+  const res = await s.handlers.get("screenshot")!({});
+  assert.equal(res.content[0].type, "image", "executor path returns an image block like the host path");
+  assert.equal(res.content[0].data, "QUJD");
+  const r = JSON.parse(res.content[1]?.text ?? "{}") as Record<string, unknown>;
   assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.source, "executor", "executor screenshot meta marks source=executor");
+  assert.equal(r.base64, "QUJD");
+  assert.equal((r.value as Record<string, unknown>).base64, "QUJD", "screenshot_diff-compatible value.base64");
   assert.equal(s.calls.filter((c) => c.kind === "screenshot").length, 1, "executor screenshot job dispatched");
   assert.equal(s.hostCaptureCalls.length, 0, "hostCapture not called on executor path");
 });
@@ -2066,7 +2085,7 @@ test("friction: executor_tools_status summaryOnly shape; absent summaryOnly keep
   assert.equal(sum.authoritativeKey, "Solara#1");
   assert.equal(typeof sum.enabledCount, "number");
   assert.equal(typeof sum.disabledCount, "number");
-  assert.equal((sum.enabledCount as number) + (sum.disabledCount as number), 140);
+  assert.equal((sum.enabledCount as number) + (sum.disabledCount as number), 177);
   const fullDisabled = (full.tools as Array<{ name: string; enabled: boolean }>).filter((x) => !x.enabled).map((x) => x.name);
   assert.deepEqual(sum.disabled, fullDisabled, "disabled is names-only list matching full tools");
   assert.equal(sum.tools, undefined, "summaryOnly omits full tools array");

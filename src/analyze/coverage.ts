@@ -1073,14 +1073,16 @@ export function renderCoverageMarkdown(report: CoverageReport): string {
   if (!report.gaps.length) {
     lines.push("- none");
   } else {
+    // Gaps repeat the area/type/verdict keys only: full reasons already
+    // appear in the area tables above, so repeating them here would
+    // duplicate ~250 chars per gap in every rendered report.
+    lines.push("_Reason detail is in the area tables above._", "");
     const effByKey = new Map(
       report.cells.map((c) => [`${c.area}\u0000${c.contentType}`, c.effective] as const),
     );
     for (const g of report.gaps) {
       const effective = effByKey.get(`${g.area}\u0000${g.contentType}`) ?? g.verdict;
-      lines.push(
-        `- ${mdCell(g.area)} / ${mdCell(g.contentType)} (${g.verdict} -> ${effective}): ${mdCell(g.reason ?? "")}`,
-      );
+      lines.push(`- ${mdCell(g.area)} / ${mdCell(g.contentType)} (${g.verdict} -> ${effective})`);
     }
   }
   lines.push("");

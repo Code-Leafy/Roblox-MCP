@@ -1,17 +1,25 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
  * Capability probe suite ( probes[], 20 original
- * probes + 7 fix18-scan probes + probe.decompile_quality = 28: 14
- * presence-tier, 14 behavioral).
+ * probes + 7 fix18-scan probes + probe.decompile_quality + probe.hooks_liveness
+ * + 8 Epic2 liveness probes = 37: 14 presence-tier, 23 behavioral).
  * Every snippet is a self-contained Luau
  * chunk for the loader "execute" job: the runner prepends PRELUDE below and
  * each body returns one serializable table { ok = boolean, detail = ... }
  * (detail kept to strings/numbers/booleans so it survives the loader's JSON
  * encoding). Presence-tier probes only typeof/call read-only identity APIs;
  * behavioral probes do pure computation on fixed literals, loopback HTTP, or
- * (deepOnly, medium-risk) a temporary Drawing / first-script decompile.
- * Snippets never inject input, fire events, install hooks, write getgenv keys,
- * call setclipboard, or cleardrawcache.
+ * (deepOnly, medium-risk) a temporary Drawing / first-script decompile / a
+ * temporary hook on a probe-local dummy Lua closure that is restored, or an
+ * Epic2 liveness fixture (own signal, dummy closures, own Drawing, own
+ * unparented script) created and cleaned up inside the snippet.
+ * Snippets never inject input, fire events, write getgenv keys, call
+ * setclipboard, or cleardrawcache; the only hook ever installed is
+ * probe.hooks_liveness on its own dummy closure, restored on every path.
+ * probe.hooks_liveness is report-only: it is deliberately absent from
+ * TOOL_REQUIREMENTS probe lists until live-verified across executors. The 8
+ * Epic2 liveness probes trailing it are likewise report-only (absent from
+ * TOOL_REQUIREMENTS) pending live verification.
  */
 
 export interface ProbeDef {
@@ -137,7 +145,8 @@ function def(
 }
 
 /** Fixed execution order (research probeRunnerDesign): presence first, cheap
- *  behavioral next, medium-risk deepOnly probes (decompile, Drawing) last. */
+ *  behavioral next, medium-risk deepOnly probes (decompile, Drawing, dummy-hook
+ *  liveness, screenshot) last. */
 export const PROBES: ProbeDef[] = [
   // ---------------------------------------------------------- presence tier
   def("probe.getgenv", "presence", ["getgenv"], 500, `
@@ -538,6 +547,306 @@ local ok, out = pcall(fn)
 local pass = ok and ((type(out) == "string" and #out > 0) or type(out) == "table")
 return { ok = pass and true or false, detail = "via=" .. __str(usedName) .. ",type=" .. __str(type(out)) .. ",len=" .. __str(type(out) == "string" and #out or 0) }
 `, { deepOnly: true, cleanupNote: "none (capture bytes are a local, measured by length/type only, never stored or written to clipboard)" }),
+
+  def("probe.hooks_liveness", "behavioral", ["hookfunction", "hookfunc"], 1000, `
+local SKIP = "__namecall liveness not probed"
+local hookFn = __resolve("hookfunction") or __resolve("hookfunc")
+if not __isFn(hookFn) then return { ok = false, detail = "skipped_no_hookfunction," .. SKIP } end
+local newcc = __resolve("newcclosure")
+local restoreFn = __resolve("restorefunction")
+-- Probe-local dummy closure: plain Lua, never a game/engine function, never a
+-- real signal handler. dummyHits is its upvalue counter.
+local dummyHits, wrapHits = 0, 0
+local function dummy(x)
+  dummyHits = dummyHits + 1
+  return "orig:" .. __str(x)
+end
+local original = nil
+local depth = 0
+local function wrapper(x)
+  wrapHits = wrapHits + 1
+  if depth >= 4 then return "guard" end
+  if original == nil then return nil end
+  depth = depth + 1
+  local okO, r = pcall(original, x)
+  depth = depth - 1
+  if not okO then error(r, 0) end
+  return r
+end
+local wrapMode = "plain"
+if __isFn(newcc) then
+  local okc, cc = pcall(newcc, wrapper)
+  if okc and __isFn(cc) then wrapper = cc wrapMode = "newcclosure" end
+end
+local okHook, orig = pcall(hookFn, dummy, wrapper)
+if not okHook or not __isFn(orig) then
+  return { ok = false, detail = "hook_failed:" .. __str(orig) .. ",wrap=" .. wrapMode .. ",restore=n/a," .. SKIP }
+end
+original = orig
+local okCall, ret = pcall(dummy, "a")
+local callOk = okCall and ret == "orig:a"
+local countOk = dummyHits == 1 and wrapHits == 1
+-- Restore is attempted on every path from here, and each candidate is
+-- accepted only after the dummy demonstrably behaves originally again.
+local cands = {}
+-- restorefunction candidates must remove the wrapper from the call path
+-- (wrapDelta==0); the swap_back fallback can only make the chain behave
+-- originally, so it accepts on behavior alone.
+if __isFn(restoreFn) then
+  cands[#cands + 1] = { mode = "restorefunction(original)", bypass = true, fn = function() return restoreFn(original) end }
+  cands[#cands + 1] = { mode = "restorefunction(dummy)", bypass = true, fn = function() return restoreFn(dummy) end }
+end
+cands[#cands + 1] = { mode = "swap_back", bypass = false, fn = function() return hookFn(wrapper, original) end }
+local restoreMode, afterOk, wrapDelta = "restore_failed", false, 0
+for _, cand in ipairs(cands) do
+  local okC = pcall(cand.fn)
+  if okC then
+    local d0, w0 = dummyHits, wrapHits
+    local okA, retA = pcall(dummy, "b")
+    local d = wrapHits - w0
+    if okA and retA == "orig:b" and dummyHits == d0 + 1 and (not cand.bypass or d == 0) then
+      restoreMode, afterOk, wrapDelta = cand.mode, true, d
+      break
+    end
+  end
+end
+local pass = callOk and countOk and afterOk
+return {
+  ok = pass,
+  detail = "wrap=" .. wrapMode .. ",restore=" .. restoreMode .. ",call=" .. __str(callOk) .. ",count=" .. __str(countOk) .. ",hits=" .. dummyHits .. "/" .. wrapHits .. ",after=" .. __str(afterOk) .. ",wrapAfter=" .. wrapDelta .. "," .. SKIP,
+}
+`, { deepOnly: true, cleanupNote: "installs hookfunction(hookfunc) on a probe-local dummy Lua closure only (no game function, signal, remote or engine API); restore order: restorefunction(original), restorefunction(dummy) (each accepted only if the dummy behaves originally AND the wrapper left the call path), else hookfunction(wrapper, original) swap-back (accepted on original dummy behavior via the chain); nothing global is touched, so a leftover hook can only remain on that chunk-local closure (GC'd after the probe)" }),
+
+  def("probe.getconnections_liveness", "behavioral", ["getconnections"], 1000, `
+local fn = __resolve("getconnections")
+if not __isFn(fn) then return { ok = false, detail = "skipped_no_api" } end
+local ownSignal, count, hasFunction, disconnected, destroyed = false, 0, false, false, false
+local ev, conn, handler = nil, nil, nil
+local okCreate = pcall(function()
+  ev = Instance.new("BindableEvent")
+  ownSignal = ev.Parent == nil
+  handler = function() end
+  conn = ev.Event:Connect(handler)
+end)
+if okCreate and ev ~= nil then
+  local sig = nil
+  pcall(function() sig = ev.Event end)
+  if sig ~= nil then
+    local okEnum, conns = pcall(fn, sig)
+    if okEnum and type(conns) == "table" then
+      count = #conns
+      for _, c in ipairs(conns) do
+        local f = nil
+        pcall(function() f = c.Function end)
+        if f == handler then hasFunction = true end
+      end
+    end
+  end
+end
+if conn ~= nil then disconnected = pcall(function() conn:Disconnect() end) end
+if ev ~= nil then destroyed = pcall(function() ev:Destroy() end) end
+local pass = ownSignal and count >= 1 and hasFunction and disconnected and destroyed
+return { ok = pass, detail = "ownSignal=" .. __str(ownSignal) .. ",count=" .. count .. ",hasFunction=" .. __str(hasFunction) .. ",disconnected=" .. __str(disconnected) .. ",destroyed=" .. __str(destroyed) .. ",__game-signal enumeration not probed" }
+`, { deepOnly: true, cleanupNote: "own unparented BindableEvent only: Disconnect + Destroy on every path; the signal is never fired (passive enumeration suffices, so no firing is aimed at the own signal or any game signal); game-signal enumeration not probed" }),
+
+  def("probe.upvalues_liveness", "behavioral", ["getupvalues", "debug.getupvalues"], 500, `
+local globalFn = __resolve("getupvalues")
+local dbgT = nil
+pcall(function() dbgT = debug end)
+local dbgFn = type(dbgT) == "table" and dbgT.getupvalues or nil
+if not __isFn(globalFn) and not __isFn(dbgFn) then return { ok = false, detail = "skipped_no_api" } end
+local sentinel = 424242
+local function target() return sentinel end
+local via, ups = nil, nil
+if __isFn(globalFn) then
+  local okG, rG = pcall(globalFn, target)
+  if okG and type(rG) == "table" then via, ups = "global", rG end
+end
+if ups == nil and __isFn(dbgFn) then
+  local okD, rD = pcall(dbgFn, target)
+  if okD and type(rD) == "table" then via, ups = "debug", rD end
+end
+local foundSentinel, count = false, 0
+if ups ~= nil then
+  count = #ups
+  for _, v in pairs(ups) do if v == sentinel then foundSentinel = true end end
+end
+if via == nil then via = __isFn(globalFn) and "global" or "debug" end
+return { ok = foundSentinel, detail = "via=" .. via .. ",foundSentinel=" .. __str(foundSentinel) .. ",count=" .. count .. ",__game-closure inspection not probed" }
+`, { deepOnly: true, cleanupNote: "none; the probe-local closure capturing the sentinel is inspected only and never called; game closures are not inspected" }),
+
+  def("probe.debug_getinfo_liveness", "behavioral", ["debug.getinfo", "getinfo"], 500, `
+local dbgT = nil
+pcall(function() dbgT = debug end)
+local dbgFn = type(dbgT) == "table" and dbgT.getinfo or nil
+local globalFn = __resolve("getinfo")
+local fn, via = nil, nil
+if __isFn(dbgFn) then fn, via = dbgFn, "debug" end
+if fn == nil and __isFn(globalFn) then fn, via = globalFn, "global" end
+if fn == nil then return { ok = false, detail = "skipped_no_api" } end
+local function f(a, b) return a end
+local ok, info = pcall(fn, f)
+local shapeOk, nparams = false, -1
+if ok and type(info) == "table" then
+  if type(info.nparams) == "number" then nparams = info.nparams end
+  shapeOk = info.func == f or info.nparams == 2 or info.what == "Lua"
+end
+return { ok = shapeOk, detail = "via=" .. via .. ",shapeOk=" .. __str(shapeOk) .. ",nparams=" .. nparams }
+`, { deepOnly: true, cleanupNote: "none; getinfo is a read-only inspection of a probe-local dummy closure" }),
+
+  def("probe.debug_getconstants_liveness", "behavioral", ["debug.getconstants", "debug.getconstant"], 500, `
+local dbgT = nil
+pcall(function() dbgT = debug end)
+local allFn = type(dbgT) == "table" and dbgT.getconstants or nil
+local oneFn = type(dbgT) == "table" and dbgT.getconstant or nil
+if not __isFn(allFn) and not __isFn(oneFn) then return { ok = false, detail = "skipped_no_api" } end
+local function f() return "probe-const-xyz", 424242 end
+local foundConst, count = false, 0
+if __isFn(allFn) then
+  local ok, consts = pcall(allFn, f)
+  if ok and type(consts) == "table" then
+    count = #consts
+    for _, v in pairs(consts) do if v == "probe-const-xyz" or v == 424242 then foundConst = true end end
+  end
+else
+  for i = 1, 32 do
+    local okI, v = pcall(oneFn, f, i)
+    if not okI or v == nil then break end
+    count = count + 1
+    if v == "probe-const-xyz" or v == 424242 then foundConst = true end
+  end
+end
+return { ok = foundConst, detail = "foundConst=" .. __str(foundConst) .. ",count=" .. count }
+`, { deepOnly: true, cleanupNote: "none; constants are read from a probe-local dummy closure only" }),
+
+  def("probe.debug_getprotos_liveness", "behavioral", ["debug.getprotos"], 500, `
+local dbgT = nil
+pcall(function() dbgT = debug end)
+local fn = type(dbgT) == "table" and dbgT.getprotos or nil
+if not __isFn(fn) then return { ok = false, detail = "skipped_no_api" } end
+local function outer()
+  local function inner() return 1 end
+  return inner
+end
+local protoCount, allFns = 0, false
+local ok, protos = pcall(fn, outer)
+if ok and type(protos) == "table" then
+  protoCount = #protos
+  allFns = protoCount >= 1
+  for _, p in ipairs(protos) do if not __isFn(p) then allFns = false end end
+end
+return { ok = protoCount >= 1 and allFns, detail = "protoCount=" .. protoCount .. ",allFns=" .. __str(allFns) }
+`, { deepOnly: true, cleanupNote: "none; protos are read from a probe-local outer closure only, neither closure is called" }),
+
+  def("probe.drawing_liveness", "behavioral", ["Drawing.new", "isrenderobj"], 1000, `
+local drawingT = __resolve("Drawing")
+local isr = __resolve("isrenderobj")
+if type(drawingT) ~= "table" or not __isFn(drawingT.new) or not __isFn(isr) then return { ok = false, detail = "skipped_no_api" } end
+local propsOk, visibleCycle, isrenderObj, removed = false, false, false, false
+local okCreate, d = pcall(drawingT.new, "Square")
+if okCreate and d ~= nil then
+  pcall(function() d.Visible = false end)
+  pcall(function() d.Position = Vector2.new(-100, -100) end)
+  local sizeOk, colorOk = false, false
+  if pcall(function() d.Size = Vector2.new(8, 8) end) then
+    local okS, z = pcall(function() return d.Size end)
+    if okS and z ~= nil then pcall(function() sizeOk = z.X == 8 and z.Y == 8 end) end
+  end
+  if pcall(function() d.Color = Color3.new(0.1, 0.2, 0.3) end) then
+    local okCol, c = pcall(function() return d.Color end)
+    if okCol and c ~= nil then
+      pcall(function() colorOk = math.abs(c.R - 0.1) < 0.01 and math.abs(c.G - 0.2) < 0.01 and math.abs(c.B - 0.3) < 0.01 end)
+    end
+  end
+  propsOk = sizeOk and colorOk
+  local visTrue, visFalse = false, false
+  if pcall(function() d.Visible = true end) then
+    local okV, v = pcall(function() return d.Visible end)
+    visTrue = okV and v == true
+  end
+  if pcall(function() d.Visible = false end) then
+    local okV2, v2 = pcall(function() return d.Visible end)
+    visFalse = okV2 and v2 == false
+  end
+  visibleCycle = visTrue and visFalse
+  local okIso, rIso = pcall(isr, d)
+  isrenderObj = okIso and rIso == true
+  local removedCall = pcall(function() d:Remove() end)
+  if not removedCall then removedCall = pcall(function() d:Destroy() end) end
+  if removedCall then
+    local okPost, post = pcall(isr, d)
+    removed = okPost and post == false
+  end
+end
+local pass = propsOk and visibleCycle and isrenderObj and removed
+return { ok = pass, detail = "propsOk=" .. __str(propsOk) .. ",visibleCycle=" .. __str(visibleCycle) .. ",isrenderObj=" .. __str(isrenderObj) .. ",removed=" .. __str(removed) .. ",__on-screen render not probed" }
+`, { deepOnly: true, cleanupNote: "own offscreen Square only: Remove with Destroy fallback, verified via isrenderobj, on every path after creation; never clears the whole draw cache; on-screen rendering not probed" }),
+
+  def("probe.decompile_fixture_liveness", "behavioral", ["decompile"], 2500, `
+local dec = __resolve("decompile")
+if not __isFn(dec) then return { ok = false, detail = "skipped_no_api" } end
+local loadFn = __resolve("loadstring")
+if not __isFn(loadFn) then pcall(function() loadFn = loadstring end) end
+local via, srcLen, hasFunction = "instance_only_rejected", 0, false
+if __isFn(loadFn) then
+  local okLoad, chunk = pcall(loadFn, "local function probeFixture(a, b) return a + b end return probeFixture")
+  if okLoad and __isFn(chunk) then
+    local ok1, src1 = pcall(dec, chunk)
+    if ok1 and type(src1) == "string" and #src1 > 0 then
+      via, srcLen = "fixture", #src1
+      hasFunction = string.find(src1, "function", 1, true) ~= nil
+    else
+      local okDump, dumped = pcall(function() return string.dump(chunk) end)
+      if okDump and type(dumped) == "string" and #dumped > 0 then
+        local ok2, src2 = pcall(dec, dumped)
+        if ok2 and type(src2) == "string" and #src2 > 0 then
+          via, srcLen = "fixture_dump", #src2
+          hasFunction = string.find(src2, "function", 1, true) ~= nil
+        end
+      end
+    end
+  end
+end
+local pass = via ~= "instance_only_rejected" and srcLen > 0 and hasFunction
+return { ok = pass, detail = "via=" .. via .. ",srcLen=" .. srcLen .. ",hasFunction=" .. __str(hasFunction) .. ",__real-script structuring not probed" }
+`, { deepOnly: true, cleanupNote: "dummy fixture chunk only (loadstring-compiled local, decompiled and measured by length/function presence, never executed); no real script instance is decompiled by this probe; real-script structuring not probed" }),
+
+  def("probe.getscriptbytecode_liveness", "behavioral", ["getscriptbytecode"], 2500, `
+local fn = __resolve("getscriptbytecode")
+if not __isFn(fn) then return { ok = false, detail = "skipped_no_api" } end
+local target, bytes = "own_fixture", 0
+local inst = nil
+local okOwn = pcall(function()
+  inst = Instance.new("LocalScript")
+  inst.Source = [[local probeValue = 424242 return probeValue]]
+end)
+if okOwn and inst ~= nil then
+  local unparented = false
+  pcall(function() unparented = inst.Parent == nil end)
+  if unparented then
+    local okBc, bc = pcall(fn, inst)
+    if okBc and type(bc) == "string" and #bc > 0 then bytes = #bc end
+  end
+end
+if inst ~= nil then pcall(function() inst:Destroy() end) end
+if bytes == 0 then
+  local found = nil
+  pcall(function()
+    local n = 0
+    for _, s in ipairs(game:GetDescendants()) do
+      n = n + 1
+      if n > 5000 then break end
+      local cn = s.ClassName
+      if cn == "LocalScript" or cn == "Script" then found = s break end
+    end
+  end)
+  if found ~= nil then
+    local okFb, bc2 = pcall(fn, found)
+    if okFb and type(bc2) == "string" and #bc2 > 0 then target, bytes = "first_script_readonly", #bc2 end
+  end
+end
+return { ok = bytes > 0, detail = "target=" .. target .. ",bytes=" .. bytes .. ",via=bytecode" }
+`, { deepOnly: true, cleanupNote: "own unparented LocalScript fixture is Destroyed on every path and never parented or executed; the fallback reads bytecode of the first script instance only and never executes it" }),
 ];
 
 export const PROBE_BY_NAME: ReadonlyMap<string, ProbeDef> = new Map(PROBES.map((p) => [p.name, p]));

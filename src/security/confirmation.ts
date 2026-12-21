@@ -71,10 +71,25 @@ export const MUTATING_TOOLS: ReadonlySet<string> = new Set([
   "host_type",
   // client input + remotes
   "click",
+  "mouse_move",
+  "mouse_button",
   "key_press",
   "type_text",
   "remote_fire",
   "network_fire",
+  // Epic2 Audit-A fire family + teleport queue + clipboard write + HTTP:
+  // these act on the game/client/external services without routinely
+  // destroying local data (same tier as remote_fire/network_fire above).
+  // crypt_op is a pure transform and stays read-only; clipboard_read,
+  // file_read/file_list and the enumeration/identity tools are read-only.
+  "firesignal",
+  "fireclickdetector",
+  "fireproximityprompt",
+  "firetouchinterest",
+  "replicatesignal",
+  "teleport_queue_write",
+  "clipboard_write",
+  "http_request",
   // client-side state / helpers
   "bookmark",
   "drawing_create",
@@ -101,6 +116,13 @@ export const MUTATING_TOOLS: ReadonlySet<string> = new Set([
   "remote_schema",
   "remote_shadow_events",
   "saveinstance_retrieve",
+  "file_write",
+  // ai-assistance Wave 3: getgenv writes and the session runner change
+  // client-side state that outlives the call (a session keeps running until
+  // script_session_stop asks it to stop).
+  "genv_set",
+  "script_session_start",
+  "script_session_stop",
 ]);
 
 /** Canonical (worst-case) tier for a tool name. Unknown names default to read-only. */

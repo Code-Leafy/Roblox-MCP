@@ -29,7 +29,9 @@ const dispatchBlock: string = sliceBetween("local function dispatchJob(ticket)",
 const decompileBlock: string = sliceBetween("HANDLERS.script_decompile = function(payload)", "-- Screenshot:");
 const treeBlock: string = sliceBetween("local function jobInstanceTree(payload)", "HANDLERS.instance_tree = jobInstanceTree");
 const flowRegion: string = sliceBetween("local FLOW_BM = {", "UI text extraction");
-const heapRegion: string = sliceBetween("-- Heap string harvest", "-- Poll loop: GET /poll");
+// End at the AI-assistance header: the sections after heap_strings are
+// closure-wrapped with their own top-level locals (see heap-static).
+const heapRegion: string = sliceBetween("-- Heap string harvest", "-- AI-assistance jobs: players_snapshot");
 
 // ---------------------------------------------------------------------------
 // script_decompile: offset/limit chunking
@@ -85,15 +87,17 @@ test("loader decompile static: empty/whitespace decompile result is a typed erro
   );
 });
 
-test("loader decompile static: the 200000-char cap lives in dispatchJob's serializeValue, not decompile()", () => {
-  // serializeValue caps every string at SERIALIZE_STRING_LIMIT (200000).
-  assert.match(src, /local SERIALIZE_STRING_LIMIT = 200000/);
+test("loader decompile static: the 20000000-char cap lives in dispatchJob's serializeValue, not decompile()", () => {
+  // serializeValue caps every string at SERIALIZE_STRING_LIMIT (20000000;
+  // Epic2 raised it from 200000, while the handler's own 200000 chunk
+  // clamp above is unchanged). Boundary-pinned so a prefix cannot pass.
+  assert.match(src, /local SERIALIZE_STRING_LIMIT = 20000000(?!\d)/);
   assert.match(src, /if tv == "string" then\s*\n\s*return truncateString\(v, SERIALIZE_STRING_LIMIT\)/);
   // dispatchJob serializes the handler result through serializeValue before POST.
   assert.match(dispatchBlock, /local sv = serializeValue\(valueOrErr, 0, \{\}\)/);
   assert.match(dispatchBlock, /if sv ~= nil then result\.value = sv end/);
   // The handler therefore clamps chunks to that limit and documents it.
-  assert.match(decompileBlock, /serializeValue\(\),\s*\n\s*-- which caps every string at SERIALIZE_STRING_LIMIT \(200000\)/);
+  assert.match(decompileBlock, /serializeValue\(\),\s*\n\s*-- which caps every string at SERIALIZE_STRING_LIMIT \(20000000\)/);
 });
 
 // ---------------------------------------------------------------------------

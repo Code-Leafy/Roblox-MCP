@@ -117,6 +117,16 @@ const PINNED_TOOLS: string[] = [
   // FIX-15 wiring tools.
   "bridge_attach", "wait_for_client", "network_list", "network_fire", "script_grep",
   "registry_table", "connections_of", "upvalues", "remote_watch", "job_poll",
+  // ai-assistance tools (19).
+  "screen_to_world", "module_dump", "modules_list", "gui_buttons", "nil_instances", "gethui_tree",
+  "mouse_move", "mouse_button", "players_snapshot", "workspace_raycast",
+  "function_info", "function_constants", "function_protos", "genv_get", "genv_set",
+  "script_session_start", "script_session_stop", "script_session_list", "hook_inventory",
+  // Epic2 Audit-A tools (18; 177 registered).
+  "http_request", "file_read", "file_write", "file_list",
+  "firesignal", "fireclickdetector", "fireproximityprompt", "firetouchinterest", "replicatesignal",
+  "teleport_queue_write", "clipboard_read", "clipboard_write", "crypt_op",
+  "getinstances", "getloadedmodules", "getrunnablescripts", "compareinstances", "identifyexecutor",
 ];
 
 // 60 prior names (50 legacy/host/web/library/explorer + 2 meta + 5 presentation
@@ -130,9 +140,8 @@ const PINNED_TOOLS: string[] = [
 // remote_shadow_query and coverage_report (server-side) stay listed, plus
 // FIX-8 server-side tools (job x3, watch x4, scripts_search_corpus,
 // saveinstance_retrieve) stay listed, while remote_fire alone is the FIX-8
-// client-job hidden pre-connect (executor_compile gated on loadstring), leaving 75 listed after FIX-15 (api_lookup/dead_remotes/remote_template plus bridge_attach/wait_for_client/remote_watch/job_poll server-side; flow_recorder/bookmark/ui_text and the six FIX-15 loader jobs hidden; heap_strings getgc-gated hidden) (round3 web/server/host tools listed; reference_graph/game_brief server-side listed; screenshot server-side executor-first/host-fallback); ROBLOX_MCP_DYNAMIC_TOOLS=0
-// lists all 140. FIX-15 adds four server-side listed tools and six hidden
-// client jobs. Expected sets are derived from dist/probe/requirements.js
+// client-job hidden pre-connect (executor_compile gated on loadstring), leaving 89 listed on win32 after Epic2 (177 registered - 88 gated; the 18 Epic2 tools add three startup-listed server-side file tools and fifteen gated client jobs; after ai-assistance it was 86 listed, 159 registered, 73 gated, the 19 ai-assistance tools adding nine listed — screen_to_world server-side, module_dump/modules_list/gui_buttons/players_snapshot/workspace_raycast/hook_inventory and script_session_stop/list alwaysListed — and ten gated client jobs); ROBLOX_MCP_DYNAMIC_TOOLS=0
+// lists all 177. Expected sets are derived from dist/probe/requirements.js
 // below.
 const GATED_TOOLS: string[] = [
   "remote_spy_start", "remote_spy_stop", "remote_events", "script_decompile",
@@ -153,6 +162,17 @@ const GATED_TOOLS: string[] = [
   "flow_recorder", "bookmark", "ui_text",
   // FIX-15 loader-backed client jobs (4 capability-gated + 2 connection-gated).
   "network_list", "network_fire", "script_grep", "registry_table", "connections_of", "upvalues",
+  // ai-assistance capability-gated client jobs (10; the other 9 new tools are
+  // startup-listed: screen_to_world server-side, module_dump/modules_list/
+  // gui_buttons/players_snapshot/workspace_raycast/hook_inventory and
+  // script_session_stop/list alwaysListed scan-exists).
+  "nil_instances", "gethui_tree", "mouse_move", "mouse_button",
+  "function_info", "function_constants", "function_protos", "genv_get", "genv_set", "script_session_start",
+  // Epic2 Audit-A capability-gated client jobs (15; file_read/file_write/
+  // file_list are server-side and startup-listed).
+  "http_request", "firesignal", "fireclickdetector", "fireproximityprompt", "firetouchinterest",
+  "replicatesignal", "teleport_queue_write", "clipboard_read", "clipboard_write", "crypt_op",
+  "getinstances", "getloadedmodules", "getrunnablescripts", "compareinstances", "identifyexecutor",
 ];
 
 function freePort(): Promise<number> {
@@ -342,7 +362,7 @@ async function listToolsViaStdio(extraEnv: Record<string, string>): Promise<stri
   }
 }
 
-test("stdio tools/list at startup (dynamic, no client) returns exactly the requirements-derived always-on set (77 on win32)", { timeout: 30000 }, async () => {
+test("stdio tools/list at startup (dynamic, no client) returns exactly the requirements-derived always-on set (89 on win32)", { timeout: 30000 }, async () => {
   const mod = (await import("../dist/probe/requirements.js")) as {
     TOOL_REQUIREMENTS: Record<string, { tool: string }>;
     evaluateTool: (req: never, ctx: { platform: string; clientPresent: boolean }) => { enabled: boolean };
@@ -362,17 +382,17 @@ test("stdio tools/list at startup (dynamic, no client) returns exactly the requi
   assert.ok(expected.includes("game_profile"), "game_profile listed pre-connect (server-side)");
   assert.ok(expected.includes("remote_shadow_query"), "remote_shadow_query listed pre-connect (server-side)");
   assert.ok(expected.includes("coverage_report"), "coverage_report listed pre-connect (server-side)");
-  if (process.platform === "win32") assert.equal(expected.length, 77, `expected 76 startup tools, derived ${expected.length}`);
+  if (process.platform === "win32") assert.equal(expected.length, 89, `expected 89 startup tools, derived ${expected.length}`);
   assert.ok(expected.includes("remote_template"), "remote_template listed pre-connect (server-side)");
   const names: string[] = await listToolsViaStdio({});
   assert.equal(names.length, expected.length, `expected ${expected.length} tools, got ${names.length}: ${names.join(",")}`);
   assert.deepEqual([...names].sort(), [...expected].sort());
 });
 
-test("stdio tools/list with ROBLOX_MCP_DYNAMIC_TOOLS=0 returns all 140 registered tools", { timeout: 30000 }, async () => {
+test("stdio tools/list with ROBLOX_MCP_DYNAMIC_TOOLS=0 returns all 177 registered tools", { timeout: 30000 }, async () => {
   const names: string[] = await listToolsViaStdio({ ROBLOX_MCP_DYNAMIC_TOOLS: "0" });
-  // PINNED_TOOLS is the full 140-name registered set; dynamic-off list equals it.
-  assert.equal(names.length, 140, `expected 140 tools, got ${names.length}: ${names.join(",")}`);
+  // PINNED_TOOLS is the full 177-name registered set; dynamic-off list equals it.
+  assert.equal(names.length, 177, `expected 177 tools, got ${names.length}: ${names.join(",")}`);
   assert.ok(names.includes("bytecode_disasm"), "bytecode_disasm listed with dynamic tools off");
   assert.deepEqual([...names].sort(), [...PINNED_TOOLS].sort());
 });

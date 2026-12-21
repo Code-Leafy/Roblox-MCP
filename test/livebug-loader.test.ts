@@ -59,6 +59,26 @@ const findBlock: string = sliceBetween("HANDLERS.instance_find = function", "-- 
 const provenanceBlock: string = sliceBetween("HANDLERS.script_provenance = function", "HANDLERS.status_pill");
 const cacheHelperBlock: string = sliceBetween("-- Bounded snapshot caches.", "-- Deterministic ordering + offset paging");
 const pagingHelperBlock: string = sliceBetween("-- Deterministic ordering + offset paging for list-style jobs", "-- Client identity.");
+// AI-assistance jobs (Epic 1): function-handle store + inspection, split
+// mouse halves, players_snapshot/workspace_raycast, genv access, script
+// sessions, hook inventory.
+const fnStoreBlock: string = sliceBetween("LC.FUNCTION_HANDLE_CAP = 512", "-- Hook registry (hook_inventory)");
+const serializeGraphBlock: string = sliceBetween("LC.serializeGraph = function(v, depth, seen)", "-- The executor registry table (getreg / debug.getregistry), or nil.");
+const connectionsBlock: string = sliceBetween("HANDLERS.connections_of = function", "HANDLERS.upvalues = function");
+const searchGcBlock: string = sliceBetween("local function gcScanHandler(payload)", "HANDLERS.gc_scan = gcScanHandler");
+const mouseMoveBlock: string = sliceBetween("HANDLERS.mouse_move = function", "HANDLERS.mouse_button = function");
+const mouseButtonBlock: string = sliceBetween("HANDLERS.mouse_button = function", "-- Round2 gated jobs");
+const playersBlock: string = sliceBetween("HANDLERS.players_snapshot = function(payload)", "HANDLERS.workspace_raycast = function(payload)");
+const raycastBlock: string = sliceBetween("HANDLERS.workspace_raycast = function(payload)", "local function functionConstantValue(v)");
+const fnInfoBlock: string = sliceBetween("HANDLERS.function_info = function(payload)", "HANDLERS.function_constants = function(payload)");
+const fnConstantsBlock: string = sliceBetween("HANDLERS.function_constants = function(payload)", "HANDLERS.function_protos = function(payload)");
+const fnProtosBlock: string = sliceBetween("HANDLERS.function_protos = function(payload)", "local GENV_DENY_PREFIX");
+const genvBlock: string = sliceBetween('local GENV_DENY_PREFIX = "__ROBLOX_MCP_"', 'local SESSIONS_ENV_KEY = "__ROBLOX_MCP_SESSIONS"');
+const sessionStartBlock: string = sliceBetween("HANDLERS.script_session_start = function(payload)", "HANDLERS.script_session_stop = function(payload)");
+const sessionStopBlock: string = sliceBetween("HANDLERS.script_session_stop = function(payload)", "HANDLERS.script_session_list = function(payload)");
+const sessionListBlock: string = sliceBetween("HANDLERS.script_session_list = function(payload)", "HANDLERS.hook_inventory = function(payload)");
+const hookInventoryBlock: string = sliceBetween("HANDLERS.hook_inventory = function(payload)", "-- Poll loop: GET /poll");
+const hookRegistryBlock: string = sliceBetween("LC.hookRegistry = function()", "-- Safe serialized graph for upvalues/registry entries");
 
 // ---------------------------------------------------------------------------
 // MB-05 - filter honoured by remote_list / network_list / script_list
@@ -570,12 +590,383 @@ test("guards preserved: protocol 14, bridge token placeholder, auth header", () 
 test("register budget: main-chunk top-level locals stay under Luau's 200 cap", () => {
   // Strip one-shot closure bodies (`(function() ... end)()` at column 0);
   // their locals belong to the closure, not the main chunk.
-  const stripped = src.replace(/^\(function\(\)\r?\n[\s\S]*?^end\)\(\)\r?\n/gm, "");
+  const stripped = src.replace(/^;?\(function\(\)\r?\n[\s\S]*?^end\)\(\)\r?\n/gm, "");
   const topLevelLocals = stripped.split(/\r?\n/).filter((line) => /^local\s/.test(line));
   assert.ok(
     topLevelLocals.length <= 195,
     `main-chunk top-level locals = ${topLevelLocals.length} (must stay <= 195; Luau hard-caps at 200). Wrap self-contained sections in a one-shot closure instead of adding top-level locals.`,
   );
-  const closures = src.match(/^\(function\(\)/gm) ?? [];
+  const closures = src.match(/^;?\(function\(\)/gm) ?? [];
   assert.ok(closures.length >= 2, "input and discover/gc sections remain closure-wrapped");
+});
+
+// ---------------------------------------------------------------------------
+// AI-assistance jobs: fn-handle store, split mouse, raycast, sessions, genv
+// ---------------------------------------------------------------------------
+test("ai-assistance: all 13 new HANDLERS are registered (search_gc via gcScanHandler alias)", () => {
+  for (const name of [
+    "mouse_move",
+    "mouse_button",
+    "players_snapshot",
+    "workspace_raycast",
+    "function_info",
+    "function_constants",
+    "function_protos",
+    "genv_get",
+    "genv_set",
+    "script_session_start",
+    "script_session_stop",
+    "script_session_list",
+    "hook_inventory",
+  ] as const) {
+    has(src, `HANDLERS.${name} = function`, `${name} handler registered`);
+  }
+  has(src, "HANDLERS.search_gc = gcScanHandler", "search_gc aliases the gc-scan handler");
+  has(src, "HANDLERS.gc_scan = gcScanHandler", "gc_scan keeps its name");
+});
+
+test("ai-assistance: LC.registerFunction/resolveFunction mint fn_<seq> handles in a bounded store", () => {
+  has(src, "functionHandles = {},", "STATE carries the function-handle map");
+  has(src, "functionHandleSeq = 0,", "STATE carries the handle sequence");
+  has(fnStoreBlock, "LC.FUNCTION_HANDLE_CAP = 512");
+  has(fnStoreBlock, "LC.registerFunction = function(fn)");
+  has(fnStoreBlock, "STATE.functionHandleSeq = STATE.functionHandleSeq + 1");
+  has(fnStoreBlock, 'local handle = "fn_" .. tostring(seq)');
+  has(fnStoreBlock, "handles[handle] = { fn = fn, seq = seq }");
+  // Same closure keeps one handle (minted once, matched everywhere).
+  has(fnStoreBlock, "if stored == fn then return h end");
+  // Bounded: evict the oldest seq past the cap instead of growing forever.
+  has(fnStoreBlock, "if count > LC.FUNCTION_HANDLE_CAP then");
+  has(fnStoreBlock, "handles[oldestHandle] = nil");
+  has(fnStoreBlock, "LC.resolveFunction = function(payload)");
+  has(fnStoreBlock, "local handle = payload.functionHandle");
+  has(fnStoreBlock, 'string.sub(payload.handle, 1, 3) == "fn_"');
+  // Unknown/evicted handles fail typed naming the handle; no silent re-search.
+  has(fnStoreBlock, "is not minted in this client session");
+  has(fnStoreBlock, "re-mint it with connections_of/search_gc/upvalues/function_protos");
+});
+
+test("ai-assistance: functionHandle/handle minted in connections_of, search_gc and nested upvalue serialization", () => {
+  has(connectionsBlock, "centry.functionHandle = LC.registerFunction(fn)", "connections_of mints functionHandle per connection");
+  has(searchGcBlock, 'if t == "function" then item.handle = LC.registerFunction(v) end', "search_gc mints handle for function samples");
+  has(serializeGraphBlock, "functionHandle = LC.registerFunction(v)", "serializeGraph mints nested functionHandle for functions inside upvalue graphs");
+  has(upvaluesBlock, "functionHandle = LC.registerFunction(fn),", "upvalues returns a handle for the resolved function");
+  // upvalues resolves fn_* handles through the store before the reg_* path.
+  has(upvaluesBlock, 'string.sub(payload.handle, 1, 3) == "fn_"');
+  has(upvaluesBlock, "LC.resolveFunction(payload)");
+});
+
+test("ai-assistance: script_decompile payload.functionHandle branch resolves, decompiles the closure and pages", () => {
+  has(decompileBlock, "local fnHandle = payload.functionHandle");
+  has(decompileBlock, 'string.sub(payload.handle, 1, 3) == "fn_"', "fn_* handle accepted in the handle position");
+  has(decompileBlock, "if fnHandle ~= nil then", "closure-mode branch");
+  has(decompileBlock, "local fn = LC.resolveFunction(payload)");
+  has(decompileBlock, "pcall(decompileFn, fn)", "decompile is called on the resolved closure");
+  has(decompileBlock, "chunkOf(srcFn)", "closure source uses the same paging as the instance path");
+  has(decompileBlock, 'mode = "decompile_function"');
+  has(decompileBlock, "functionHandle = fnHandle,");
+  // Honest failure: a closure decompile error is typed, never fake source.
+  has(decompileBlock, 'error("decompile failed for functionHandle "');
+  has(decompileBlock, "missing capability: decompile (required for functionHandle ");
+});
+
+test("ai-assistance: search_gc upvalueContains preserves value=false (hasUpvValue) and prefers filtergc", () => {
+  has(searchGcBlock, "local upvFilter = payload.upvalueContains");
+  has(searchGcBlock, "local hasUpvValue = upvFilter ~= nil and upvFilter.value ~= nil", "explicit presence flag, not truthiness");
+  has(searchGcBlock, "if hasUpvValue then upvValue = upvFilter.value end", "false is preserved as the filter value");
+  has(searchGcBlock, "value=false is a real filter");
+  has(searchGcBlock, "local hasUpvFilter = upvFilter ~= nil and (upvKey ~= nil or hasUpvValue)");
+  has(searchGcBlock, "if not hasUpvValue then return true end", "key-only filter matches any value");
+  has(searchGcBlock, 'resolveName("filtergc")');
+  has(searchGcBlock, 'filterSource = "filtergc"');
+  has(searchGcBlock, 'filterSource = "getgc-manual"');
+  has(searchGcBlock, "out.upvalueContains = { key = upvKey, value = upvValue, source = filterSource }");
+});
+
+test("ai-assistance: genv_get/genv_set both deny __ROBLOX_MCP_* keys via the shared guard", () => {
+  has(genvBlock, 'local GENV_DENY_PREFIX = "__ROBLOX_MCP_"');
+  has(genvBlock, "string.sub(key, 1, #GENV_DENY_PREFIX) == GENV_DENY_PREFIX");
+  has(genvBlock, "is loader-internal (__ROBLOX_MCP_* state:");
+  has(genvBlock, "and is refused");
+  has(genvBlock, 'HANDLERS.genv_get = function(payload)');
+  has(genvBlock, 'genvCheckKey(payload.key, "genv_get")', "genv_get goes through the deny guard");
+  has(genvBlock, 'HANDLERS.genv_set = function(payload)');
+  has(genvBlock, 'genvCheckKey(payload.key, "genv_set")', "genv_set goes through the deny guard");
+});
+
+test("ai-assistance: script_session_start publishes the stop flag BEFORE loadstring/spawn, replace + spawnedOk semantics", () => {
+  has(src, 'local SESSIONS_ENV_KEY = "__ROBLOX_MCP_SESSIONS"');
+  has(sessionStartBlock, "local stopFlag = { stop = false }");
+  has(sessionStartBlock, "envBox[id] = stopFlag", "stop flag published into __ROBLOX_MCP_SESSIONS[id]");
+  // Ordering: the flag must be visible to the chunk from its first line.
+  const publishIdx: number = sessionStartBlock.indexOf("envBox[id] = stopFlag");
+  const loadIdx: number = sessionStartBlock.indexOf("pcall(loadstringFn, code)");
+  const spawnIdx: number = sessionStartBlock.indexOf("TASK.spawn(loadedFn)");
+  assert.ok(publishIdx >= 0 && loadIdx > publishIdx, "stop flag published before loadstring");
+  assert.ok(spawnIdx > loadIdx, "spawn happens after loadstring");
+  // Replace semantics: a running predecessor is stopped (flag + request).
+  has(sessionStartBlock, "local prev = sessions[id]");
+  has(sessionStartBlock, "if type(prev) == \"table\" and sessionRunning(prev) then");
+  has(sessionStartBlock, "replaced = true");
+  has(sessionStartBlock, "prev.stopFlag.stop = true");
+  has(sessionStartBlock, "prev.stopRequested = true");
+  has(sessionStartBlock, "return { id = id, ok = spawnedOk, replaced = replaced, running = rec.running }");
+  // spawnedOk tracks task.spawn itself; the coroutine fallback fires only
+  // when spawn was unavailable/failed (nil thread != failed spawn).
+  has(sessionStartBlock, "local spawnedOk = false");
+  has(sessionStartBlock, "spawnedOk = true");
+  has(sessionStartBlock, "if not spawnedOk then");
+  has(sessionStartBlock, "coroutine.create(loadedFn)");
+  const spawnAttemptIdx: number = sessionStartBlock.indexOf("TASK.spawn(loadedFn)");
+  const fallbackIdx: number = sessionStartBlock.indexOf("if not spawnedOk then");
+  assert.ok(fallbackIdx > spawnAttemptIdx, "coroutine fallback is gated on failed spawn");
+  has(sessionStartBlock, "rec.running = spawnedOk");
+  // Stop flips the same flag; list reports running/stopRequested.
+  has(sessionStopBlock, "rec.stopFlag.stop = true");
+  has(sessionStopBlock, "rec.stopRequested = true");
+  has(sessionListBlock, "running = sessionRunning(rec)");
+  has(sessionListBlock, "stopRequested = rec.stopRequested == true");
+});
+
+test("ai-assistance: hook_inventory reads STATE.hookRegistry (via LC.hookRegistry) plus AI opt-ins", () => {
+  has(hookRegistryBlock, "if type(STATE.hookRegistry) ~= \"table\" then STATE.hookRegistry = {} end");
+  has(hookRegistryBlock, "return STATE.hookRegistry");
+  has(hookRegistryBlock, "LC.registerHook = function(kind, id)");
+  has(hookInventoryBlock, "local registry = LC.hookRegistry()", "inventory reads the STATE-backed registry");
+  has(hookInventoryBlock, '"__ROBLOX_MCP_HOOKS__"', "AI-registered opt-in hooks are listed");
+  has(hookInventoryBlock, "namecallConflict = conflict");
+});
+
+test("ai-assistance: workspace_raycast wantParams/okParamsSet guards and filter-container typed errors", () => {
+  has(raycastBlock, "local wantParams = payload.ignoreWater == true");
+  has(raycastBlock, "(resolvedFilter ~= nil and #resolvedFilter > 0)");
+  has(raycastBlock, "if wantParams and params == nil then", "filter/ignoreWater without RaycastParams refuses");
+  has(raycastBlock, "refusing to raycast unfiltered");
+  has(raycastBlock, "local okParamsSet, paramsErr = pcall(function()");
+  has(raycastBlock, "if not okParamsSet and wantParams then", "params application failure is typed when params were required");
+  has(raycastBlock, "applying RaycastParams failed: ");
+  // Filter must be an object / an array: a bare path or a single tagged
+  // Instance silently raycasting unfiltered is the bug these strings guard.
+  has(raycastBlock, 'error("invalid_argument: workspace_raycast filter must be an object like "');
+  has(raycastBlock, 'error("invalid_argument: workspace_raycast filterInstances must be an array of "');
+  has(raycastBlock, "and next(filterInstances) ~= nil then", "dictionary-shaped filter container rejected");
+  has(raycastBlock, "(wrap a single tagged Instance in an array)");
+  has(raycastBlock, "if hitRes == nil then return { hit = false } end");
+});
+
+test("ai-assistance: mouse_move/mouse_button resolution, players_snapshot caps, function_* capability gates", () => {
+  has(mouseMoveBlock, 'resolveName("mousemoveabs")');
+  has(mouseMoveBlock, 'resolveName("mousemoverel")');
+  has(mouseMoveBlock, "vim:SendMouseMoveEvent(x, y, false)");
+  has(mouseMoveBlock, "vim:SendMouseMoveDeltaEvent(x, y)");
+  has(mouseButtonBlock, "invalid_argument: mouse_button button must be 1 (left) or 2 (right)");
+  has(mouseButtonBlock, "invalid_argument: mouse_button action must be down|up|click");
+  has(mouseButtonBlock, "tonumber(STATE.lastMouseX) or 0", "button VIM fallback reuses the last mouse_move position");
+  has(playersBlock, 'getService("Players")');
+  has(playersBlock, "playersSvc:GetPlayers()");
+  has(playersBlock, "if cap > 64 then cap = 64 end");
+  has(playersBlock, 'ch:FindFirstChildOfClass("Humanoid")');
+  has(playersBlock, 'ch:FindFirstChild("Head")');
+  has(playersBlock, 'ch:FindFirstChild("HumanoidRootPart")');
+  has(playersBlock, "truncated = #plist > cap");
+  has(fnInfoBlock, 'resolveName("debug.getinfo")');
+  has(fnInfoBlock, "missing capability: debug.getinfo, getinfo");
+  has(fnInfoBlock, "functionHandle = LC.registerFunction(fn),");
+  has(fnConstantsBlock, "debug.getconstants");
+  has(fnConstantsBlock, "debug.getconstant");
+  has(fnConstantsBlock, "if cap > 500 then cap = 500 end");
+  has(fnProtosBlock, "debug.getprotos");
+  has(fnProtosBlock, "missing capability: debug.getprotos");
+  has(fnProtosBlock, "{ index = pi, functionHandle = LC.registerFunction(child) }", "each proto child gets its own handle");
+});
+
+// ---------------------------------------------------------------------------
+// Whole-file Lua block balance. Regex statics alone shipped a surplus `end`
+// once, so pin the invariant structurally: strip comments/strings (same
+// length, same newlines), tokenize identifiers, skip field/method names
+// (immediately preceded by '.' or ':' in the ORIGINAL source), pair
+// for/while with their `do`, and require the block stack to end empty
+// without ever going negative (mismatched repeat/until and pending
+// for/while-without-do are errors, not just depth drift).
+// ---------------------------------------------------------------------------
+type LuaBlockKind = "function" | "if" | "do" | "for" | "while" | "repeat" | "pending:for" | "pending:while";
+interface LuaOpenBlock { kind: LuaBlockKind; index: number }
+
+function stripLuaCommentsAndStrings(source: string): string {
+  const out: string[] = source.split("");
+  const blank = (from: number, to: number): void => {
+    for (let j = from; j < to && j < out.length; j++) {
+      if (out[j] !== "\n" && out[j] !== "\r") out[j] = " ";
+    }
+  };
+  const longLevel = (at: number): number => {
+    if (source[at] !== "[") return -1;
+    let j: number = at + 1;
+    while (source[j] === "=") j++;
+    return source[j] === "[" ? j - at - 1 : -1;
+  };
+  let i: number = 0;
+  while (i < source.length) {
+    const ch: string = source[i]!;
+    if (ch === "-" && source[i + 1] === "-") {
+      const lvl: number = longLevel(i + 2);
+      if (lvl >= 0) {
+        const close: string = "]" + "=".repeat(lvl) + "]";
+        const endIdx: number = source.indexOf(close, i + 2 + lvl + 2);
+        const to: number = endIdx < 0 ? source.length : endIdx + close.length;
+        blank(i, to);
+        i = to;
+      } else {
+        let j: number = i;
+        while (j < source.length && source[j] !== "\n") j++;
+        blank(i, j);
+        i = j;
+      }
+      continue;
+    }
+    const strLvl: number = longLevel(i);
+    if (strLvl >= 0) {
+      const close: string = "]" + "=".repeat(strLvl) + "]";
+      const endIdx: number = source.indexOf(close, i + strLvl + 2);
+      const to: number = endIdx < 0 ? source.length : endIdx + close.length;
+      blank(i, to);
+      i = to;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      let j: number = i + 1;
+      while (j < source.length) {
+        const c: string = source[j]!;
+        if (c === "\\") { j += 2; continue; }
+        if (c === ch) { j++; break; }
+        j++;
+      }
+      blank(i, Math.min(j, source.length));
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return out.join("");
+}
+
+function luaBlockBalanceError(source: string, stripped: string): string | null {
+  const lineOf = (idx: number): number => source.slice(0, idx).split("\n").length;
+  const stack: LuaOpenBlock[] = [];
+  const tokenRe: RegExp = /[A-Za-z_][A-Za-z0-9_]*/g;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(stripped)) !== null) {
+    const word: string = m[0];
+    const idx: number = m.index;
+    // Field/method names follow a SINGLE '.' or ':' in the ORIGINAL source
+    // (e.g. `t.end`, `obj:end()`): those names never open or close a block.
+    // A '.' belonging to '..' concat or '...' varargs, and a ':' belonging
+    // to a '::' label, do NOT make the next identifier a field - without
+    // the second-char check `"y"..function() end` would skip the real
+    // `function` keyword and false-pass a missing outer `end`.
+    const prev: string = idx > 0 ? source[idx - 1]! : "";
+    const prev2: string = idx > 1 ? source[idx - 2]! : "";
+    if ((prev === "." && prev2 !== ".") || (prev === ":" && prev2 !== ":")) continue;
+    if (word === "function" || word === "if" || word === "repeat") {
+      stack.push({ kind: word, index: idx });
+    } else if (word === "for" || word === "while") {
+      stack.push({ kind: word === "for" ? "pending:for" : "pending:while", index: idx });
+    } else if (word === "do") {
+      const top: LuaOpenBlock | undefined = stack[stack.length - 1];
+      if (top !== undefined && (top.kind === "pending:for" || top.kind === "pending:while")) {
+        top.kind = top.kind.slice(8) as LuaBlockKind;
+      } else {
+        stack.push({ kind: "do", index: idx });
+      }
+    } else if (word === "end") {
+      const top: LuaOpenBlock | undefined = stack.pop();
+      if (top === undefined) return `surplus end at line ${lineOf(idx)}: block depth would go negative`;
+      if (top.kind === "repeat") return `end at line ${lineOf(idx)} closes repeat opened at line ${lineOf(top.index)} (repeat closes with until)`;
+      if (top.kind.startsWith("pending:")) return `end at line ${lineOf(idx)} closes ${top.kind} opened at line ${lineOf(top.index)} before its do`;
+    } else if (word === "until") {
+      const top: LuaOpenBlock | undefined = stack.pop();
+      if (top === undefined) return `surplus until at line ${lineOf(idx)}: block depth would go negative`;
+      if (top.kind !== "repeat") return `until at line ${lineOf(idx)} closes ${top.kind} opened at line ${lineOf(top.index)}, not a repeat`;
+    }
+  }
+  if (stack.length > 0) {
+    const top: LuaOpenBlock = stack[stack.length - 1]!;
+    return `unclosed ${top.kind} opened at line ${lineOf(top.index)}: final block depth ${stack.length} (expected 0)`;
+  }
+  return null;
+}
+
+test("ai-assistance: roblox/loader.lua Lua block balance ends at depth 0 and never goes negative", () => {
+  const stripped: string = stripLuaCommentsAndStrings(src);
+  assert.equal(stripped.length, src.length, "strip preserves length 1:1");
+  assert.equal((stripped.match(/\n/g) ?? []).length, (src.match(/\n/g) ?? []).length, "strip preserves newlines");
+
+  // Strip self-checks mirroring real loader.lua features: keywords inside
+  // short strings, line comments, and a --[[...]] block comment (loader.lua:14
+  // has 'until' inside the header comment) must vanish from the stripped
+  // text, while code after the string/comment survives (sentinelAfter).
+  // The escaped-quote short string carries '--[[' (loader.lua keeps '--[['
+  // inside short strings) and the backtick case mirrors the '`' short
+  // string in the loader: neither may swallow the code that follows.
+  const stripCases: Array<{ label: string; lua: string }> = [
+    { label: "short string keywords", lua: "local s = \"end function until\"\nlocal sentinelAfter = 1\n" },
+    { label: "line comment keywords", lua: "-- end function until repeat\nlocal sentinelAfter = 1\n" },
+    {
+      label: "block comment keywords",
+      lua: "--[[\n  (scan first; gated tools stay locked until then) end function\n]]\nlocal sentinelAfter = 1\n",
+    },
+    {
+      label: "escaped-quote short string containing --[[",
+      lua: "local s = \"a \\\" --[[ end function until\"\nlocal sentinelAfter = 1\n",
+    },
+    { label: "backtick inside short string", lua: "local b = \"` end function until\"\nlocal sentinelAfter = 1\n" },
+  ];
+  for (const c of stripCases) {
+    const caseStripped: string = stripLuaCommentsAndStrings(c.lua);
+    assert.equal(caseStripped.length, c.lua.length, `${c.label}: strip preserves length`);
+    assert.doesNotMatch(caseStripped, /\b(?:end|function|until|repeat)\b/, `${c.label}: keywords absent after stripping`);
+    assert.ok(caseStripped.includes("sentinelAfter"), `${c.label}: code after the string/comment survives stripping`);
+    assert.equal(luaBlockBalanceError(c.lua, caseStripped), null, `${c.label}: stripped text balances`);
+  }
+
+  // The whole loader balances under the fixed field-skip rule.
+  const err: string | null = luaBlockBalanceError(src, stripped);
+  assert.ok(err === null, err ?? "block balance failed");
+
+  // The checker itself catches the failure class it exists for.
+  const surplus: string = "local function f() end end\n";
+  assert.match(luaBlockBalanceError(surplus, stripLuaCommentsAndStrings(surplus)) ?? "", /surplus end/);
+  const unclosed: string = "if true then\n  while x do\n";
+  assert.match(luaBlockBalanceError(unclosed, stripLuaCommentsAndStrings(unclosed)) ?? "", /unclosed/);
+  const balanced: string = "local function f() for i = 1, 2 do if i then repeat until i end end return f end\n";
+  assert.equal(luaBlockBalanceError(balanced, stripLuaCommentsAndStrings(balanced)), null);
+  const fieldNamed: string = "local t = x.end\no:end()\n";
+  assert.equal(luaBlockBalanceError(fieldNamed, stripLuaCommentsAndStrings(fieldNamed)), null, "field/method names after single ./: do not affect balance");
+
+  // '..' concat (and '...') must not turn the next keyword into a "field":
+  // the anonymous function after .. opens a real block, so the balanced
+  // form passes and the same form minus the outer end is reported unclosed
+  // instead of false-passing.
+  for (const concatFn of [
+    "function g() local x = \"y\"..function() return 1 end end\n",
+    "function g() local x = \"y\" .. function() return 1 end end\n",
+  ] as const) {
+    assert.equal(
+      luaBlockBalanceError(concatFn, stripLuaCommentsAndStrings(concatFn)),
+      null,
+      `"y"..function form balances: ${concatFn.trim()}`,
+    );
+    const missingOuter: string = concatFn.replace(/ end\n$/, "\n");
+    assert.match(
+      luaBlockBalanceError(missingOuter, stripLuaCommentsAndStrings(missingOuter)) ?? "",
+      /unclosed/,
+      `"y"..function without the outer end is reported unclosed, not skipped: ${missingOuter.trim()}`,
+    );
+  }
+  const varargEnd: string = "local function f(...) return ...end\n";
+  assert.equal(
+    luaBlockBalanceError(varargEnd, stripLuaCommentsAndStrings(varargEnd)),
+    null,
+    "...end: the end after varargs closes the function (not a field name)",
+  );
 });

@@ -96,8 +96,9 @@ export interface ToolRequirement {
   probes?: string[];
   /**
    * Probe ids that must have explicitly PASSED (skipped/not-run/fail all
-   * disable). Stricter than `probes`; used for executor screenshot, where
-   * presence alone (e.g. setclipboard) must never enable the tool.
+   * disable). Stricter than `probes`; screenshot routing does not use it
+   * (server-side handler choice instead). Dead path: no entry sets it;
+   * retained so evaluateTool's stricter branch stays available.
    */
   requireProbePass?: string[];
   /**
@@ -140,7 +141,7 @@ export interface ToolEvaluation {
 const HOOKS: string[][] = [["hookmetamethod", "hookfunction"]];
 const INPUT_PROBES = ["probe.input_wrappers_presence", "probe.virtualinputmanager_service"];
 
-/** 64 tools from src/tools.ts + 2 meta + 15 fix18 wiring tools + instance_undo/host_close_roblox/world_to_screen/tool_search (85) + 10 FIX-8 wiring tools (remote_fire, watch tools, job tools, scripts_search_corpus, saveinstance_retrieve) = 95 + 17 round2 tools (remote_schema, game_dump, autoexec_install, screenshot_diff, profile_prune, fpscap/thread/actors/metatable/hidden/signal/teleport-queue/provenance/status-pill loader jobs) = 112 + bytecode_disasm (DECOMPILE) = 113 + 4 round3 tools (roblox_charts, asset_info, executor_compat, host_video_capture) = 117 + client_alias (server-side) = 118 + executor_compile/reference_graph/game_brief = 121 + flow_recorder/bookmark/api_lookup = 124 + ui_text/dead_remotes = 126 + remote_template/heap_strings/registry_find = 129 total + 10 FIX-15 wiring tools = 139 total + saveinstance_bytecode_extract (server-side) = 140 total. */
+/** 64 tools from src/tools.ts + 2 meta + 15 fix18 wiring tools + instance_undo/host_close_roblox/world_to_screen/tool_search (85) + 10 FIX-8 wiring tools (remote_fire, watch tools, job tools, scripts_search_corpus, saveinstance_retrieve) = 95 + 17 round2 tools (remote_schema, game_dump, autoexec_install, screenshot_diff, profile_prune, fpscap/thread/actors/metatable/hidden/signal/teleport-queue/provenance/status-pill loader jobs) = 112 + bytecode_disasm (DECOMPILE) = 113 + 4 round3 tools (roblox_charts, asset_info, executor_compat, host_video_capture) = 117 + client_alias (server-side) = 118 + executor_compile/reference_graph/game_brief = 121 + flow_recorder/bookmark/api_lookup = 124 + ui_text/dead_remotes = 126 + remote_template/heap_strings/registry_find = 129 total + 10 FIX-15 wiring tools = 139 total + saveinstance_bytecode_extract (server-side) = 140 total + 19 ai-assistance tools (screen_to_world server-side; module_dump/modules_list/gui_buttons/nil_instances/gethui_tree typed over existing loader handlers; mouse_move/mouse_button input; players_snapshot/workspace_raycast introspection; function_info/function_constants/function_protos closure inspection; genv_get/genv_set getgenv access; script_session_start/stop/list session runner; hook_inventory) = 159 total + 18 Epic2 tools (http_request client-job; file_read/file_write/file_list server-side host VFS; firesignal/fireclickdetector/fireproximityprompt/firetouchinterest/replicatesignal client-job; teleport_queue_write client-job; clipboard_write/clipboard_read client-job; crypt_op client-job; getinstances/getloadedmodules/getrunnablescripts client-job; compareinstances/identifyexecutor client-job) = 177 total. */
 export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   // --- Meta / status (always listed, exempt from every gate) ---
   executor_selftest: { tool: "executor_selftest", kind: "meta" },
@@ -400,6 +401,10 @@ export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   instance_undo: { tool: "instance_undo", kind: "client-job" },
   host_close_roblox: { tool: "host_close_roblox", kind: "host", platform: "win32" },
   world_to_screen: { tool: "world_to_screen", kind: "server-side" },
+  // screen_to_world is the pure inverse projection (screenToWorldRay); like
+  // world_to_screen it runs server-side over a serialized camera (explicit arg
+  // or game_info fallback), so it is always listed.
+  screen_to_world: { tool: "screen_to_world", kind: "server-side" },
   tool_search: { tool: "tool_search", kind: "meta" },
 
   // --- FIX-8 wiring: remote_fire is a pure-Luau loader job (FireServer/
@@ -425,9 +430,10 @@ export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   // listed, no capabilities/probes/platform gate, no client needed.
   saveinstance_bytecode_extract: { tool: "saveinstance_bytecode_extract", kind: "server-side" },
 
-  // --- Round2 wiring tools. Capability/probe names align EXACTLY with the
+  // --- Round2 wiring tools. Capability names align EXACTLY with the
   // loader ROUND2 handlers' gated names (roblox/loader.lua round2GatedFn /
-  // round2OptionalFn) and the probe.*_typeof presence-probe naming pattern.
+  // round2OptionalFn); former *_typeof probe ids have no runner probe and
+  // are omitted, so those entries are capability-gated and probeless.
   // remote_schema/screenshot_diff/profile_prune are server-side (listed
   // pre-connect); autoexec_install is win32-host (listed on win32);
   // game_dump is a client-job composite (hidden pre-connect, degrades to
@@ -442,31 +448,31 @@ export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   game_dump: { tool: "game_dump", kind: "client-job" },
   fpscap_get: {
     tool: "fpscap_get", kind: "client-job",
-    capabilities: [["getfpscap"]], probes: ["probe.getfpscap_typeof"],
+    capabilities: [["getfpscap"]],
   },
   fpscap_set: {
     tool: "fpscap_set", kind: "client-job",
-    capabilities: [["setfpscap"]], probes: ["probe.setfpscap_typeof"],
+    capabilities: [["setfpscap"]],
   },
   thread_identity_get: {
     tool: "thread_identity_get", kind: "client-job",
-    capabilities: [["getthreadidentity"]], probes: ["probe.getthreadidentity_typeof"],
+    capabilities: [["getthreadidentity"]],
   },
   thread_identity_set: {
     tool: "thread_identity_set", kind: "client-job",
-    capabilities: [["setthreadidentity"]], probes: ["probe.setthreadidentity_typeof"],
+    capabilities: [["setthreadidentity"]],
   },
   actors_list: {
     tool: "actors_list", kind: "client-job",
-    capabilities: [["getactors"]], probes: ["probe.getactors_typeof"],
+    capabilities: [["getactors"]],
   },
   metatable_inspect: {
     tool: "metatable_inspect", kind: "client-job",
-    capabilities: [["getrawmetatable"]], probes: ["probe.getrawmetatable_typeof"],
+    capabilities: [["getrawmetatable"]],
   },
   hidden_props: {
     tool: "hidden_props", kind: "client-job",
-    capabilities: [["gethiddenproperty"]], probes: ["probe.gethiddenproperty_typeof"],
+    capabilities: [["gethiddenproperty"]],
   },
   signal_extras: { tool: "signal_extras", kind: "client-job" },
   teleport_queue_read: {
@@ -478,18 +484,18 @@ export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
     // second alternative therefore does NOT prove a native getter exists
     // or that pre-load queue entries are visible — the handler reports
     // source ("native"|"shadow"), shadowWrapped and a caveat per call.
-    // probe.getteleportqueue_typeof has no runner probe (see probes.ts);
-    // like other round2 *_typeof ids it can only ever be "not run" here,
-    // which evaluateTool treats as enabled-by-presence, never as a pass.
-    capabilities: [["getteleportqueue", "queue_on_teleport"]], probes: ["probe.getteleportqueue_typeof"],
+    // Probeless (no runner probe in probes.ts): enabled by presence like
+    // the other round2 capability-gated tools whose *_typeof ids were
+    // removed, never as a probe pass.
+    capabilities: [["getteleportqueue", "queue_on_teleport"]],
   },
   teleport_queue_clear: {
     tool: "teleport_queue_clear", kind: "client-job",
-    capabilities: [["clearteleportqueue", "clear_teleport_queue"]], probes: ["probe.clearteleportqueue_typeof"],
+    capabilities: [["clearteleportqueue", "clear_teleport_queue"]],
   },
   script_provenance: {
     tool: "script_provenance", kind: "client-job",
-    capabilities: [["getcallingscript", "getscriptfromthread"]], probes: ["probe.getcallingscript_typeof"],
+    capabilities: [["getcallingscript", "getscriptfromthread"]],
   },
   status_pill: { tool: "status_pill", kind: "client-job" },
   // --- Flow recorder / bookmarks / API lookup: flow_recorder + bookmark are
@@ -536,6 +542,144 @@ export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   upvalues: {
     tool: "upvalues", kind: "client-job",
     capabilities: [["getupvalues", "debug.getupvalues"]], probes: [],
+  },
+
+  // --- ai-assistance tools (Waves 1-3 of the ai-assistance plan). Typed
+  // wrappers over EXISTING loader handlers mirror the handler's own internal
+  // capability gate verbatim: module_dump/modules_list/gui_buttons only need
+  // the DataModel (alwaysListed like instance_tree); gethui_tree defaults to
+  // the executor gethui container so it carries the gethui gate; nil_instances
+  // needs getnilinstances; the function_* trio mirrors upvalues (presence-only,
+  // probeless); genv_get/genv_set need getgenv; script_session_start needs
+  // loadstring exactly like executor_compile, while stop/list are
+  // scan-exists alwaysListed so a session stays stoppable even if loadstring
+  // later disappears. players_snapshot, workspace_raycast and
+  // hook_inventory are engine-API-only loader jobs, so they are alwaysListed
+  // scan-exists tools like instance_tree. Input tools mirror click's
+  // capability/probe/polyfill classes (mouse_button excludes sendevent: the
+  // loader resolves only mouse wrappers/VIM/CreateVirtualInput). No new probe
+  // ids are invented (probe.getgenv and probe.gethui_typeof already exist). ---
+  module_dump: { tool: "module_dump", kind: "client-job", alwaysListed: true },
+  modules_list: { tool: "modules_list", kind: "client-job", alwaysListed: true },
+  gui_buttons: { tool: "gui_buttons", kind: "client-job", alwaysListed: true },
+  nil_instances: {
+    tool: "nil_instances", kind: "client-job",
+    capabilities: [["getnilinstances"]], probes: [],
+  },
+  gethui_tree: {
+    tool: "gethui_tree", kind: "client-job",
+    capabilities: [["gethui"]], probes: ["probe.gethui_typeof"],
+  },
+  players_snapshot: { tool: "players_snapshot", kind: "client-job", alwaysListed: true },
+  workspace_raycast: { tool: "workspace_raycast", kind: "client-job", alwaysListed: true },
+  hook_inventory: { tool: "hook_inventory", kind: "client-job", alwaysListed: true },
+  function_info: {
+    tool: "function_info", kind: "client-job",
+    capabilities: [["debug.getinfo", "getinfo"]], probes: [],
+  },
+  function_constants: {
+    tool: "function_constants", kind: "client-job",
+    capabilities: [["debug.getconstants", "debug.getconstant"]], probes: [],
+  },
+  function_protos: {
+    tool: "function_protos", kind: "client-job",
+    capabilities: [["debug.getprotos"]], probes: [],
+  },
+  genv_get: {
+    tool: "genv_get", kind: "client-job",
+    capabilities: [["getgenv"]], probes: ["probe.getgenv"],
+  },
+  genv_set: {
+    tool: "genv_set", kind: "client-job",
+    capabilities: [["getgenv"]], probes: ["probe.getgenv"],
+  },
+  script_session_start: {
+    tool: "script_session_start", kind: "client-job",
+    capabilities: [["loadstring"]],
+  },
+  script_session_stop: { tool: "script_session_stop", kind: "client-job", alwaysListed: true },
+  script_session_list: { tool: "script_session_list", kind: "client-job", alwaysListed: true },
+  // mouse_move/mouse_button are the split halves of click: mousemoveabs/
+  // mousemoverel and the mouse1/mouse2 press/click wrappers are tier C
+  // standard-api polyfills, so polyfillOk matches click's verdict.
+  mouse_move: {
+    tool: "mouse_move", kind: "client-job",
+    capabilities: [["VirtualInputManager", "mousemoveabs", "mousemoverel"]],
+    polyfillOk: true, probes: INPUT_PROBES,
+  },
+  mouse_button: {
+    tool: "mouse_button", kind: "client-job",
+    capabilities: [["VirtualInputManager", "mouse1press", "mouse2press", "mouse1click", "mouse2click"]],
+    polyfillOk: true, probes: INPUT_PROBES,
+  },
+
+  // --- Epic2 tools. file_* are server-side host VFS (no caps/probes);
+  // the rest are capability-gated client jobs. Every capability name
+  // below is scan-verifiable in the loader CATALOG/LEGACY scan. ---
+  http_request: {
+    tool: "http_request", kind: "client-job",
+    capabilities: [["request", "http_request", "syn.request"]],
+    probes: ["probe.http_bridge_health"],
+  },
+  file_read: { tool: "file_read", kind: "server-side" },
+  file_write: { tool: "file_write", kind: "server-side" },
+  file_list: { tool: "file_list", kind: "server-side" },
+  firesignal: {
+    tool: "firesignal", kind: "client-job",
+    capabilities: [["firesignal"]], probes: ["probe.fire_events_presence"],
+  },
+  fireclickdetector: {
+    tool: "fireclickdetector", kind: "client-job",
+    capabilities: [["fireclickdetector"]], probes: ["probe.fire_events_presence"],
+  },
+  fireproximityprompt: {
+    tool: "fireproximityprompt", kind: "client-job",
+    capabilities: [["fireproximityprompt"]], probes: ["probe.fire_events_presence"],
+  },
+  firetouchinterest: {
+    tool: "firetouchinterest", kind: "client-job",
+    capabilities: [["firetouchinterest"]], probes: ["probe.fire_events_presence"],
+  },
+  replicatesignal: {
+    tool: "replicatesignal", kind: "client-job",
+    capabilities: [["replicatesignal"]], probes: ["probe.fire_events_presence"],
+  },
+  teleport_queue_write: {
+    tool: "teleport_queue_write", kind: "client-job",
+    capabilities: [["queue_on_teleport"]],
+  },
+  clipboard_write: {
+    tool: "clipboard_write", kind: "client-job",
+    capabilities: [["setclipboard"]],
+  },
+  clipboard_read: {
+    tool: "clipboard_read", kind: "client-job",
+    capabilities: [["getclipboard", "setclipboard"]],
+  },
+  crypt_op: {
+    tool: "crypt_op", kind: "client-job",
+    capabilities: [["crypt.encrypt", "crypt.decrypt", "crypt.hash", "crypt.base64encode", "lz4compress"]],
+    probes: ["probe.crypt_roundtrip", "probe.crypt_hash", "probe.crypt_base64", "probe.lz4_roundtrip"],
+  },
+  getinstances: {
+    tool: "getinstances", kind: "client-job",
+    capabilities: [["getinstances"]], probes: ["probe.throttled_enumeration_presence"],
+  },
+  getloadedmodules: {
+    tool: "getloadedmodules", kind: "client-job",
+    capabilities: [["getloadedmodules"]], probes: ["probe.throttled_enumeration_presence"],
+  },
+  getrunnablescripts: {
+    tool: "getrunnablescripts", kind: "client-job",
+    capabilities: [["getrunnablescripts"]],
+  },
+  compareinstances: {
+    tool: "compareinstances", kind: "client-job",
+    capabilities: [["compareinstances"]], probes: ["probe.cloneref_compareinstances"],
+  },
+  identifyexecutor: {
+    tool: "identifyexecutor", kind: "client-job",
+    capabilities: [["identifyexecutor"]], probes: ["probe.executor_identity"],
   },
 };
 

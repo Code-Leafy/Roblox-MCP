@@ -144,7 +144,7 @@ function textOf(result: ToolResultLike): Record<string, unknown> {
   return JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
 }
 
-test("all 24 old tool names present unchanged (plus 17 new + 4 MAX + 5 explorer + 5 presentation + 3 DISCOVER + 6 COVERAGE + 2 meta = 66, plus 18 fix18 named + tool_search + 10 FIX-8 + bytecode_disasm + 4 round3 (roblox_charts/asset_info/executor_compat/host_video_capture) + executor_compile/reference_graph/game_brief + flow_recorder/bookmark/api_lookup + ui_text/dead_remotes + remote_template/heap_strings = 128 registered; 71 listed at dynamic startup) and legacy schemas intact", () => {
+test("all 24 old tool names present unchanged (plus 17 new + 4 MAX + 5 explorer + 5 presentation + 3 DISCOVER + 6 COVERAGE + 2 meta = 66, plus 18 fix18 named + tool_search + 10 FIX-8 + bytecode_disasm + 4 round3 (roblox_charts/asset_info/executor_compat/host_video_capture) + executor_compile/reference_graph/game_brief + flow_recorder/bookmark/api_lookup + ui_text/dead_remotes + remote_template/heap_strings + 19 ai-assistance tools + 18 Epic2 tools = 177 registered; 89 listed at dynamic startup) and legacy schemas intact", () => {
   const { handlers, schemas } = setup({});
   assert.equal(OLD_TOOLS.length, 24);
   assert.equal(NEW_TOOLS.length, 17);
@@ -170,9 +170,9 @@ test("all 24 old tool names present unchanged (plus 17 new + 4 MAX + 5 explorer 
   }
   assert.ok(handlers.has("ui_text") && handlers.has("dead_remotes"), "ui_text/dead_remotes registered");
   assert.ok(handlers.has("remote_template") && handlers.has("heap_strings"), "remote_template/heap_strings registered");
-  // 128 registered; startup tools/list shows 128 - 57 gated = 71 on win32
+  // 177 registered; startup tools/list shows 177 - 88 gated = 89 on win32
   // (asserted against a real spawned server in smoke.test.ts).
-  assert.equal(handlers.size, 140);
+  assert.equal(handlers.size, 177);
   // Legacy schemas untouched except additive optional `client` on executor_execute (spot-check the pinned shapes).
   assert.deepEqual(Object.keys(schemas.get("screenshot") ?? {}), ["timeoutMs"]);
   assert.deepEqual(Object.keys(schemas.get("executor_execute") ?? {}), ["code", "timeoutMs", "client", "broadcast", "preflight_", "preflight", "diff", "enrich", "rollback", "confirm"]);

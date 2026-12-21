@@ -26,11 +26,14 @@ function sliceBetween(startMarker: string, endMarker: string): string {
   return src.slice(start, end);
 }
 
+// End at the AI-assistance header, not the poll loop: Epic2/AI sections
+// after heap_strings are closure-wrapped with their own top-level locals,
+// so a poll-loop anchor would over-capture past this section.
 const heapRegion: string = sliceBetween(
   "-- Heap string harvest (heap_strings)",
-  "-- Poll loop: GET /poll",
+  "-- AI-assistance jobs: players_snapshot",
 );
-const heapBlock: string = sliceBetween("HANDLERS.heap_strings = function", "-- Poll loop: GET /poll");
+const heapBlock: string = sliceBetween("HANDLERS.heap_strings = function", "-- AI-assistance jobs: players_snapshot");
 
 // ---------------------------------------------------------------------------
 // Registration + ordering

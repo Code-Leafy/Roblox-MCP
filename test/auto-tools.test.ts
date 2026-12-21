@@ -162,12 +162,13 @@ async function makeEnv(opts: { dynamicTools?: boolean } = {}) {
 test("dynamic tools: pessimistic startup -> Solara caps+probes enable decompile -> behavioral failure disables", { timeout: 40000 }, async () => {
   const env = await makeEnv();
   try {
-    // Startup: 140 registered - 63 gated = 77 listed on win32 (D11 ungates
+    // Startup: 177 registered - 88 gated = 89 listed on win32 (D11 ungates
     // saveinstance_export: pure-Luau builtin, always listed). FIX-15 adds
     // four server-side tools (bridge_attach/wait_for_client/remote_watch/
-    // job_poll) and six hidden client jobs.
+    // job_poll) and six hidden client jobs; Epic2 adds three server-side
+    // file tools (listed) and fifteen gated client jobs (hidden).
     const start = await env.listNames();
-    assert.equal(start.length, 77, `startup listed=${start.join(",")}`);
+    assert.equal(start.length, 89, `startup listed=${start.join(",")}`);
     assert.ok(start.includes("bridge_attach") && start.includes("wait_for_client") && start.includes("remote_watch") && start.includes("job_poll"));
     assert.ok(!start.includes("network_list") && !start.includes("network_fire") && !start.includes("script_grep"), "FIX-15 loader jobs hidden at startup");
     assert.ok(start.includes("remote_template") && !start.includes("heap_strings"), "remote_template listed / heap_strings hidden at startup");
@@ -265,11 +266,11 @@ test("dynamic tools: pessimistic startup -> Solara caps+probes enable decompile 
   }
 });
 
-test("dynamic tools off (ROBLOX_MCP_DYNAMIC_TOOLS=0 escape): all 128 listed at startup", { timeout: 20000 }, async () => {
+test("dynamic tools off (ROBLOX_MCP_DYNAMIC_TOOLS=0 escape): all 177 listed at startup", { timeout: 20000 }, async () => {
   const env = await makeEnv({ dynamicTools: false });
   try {
     const names = await env.listNames();
-    assert.equal(names.length, 140, `listed=${names.join(",")}`);
+    assert.equal(names.length, 177, `listed=${names.join(",")}`);
     assert.ok(names.includes("script_decompile") && names.includes("remote_spy_start"));
   } finally {
     await env.cleanup();
@@ -280,7 +281,7 @@ test("dynamic tools off (ROBLOX_MCP_DYNAMIC_TOOLS=0 escape): all 128 listed at s
   try {
     const ev = computeEnabled({ platform: "win32", clients: [], authoritativeKey: null });
     assert.equal(ev.dynamicTools, false);
-    assert.equal(ev.tools.length, 140);
+    assert.equal(ev.tools.length, 177);
     assert.ok(ev.tools.every((t) => t.enabled));
     let enables = 0;
     const handle = { enabled: false, enable() { enables += 1; this.enabled = true; }, disable() { this.enabled = false; } };

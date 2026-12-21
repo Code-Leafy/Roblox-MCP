@@ -88,11 +88,14 @@
       blocks it. Any fallback/OS SendInput belongs to the host bridge (tier B).
     * rconsole* is a virtual in-memory console (state table); no OS console
       window, no blocking stdin. rconsoleinput drains a queue or returns "".
-    * Tier B bridge items (filesystem, HTTP request, WebSocket.connect,
-      messagebox, queue_on_teleport, dofile/loadfile, getcustomasset) are NOT
-      faked; they are recorded as skipped with reasons when missing.
-      Clipboard (setclipboard/getclipboard + aliases) is bridge-backed via
-      /clipboard when an executor HTTP global is present at call time.
+    * Tier B items still NOT faked (WebSocket.connect, messagebox,
+      queue_on_teleport, dofile/loadfile, getcustomasset) are recorded as
+      skipped with reasons when missing. Clipboard (setclipboard/
+      getclipboard + aliases) is bridge-backed via /clipboard, the
+      filesystem (readfile/writefile/appendfile/listfiles/isfile/isfolder/
+      makefolder/delfile/delfolder) via /fs/*, and request via /proxy/http,
+      each only when the native global is missing and an executor HTTP
+      global is present at call time.
     * Tier D items (runtime compilation, native hooking, GC/registry/bytecode/
       raw metatable/thread identity access, nil-parented instance registry,
       native Drawing renderer, etc.) are NOT stubbed. Drawing.new, when
@@ -1124,10 +1127,15 @@ end
 
 local CLIPBOARD_HTTP_CANDIDATES = { "request", "http_request", "syn.request", "syn.http_request" }
 
+-- Forward declaration: the bridge-backed `request` polyfill (bridge
+-- fs/proxy section below). The clipboard resolver must skip it, or bridge
+-- calls would recurse through /proxy/http back to a loopback URL.
+local bridgeRequestImpl = nil
+
 local function resolveClipboardHttpFn()
   for i = 1, #CLIPBOARD_HTTP_CANDIDATES do
     local fn = getValue(CLIPBOARD_HTTP_CANDIDATES[i])
-    if isFunctionValue(fn) then return fn, CLIPBOARD_HTTP_CANDIDATES[i] end
+    if isFunctionValue(fn) and fn ~= bridgeRequestImpl then return fn, CLIPBOARD_HTTP_CANDIDATES[i] end
   end
   return nil, nil
 end
@@ -1240,6 +1248,240 @@ local function getclipboardImpl()
   if text == nil then return false, "bridge clipboard response missing text field" end
   return text
 end
+
+----------------------------------------------------------------------
+-- Bridge filesystem (tier B via /fs/*) + HTTP proxy (tier B via
+-- /proxy/http). Same transport as clipboard above: executor HTTP globals
+-- resolved at call time, bridge token header, empty-Headers omission, and
+-- the bridge-backed `request` polyfill excluded from resolution so bridge
+-- calls never recurse through the proxy to a loopback URL. Bridge shapes
+-- (src/bridge.ts): POST /fs/read {path} -> {ok, content}; /fs/write and
+-- /fs/append {path, content} -> {ok}; /fs/list {path} -> {ok, entries:
+-- string[]}; /fs/stat {path} -> {ok, isfile, isfolder}; /fs/mkdir {path}
+-- -> {ok}; /fs/remove {path, recursive?} -> {ok}; POST /proxy/http
+-- {url, method, headers?, body?} -> {ok, StatusCode, Status, Body,
+-- Headers, Success}. Failures throw like the native executor functions.
+----------------------------------------------------------------------
+
+-- Decode one JSON string starting at body[startPos] == '"'. Returns the
+-- decoded string and the index just past the closing quote, or nil.
+local function jsonReadStringAt(body, startPos)
+  if type(body) ~= "string" or string.sub(body, startPos, startPos) ~= '"' then return nil end
+  local parts = {}
+  local j = startPos + 1
+  while j <= #body do
+    local c = string.sub(body, j, j)
+    if c == '"' then return table.concat(parts), j + 1 end
+    if c == "\\" then
+      local nxt = string.sub(body, j + 1, j + 1)
+      if nxt == "n" then table.insert(parts, "\n")
+      elseif nxt == "r" then table.insert(parts, "\r")
+      elseif nxt == "t" then table.insert(parts, "\t")
+      elseif nxt == "b" then table.insert(parts, "\b")
+      elseif nxt == "f" then table.insert(parts, "\f")
+      elseif nxt == '"' then table.insert(parts, '"')
+      elseif nxt == "\\" then table.insert(parts, "\\")
+      elseif nxt == "/" then table.insert(parts, "/")
+      elseif nxt == "u" then
+        local hex = string.sub(body, j + 2, j + 5)
+        local cp = tonumber(hex, 16)
+        if cp ~= nil then table.insert(parts, utf8Encode(cp)) end
+        j = j + 4
+      else table.insert(parts, nxt) end
+      j = j + 2
+    else
+      table.insert(parts, c)
+      j = j + 1
+    end
+  end
+  return nil
+end
+
+local function jsonBoolField(body, field)
+  if type(body) ~= "string" then return nil end
+  if string.find(body, '"' .. field .. '"%s*:%s*true') ~= nil then return true end
+  if string.find(body, '"' .. field .. '"%s*:%s*false') ~= nil then return false end
+  return nil
+end
+
+local function bridgeFsCall(route, reqBody)
+  local status, respBody = clipboardHttpRequest("POST", route, reqBody)
+  if status == nil then error("bridge fs " .. route .. " failed: " .. tostringSafe(respBody), 0) end
+  if status < 200 or status >= 300 then error(clipboardBridgeError(respBody, status), 0) end
+  return respBody
+end
+
+local function bridgeFsPathBody(path)
+  return '{"path":"' .. jsonEscapeString(path) .. '"}'
+end
+
+local function bridgeFsStat(path)
+  local body = bridgeFsCall("/fs/stat", bridgeFsPathBody(path))
+  return jsonBoolField(body, "isfile") == true, jsonBoolField(body, "isfolder") == true
+end
+
+local function readfileImpl(path)
+  if type(path) ~= "string" then error("readfile expects a string path, got " .. type(path), 0) end
+  local body = bridgeFsCall("/fs/read", bridgeFsPathBody(path))
+  local content = jsonExtractString(body, "content")
+  if content == nil then error("bridge /fs/read response missing content field", 0) end
+  return content
+end
+
+local function writefileImpl(path, content)
+  if type(path) ~= "string" then error("writefile expects a string path, got " .. type(path), 0) end
+  if type(content) ~= "string" then error("writefile expects string content, got " .. type(content), 0) end
+  bridgeFsCall("/fs/write", '{"path":"' .. jsonEscapeString(path) .. '","content":"' .. jsonEscapeString(content) .. '"}')
+  return true
+end
+
+local function appendfileImpl(path, content)
+  if type(path) ~= "string" then error("appendfile expects a string path, got " .. type(path), 0) end
+  if type(content) ~= "string" then error("appendfile expects string content, got " .. type(content), 0) end
+  bridgeFsCall("/fs/append", '{"path":"' .. jsonEscapeString(path) .. '","content":"' .. jsonEscapeString(content) .. '"}')
+  return true
+end
+
+local function listfilesImpl(path)
+  if path == nil then path = "" end
+  if type(path) ~= "string" then error("listfiles expects a string path, got " .. type(path), 0) end
+  local body = bridgeFsCall("/fs/list", bridgeFsPathBody(path))
+  local out = {}
+  local entriesPos = string.find(body, '"entries"', 1, true)
+  if entriesPos == nil then error("bridge /fs/list response missing entries field", 0) end
+  local i = string.find(body, "[", entriesPos, true)
+  if i == nil then return out end
+  i = i + 1
+  while i <= #body do
+    local c = string.sub(body, i, i)
+    if c == "]" then break end
+    if c == '"' then
+      local value, nextPos = jsonReadStringAt(body, i)
+      if value == nil then break end
+      table.insert(out, value)
+      i = nextPos
+    else
+      i = i + 1
+    end
+  end
+  return out
+end
+
+local function isfileImpl(path)
+  if type(path) ~= "string" then error("isfile expects a string path, got " .. type(path), 0) end
+  local isFile = bridgeFsStat(path)
+  return isFile
+end
+
+local function isfolderImpl(path)
+  if type(path) ~= "string" then error("isfolder expects a string path, got " .. type(path), 0) end
+  local _, isFolder = bridgeFsStat(path)
+  return isFolder
+end
+
+local function makefolderImpl(path)
+  if type(path) ~= "string" then error("makefolder expects a string path, got " .. type(path), 0) end
+  bridgeFsCall("/fs/mkdir", bridgeFsPathBody(path))
+  return true
+end
+
+-- The host /fs/remove deletes a folder when the path is one, so delfile /
+-- delfolder stat-guard first to keep the native file-vs-folder contract.
+local function delfileImpl(path)
+  if type(path) ~= "string" then error("delfile expects a string path, got " .. type(path), 0) end
+  local _, isFolder = bridgeFsStat(path)
+  if isFolder then error("delfile: '" .. path .. "' is a folder", 0) end
+  bridgeFsCall("/fs/remove", bridgeFsPathBody(path))
+  return true
+end
+
+local function delfolderImpl(path, opts)
+  if type(path) ~= "string" then error("delfolder expects a string path, got " .. type(path), 0) end
+  local isFile = bridgeFsStat(path)
+  if isFile then error("delfolder: '" .. path .. "' is a file", 0) end
+  local body = bridgeFsPathBody(path)
+  if type(opts) == "table" and opts.recursive == false then
+    body = '{"path":"' .. jsonEscapeString(path) .. '","recursive":false}'
+  end
+  bridgeFsCall("/fs/remove", body)
+  return true
+end
+
+-- Flat JSON object of strings (the proxy Headers shape) starting at the
+-- first '{' at or after fromPos. Returns a Lua table (possibly empty).
+local function jsonReadFlatStringObject(body, fromPos)
+  local out = {}
+  if type(body) ~= "string" then return out end
+  local openPos = string.find(body, "{", fromPos or 1, true)
+  if openPos == nil then return out end
+  local i = openPos + 1
+  while i <= #body do
+    local c = string.sub(body, i, i)
+    if c == "}" then break end
+    if c == '"' then
+      local keyStr, afterKey = jsonReadStringAt(body, i)
+      if keyStr == nil then break end
+      local colonPos = string.find(body, ":", afterKey, true)
+      if colonPos == nil then break end
+      local v = colonPos + 1
+      while v <= #body and string.match(string.sub(body, v, v), "%s") ~= nil do v = v + 1 end
+      if string.sub(body, v, v) == '"' then
+        local valueStr, afterValue = jsonReadStringAt(body, v)
+        if valueStr == nil then break end
+        out[keyStr] = valueStr
+        i = afterValue
+      else
+        break
+      end
+    else
+      i = i + 1
+    end
+  end
+  return out
+end
+
+-- Executor request(opts) shape: {Url, Method, Headers, Body} in, response
+-- table {StatusCode, Status, Body, Headers, Success} out (the documented
+-- request signature). Lowercase url/method fields are also read.
+bridgeRequestImpl = function(opts)
+  if type(opts) ~= "table" then error("request expects an options table {Url, Method, Headers, Body}", 0) end
+  local url = opts.Url or opts.url
+  if type(url) ~= "string" or url == "" then error("request requires opts.Url (non-empty string)", 0) end
+  local method = opts.Method or opts.method or "GET"
+  if type(method) ~= "string" then method = tostringSafe(method) end
+  local parts = { '{"url":"' .. jsonEscapeString(url) .. '","method":"' .. jsonEscapeString(string.upper(method)) .. '"' }
+  if type(opts.Headers) == "table" and next(opts.Headers) ~= nil then
+    local headerParts = {}
+    for hk, hv in pairs(opts.Headers) do
+      table.insert(headerParts, '"' .. jsonEscapeString(tostringSafe(hk)) .. '":"' .. jsonEscapeString(tostringSafe(hv)) .. '"')
+    end
+    table.insert(parts, ',"headers":{' .. table.concat(headerParts, ",") .. '}')
+  end
+  if opts.Body ~= nil then
+    table.insert(parts, ',"body":"' .. jsonEscapeString(tostringSafe(opts.Body)) .. '"')
+  end
+  table.insert(parts, "}")
+  local status, respBody = clipboardHttpRequest("POST", "/proxy/http", table.concat(parts))
+  if status == nil then error("bridge proxy request failed: " .. tostringSafe(respBody), 0) end
+  if status < 200 or status >= 300 then error(clipboardBridgeError(respBody, status), 0) end
+  local code = tonumber(string.match(respBody, '"StatusCode"%s*:%s*(%d+)'))
+  if code == nil then code = tonumber(string.match(respBody, '"Status"%s*:%s*(%d+)')) end
+  if code == nil then code = 0 end
+  local headersOut = {}
+  local headersPos = string.find(respBody, '"Headers"', 1, true)
+  if headersPos ~= nil then headersOut = jsonReadFlatStringObject(respBody, headersPos) end
+  local respText = jsonExtractString(respBody, "Body")
+  return {
+    StatusCode = code, Status = code,
+    Body = respText or "", Headers = headersOut,
+    Success = jsonBoolField(respBody, "Success") == true,
+  }
+end
+
+-- Identity marker so the loader transport can tell this bridge-backed impl
+-- apart from a native executor request (see resolveHttpFn in loader.lua):
+-- transport traffic must never route through /proxy/http to loopback.
+pcall(function() GENv.__ROBLOX_MCP_BRIDGE_REQUEST__ = bridgeRequestImpl end)
 
 ----------------------------------------------------------------------
 -- Install: tier A (pure Luau) -- each guard explicit, each body pcall-isolated
@@ -1710,24 +1952,93 @@ tryInstall("syn.write_clipboard", function()
   end
 end)
 
+-- Bridge filesystem + proxy polyfills (tier B via /fs/* and /proxy/http):
+-- only if native missing. At call time the impls resolve a raw executor
+-- HTTP global; with none present they fail honestly instead of faking.
+tryInstall("readfile", function()
+  if type(getValue("readfile")) == "nil" then
+    assignGlobal("readfile", readfileImpl)
+  end
+end)
+
+tryInstall("writefile", function()
+  if type(getValue("writefile")) == "nil" then
+    assignGlobal("writefile", writefileImpl)
+  end
+end)
+
+tryInstall("appendfile", function()
+  if type(getValue("appendfile")) == "nil" then
+    assignGlobal("appendfile", appendfileImpl)
+  end
+end)
+
+tryInstall("listfiles", function()
+  if type(getValue("listfiles")) == "nil" then
+    assignGlobal("listfiles", listfilesImpl)
+  end
+end)
+
+tryInstall("isfile", function()
+  if type(getValue("isfile")) == "nil" then
+    assignGlobal("isfile", isfileImpl)
+  end
+end)
+
+tryInstall("isfolder", function()
+  if type(getValue("isfolder")) == "nil" then
+    assignGlobal("isfolder", isfolderImpl)
+  end
+end)
+
+tryInstall("makefolder", function()
+  if type(getValue("makefolder")) == "nil" then
+    assignGlobal("makefolder", makefolderImpl)
+  end
+end)
+
+tryInstall("delfile", function()
+  if type(getValue("delfile")) == "nil" then
+    assignGlobal("delfile", delfileImpl)
+  end
+end)
+
+tryInstall("delfolder", function()
+  if type(getValue("delfolder")) == "nil" then
+    assignGlobal("delfolder", delfolderImpl)
+  end
+end)
+
+tryInstall("request", function()
+  if type(getValue("request")) == "nil" then
+    assignGlobal("request", bridgeRequestImpl)
+  end
+end)
+
+-- syn.request alias (existing pattern): only once a global request exists.
+-- The earlier syn.request installer runs before the bridge-backed request
+-- above, so this second pass aliases it when only the polyfill exists.
+tryInstall("syn.request", function()
+  if type(getValue("syn.request")) == "nil" then
+    local requestFn = getValue("request")
+    if type(requestFn) == "function" then
+      SKIPPED["syn.request"] = nil
+      assignPath("syn.request", requestFn)
+    end
+  end
+end)
+
 ----------------------------------------------------------------------
 -- Record skipped bridge-tier (B) and impossible (D) items with reasons
 -- when they are not natively present. Nothing here is stubbed/faked.
 ----------------------------------------------------------------------
 
+-- Filesystem (readfile/writefile/appendfile/listfiles/isfile/isfolder/
+-- makefolder/delfile/delfolder) and request are bridge-backed via /fs/*
+-- and /proxy/http above, so they are no longer recorded here.
 local BRIDGE_TIER_SKIPPED = {
   { "getcustomasset", "tier B: needs host content-provider asset endpoint" },
-  { "makefolder", "tier B: needs host virtual filesystem endpoint" },
-  { "isfile", "tier B: needs host virtual filesystem endpoint" },
-  { "delfile", "tier B: needs host virtual filesystem endpoint" },
   { "loadfile", "tier B: needs bridge file read + native chunk compilation (D)" },
-  { "writefile", "tier B: needs host virtual filesystem endpoint (blocked-extension rules)" },
-  { "isfolder", "tier B: needs host virtual filesystem endpoint" },
-  { "listfiles", "tier B: needs host virtual filesystem endpoint" },
-  { "delfolder", "tier B: needs host virtual filesystem endpoint" },
-  { "readfile", "tier B: needs host virtual filesystem endpoint" },
-  { "appendfile", "tier B: needs host virtual filesystem endpoint (blocked-extension rules)" },
-  { "request", "tier B: needs host HTTP proxy (HttpService is server-only/domain-restricted)" },
   { "WebSocket.connect", "tier B: needs host WebSocket relay endpoint" },
   { "dofile", "tier B: needs bridge file read + native chunk compilation (D)" },
   { "messagebox", "tier B: needs host OS dialog endpoint" },

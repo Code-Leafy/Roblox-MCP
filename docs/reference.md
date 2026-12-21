@@ -37,7 +37,7 @@ If it wasn't in the scan, it isn't called. That is the whole design.
 LLM / MCP client
         │  stdio (JSON-RPC, MCP)
         ▼
-dist/server.js ── src/server.ts ── McpServer (140 tools + 7 resources + 3 prompts, src/tools.ts)
+dist/server.js ── src/server.ts ── McpServer (177 tools + 7 resources + 3 prompts, src/tools.ts)
         │
         │  in-process
         ▼
@@ -105,7 +105,7 @@ yet" error telling you to load the loader and scan.
 | `ROBLOX_MCP_PORT` | `8787` | Loopback port for the bridge (`127.0.0.1` only). The loader's `BRIDGE_URL` must point at the same port. |
 | `ROBLOX_MCP_TOKEN` | *(unset)* | Optional shared secret. When set, every bridge request must send header `x-roblox-mcp-token: <token>`; requests without it get `401`. The loader must be configured with the same token to poll. |
 | `ROBLOX_MCP_DEBUG` | *(unset)* | Set to `1` for bridge debug logs (poll waiter/job lifecycle) on stderr. Useful when diagnosing hangs — see Troubleshooting. |
-| `ROBLOX_MCP_DYNAMIC_TOOLS` | *(unset; on)* | Set to `0` to disable dynamic tool listing: every registered tool (140) is listed regardless of capabilities/probes (the escape hatch). Any other value keeps capability-based hiding on. See *Dynamic tools (AUTO-TOOLS)* below. |
+| `ROBLOX_MCP_DYNAMIC_TOOLS` | *(unset; on)* | Set to `0` to disable dynamic tool listing: every registered tool (177) is listed regardless of capabilities/probes (the escape hatch). Any other value keeps capability-based hiding on. See *Dynamic tools (AUTO-TOOLS)* below. |
 
 ## Platform support: win32 host only
 
@@ -117,9 +117,9 @@ macOS/Linux they stay unlisted and, if called, return the structured
 Executor-side tools (the client-job family) are platform-independent: they run
 inside Roblox, driven by the loader.
 
-## Tools (140 registered)
+## Tools (177 registered)
 
-All tools are registered in `src/tools.ts` (140 registered; 77 listed at
+All tools are registered in `src/tools.ts` (177 registered; 89 listed at
 dynamic startup on win32 with no client — see *Dynamic tools*). `timeoutMs`
 (default 30000) and an optional per-call `client` routing arg are accepted by
 job-dispatching tools. "Gated" = blocked until the cached scan shows at
@@ -136,7 +136,7 @@ least one of the listed APIs; gated failures now carry
 | Presentation | `game_tree_render`, `game_profile_report`, `remote_inventory`, `script_beautify`, `script_outline` | Tree/remote rendering; beautify/outline decompile-gated like `script_decompile` |
 | DISCOVER | `script_analyze`, `bytecode_constants`, `game_profile` | Server-side source/bytecode analysis + stored `GameProfileStore` (get/ingest/search/diff, plus `history`/`diff_history` version actions: `history{placeId}`, `diff_history{placeId,fromIndex?,toIndex?}` -> count deltas + capped added/removed; `what_changed{placeId,fromIndex?,toIndex?}` -> first-class added/removed scripts/remotes/urls + counts; `shape:"compact"` on get/ingest returns `compactProfile`) |
 | Phase-1 wiring | `executor_compile`, `reference_graph`, `game_brief` | `executor_compile{code,client?}` loadstring-gated compile-check (loader `compile` job soft verdict `{compiled,error?}` passthrough; never runs code, no preflight scan; stale loaders lack the handler until self-update and errors surface honestly). `reference_graph{action,name?,path?,target?,placeId?,limit?}` (`summary`/`remote`/`script`/`requires`) builds the corpus reference graph (+ remote-schema join when learned schemas exist); empty corpus -> typed `ok:false code:"no_corpus"` (run `scripts_harvest`). `game_brief{placeId?}` orientation digest (`buildBrief` over profile counts + history trend + coverage + graph top remotes; gaps degrade to caveats) |
-| Phase-1 additives | `executor_execute{diff}`, `scripts_search_corpus{mode}`, `script_decompile` fallback, `instance_tree{shape}` | `executor_execute{diff:true}` snapshots before/after (same internal path as `snapshot_take`) and returns `diff:{beforeId,afterId,changeCount,changes}` (snapshot failure -> `diff:{error}` with the execute result intact; preflight block still wins first; absent/false = byte-identical). `scripts_search_corpus{mode:"semantic"}` runs TF-IDF `searchSemantic` (hits carry `score`/`matchedTerms`). `script_decompile` bytecode-constants fallback when decompile errors and `getscriptbytecode` is scanned (returns `source:null` + `fallback:{kind:"bytecode-constants",version,constants<=200,note}`, never fabricated source; fallback failure adds `fallbackError` to the original error shape). `instance_tree{shape:"compact"}` returns the `compactTree` digest |
+| Phase-1 additives | `executor_execute{diff}`, `scripts_search_corpus{mode}`, `script_decompile` fallback, `instance_tree{shape}` | `executor_execute{diff:true}` snapshots before/after (same internal path as `snapshot_take`) and returns `diff:{beforeId,afterId,changeCount,changes}` (snapshot failure -> `diff:{error}` with the execute result intact; preflight block still wins first; absent/false = byte-identical). `scripts_search_corpus{mode:"semantic"}` runs TF-IDF `searchSemantic` (hits carry `score`/`matchedTerms`). `script_decompile` bytecode-constants fallback when decompile errors and `getscriptbytecode` is scanned (returns `source:null` + `fallback:{kind:"bytecode-constants",version,constants<=200,note}`, never fabricated source; fallback failure adds `fallbackError` to the original error shape). `instance_tree{shape:"compact"}` returns the `compactTree` digest; additive `shape:"compact-path"` additionally preserves each node's source path as `p` |
 | COVERAGE | `remote_shadow_start`, `remote_shadow_stop`, `remote_shadow_events`, `remote_shadow_query`, `scripts_harvest`, `coverage_report` | Hook-free shadow taps into `RemoteShadowStore`; bulk harvest ingests profiles; coverage matrix |
 | fix18 gated loader jobs | `drawing_create`, `drawing_update`, `drawing_remove`, `drawing_list` (Drawing.new); `ws_connect`, `ws_send`, `ws_poll`, `ws_close` (WebSocket.connect/new); `getconnections`; `search_gc` (getgc); `saveinstance_export`; `telemetry` | Dispatch loader jobs of the same names (`search_gc` = loader `gc_scan` alias); caps/probes in `src/probe/requirements.ts` |
 | fix18 mutation + undo | `instance_set_properties`, `instance_create`, `instance_destroy`, `instance_undo` | Server `UndoLedger` records successful mutations. The loader captures before-values client-side (`before` map + per-property `properties[k].before`, read before each write) and the tools layer records them, so `instance_undo` restores prior values (caveat only when a run returns no before-values); destroy-undo recreates className+parent+Name best-effort, no children |
@@ -164,6 +164,9 @@ least one of the listed APIs; gated failures now carry
 | Phase-3 wiring | `executor_execute{rollback}`, `ui_text`, `reference_graph{function,callers}`, `flow_recorder{replay}`, `scripts_search_corpus{constants}`, `dead_remotes` | `executor_execute{rollback:true}` snapshots before/after (same internal path as `diff`), diffs, then reverts: added instances destroyed deepest-first via `instance_destroy` (only paths strictly under the snapshot root, cap 100), changed scalar props (string/number/boolean before-values) restored via `instance_set_properties`; revert is attempted even when execute errored (partial changes), per-item failures collect in `rollback.errors`, and the result is `{...executeResult, rollback:{reverted:{destroyed,restored,skipped},errors,diff:{changeCount,beforeId,afterId}}}` (snapshot/diff failures -> `rollback:{error}`, execute result preserved; absent/false = byte-identical). `ui_text{limit?,includeHidden?,timeoutMs?,client?}` dispatches the loader `ui_text` job via `submitTargeted` (ungated client-job mirroring `status_pill`). `reference_graph{action:"function"\|"callers",name}` builds the corpus call graph (`buildCallGraph`) and returns `queryFunction` defs/callers or `callersOf` (same typed `no_corpus` error when empty). `flow_recorder{action:"replay",execute?,limit?}` fetches `flow_events` and attaches `replay:{code,steps,skipped,notes}` from `toReplayCode`; `execute:true` runs the code through the executor execute path including the destructive-pattern preflight (block -> typed `preflight_blocked`, nothing executed). `scripts_search_corpus{mode:"constants"}` runs `corpus.searchConstants` (hits carry `score`/`matchedConstants`; missing impl -> typed `constants_unavailable`). `dead_remotes{placeId}` is server-side: profile-inventoried remotes minus corpus-referenced names (reference graph, best-effort) minus shadow-seen names when the shadow store is reachable (else omitted with a caveat), via `findDeadRemotes` |
 | API guard + remote templates + causal verify + heap strings | `executor_execute`/`executor_compile` `apiWarnings`, `remote_template`, `remote_fire{causal}`, `heap_strings` | `guardApiUsage` (catalog API-typo guard) runs over `code` on execute/compile results additively as `apiWarnings`, included only when non-empty (preflight block/warn unchanged). `remote_template{remote?,method?,limit?}` is server-side: groups the last 500 `RemoteShadowStore` events by remote+method (method derived from `remoteClass`) via `buildRemoteTemplates`; `remote` given -> `findTemplate` result incl. ready-to-paste `fireCode`, miss -> `ok:false code:"template_not_found"` + `availableRemotes` (cap 20); no traffic -> `code:"no_traffic"` with guidance. `remote_fire{verify:true,causal:true,causalWindowMs?}` (causal ignored without verify) records the shadow seq watermark before firing, waits `causalWindowMs` (default 1500, clamp 250..5000), then correlates post-watermark events into `verify.causal`: epoch-ms timestamps use `correlateResponses` (`mode:"timestamp"`), otherwise sequence-order candidates with `deltaMs:null` (`mode:"sequence"`, noted — shadow `gameTime` is `os.clock` seconds); failures degrade to `verify.causal:{error}`. `heap_strings{query?,limit?,maxScan?,timeoutMs?,client?}` dispatches the loader `heap_strings` job (getgc-gated like `search_gc`, `probe.getgc_typeof`) |
 | FIX-15 attachment + listing + grep + watch | `bridge_attach`, `wait_for_client`, `network_list`, `network_fire`, `script_grep`, `registry_table`, `connections_of`, `upvalues`, `remote_watch`, `job_poll` | Four server-side tools listed pre-connect (`bridge_attach` reports explicit attachment/heartbeat state; `wait_for_client` long-polls a ready attached client with a typed `wait_timeout`; `remote_watch` wraps the watcher engine as `remote_activity`; `job_poll` mirrors `job_status` incl. `wait` clamping). Six loader-backed client-jobs stay gated: `network_list` aliases `remote_list` entries (`{name,remotePath,class}`), `network_fire` canonicalizes `path`/`remotePath`/`name`, `script_grep` searches live bytecode for `query`/`pattern`/`text` with `roots`/`root` scoping + `excludePlayersCharacters`, `registry_table` resolves a `registry_find` index/key/handle to a stable safe handle (inspection never invokes members without `invoke:true`), `connections_of`/`upvalues` serialize signal/upvalue graphs. List results carry `totalCount`/`truncated` and accept tools-side projections (`fields`, `summaryOnly`, `maxChars`) without silent caps. `remote_events` feeds the shadow store so `remote_schema` learns direction-aware arg shapes |
+| AI-assistance discovery + inspection | `screen_to_world`, `module_dump`, `modules_list`, `gui_buttons`, `nil_instances`, `gethui_tree`, `mouse_move`, `mouse_button`, `players_snapshot`, `workspace_raycast`, `function_info`, `function_constants`, `function_protos` | Typed wrappers over loader handlers: server-side inverse projection; module/GUI/nil/gethui enumeration; mouse move/button split out of combined `click`; one-call players/raycast reads; debug-family function inspection addressed by minted `functionHandle` (additive fields in the per-tool table notes below). Gates per tool in the table below |
+| AI-assistance dev loop | `genv_get`, `genv_set`, `script_session_start`, `script_session_stop`, `script_session_list`, `hook_inventory` | Typed `getgenv` access (loader-internal keys refused loader-side) + long-lived session runner (only `script_session_start` is `loadstring`-gated, like `executor_compile`; `script_session_stop`/`script_session_list` are scan-exists/ungated so stopping always works; spawn-and-return-immediately, replace-on-restart with `replaced:true`, cooperative stop) + reporting-only hook inventory (MCP-owned hooks plus opt-in `getgenv().__ROBLOX_MCP_HOOKS__` entries). No generic hook-install tool exists — mutation stays AI-authored Lua via `executor_execute`/sessions |
+| Epic2 Audit-A tools | `http_request`, `file_read`, `file_write`, `file_list`, `firesignal`, `fireclickdetector`, `fireproximityprompt`, `firetouchinterest`, `replicatesignal`, `teleport_queue_write`, `clipboard_read`, `clipboard_write`, `crypt_op`, `getinstances`, `getloadedmodules`, `getrunnablescripts`, `compareinstances`, `identifyexecutor` | Three server-side host-VFS tools (`file_read`/`file_write`/`file_list`, no caps/probes, listed at startup) plus fifteen capability-gated client jobs (job kind == tool name). Gates (any-of within each group, from `src/probe/requirements.ts`): `http_request` needs `request`/`http_request`/`syn.request` scanned — there is **no** `http.request` alternative (the loader also tries `syn.http_request` and the bridge polyfill `request`) — plus `probe.http_bridge_health`. The fire family (`firesignal`, `fireclickdetector`, `fireproximityprompt`, `firetouchinterest`, `replicatesignal`) each gate on their same-name executor function plus `probe.fire_events_presence`; they are mutating client actions. `teleport_queue_write` gates `queue_on_teleport` (loader also tries `queueonteleport`/`syn.queue_on_teleport`). `clipboard_write` gates `setclipboard`; `clipboard_read` gates `getclipboard`/`setclipboard`. `crypt_op` gates any of `crypt.encrypt`/`crypt.decrypt`/`crypt.hash`/`crypt.base64encode`/`lz4compress`, with `probe.crypt_roundtrip`/`probe.crypt_hash`/`probe.crypt_base64`/`probe.lz4_roundtrip`. `getinstances`/`getloadedmodules` gate on their same-name functions plus `probe.throttled_enumeration_presence`; `getrunnablescripts` gates on `getrunnablescripts`. `compareinstances` gates `compareinstances` plus `probe.cloneref_compareinstances`; `identifyexecutor` gates `identifyexecutor` plus `probe.executor_identity` |
 
 ### MCP resources
 
@@ -249,14 +252,14 @@ mass `GetDescendants()` Destroy/Remove, `:Kick(`/`:Ban(`, `:Shutdown(`):
 | `remote_events` | Read buffered remote-spy events | `limit`, `clear`, `timeoutMs` | scan required |
 | `script_list` | List scripts in the game | `filter`, `limit`, `timeoutMs` | scan required |
 | `script_search` | Search scripts by query/name | `query` (required), `limit`, `timeoutMs` | scan required |
-| `script_decompile` | Decompile a script; on decompile error with `getscriptbytecode` scanned, bytecode-constants fallback (`source:null` + `fallback`, never fabricated source) | `script`, `name`, `instancePath`, `path`, `timeoutMs` | `decompile` or `getscriptbytecode` |
+| `script_decompile` | Decompile a script; on decompile error with `getscriptbytecode` scanned, bytecode-constants fallback (`source:null` + `fallback`, never fabricated source). `functionHandle` (or `handle:"fn_..."`) decompiles that closure via executor `decompile(fn)` instead of a script instance — many executors only decompile instances, so a closure failure is the loader's typed error, never fabricated source | `script`, `name`, `instancePath`, `path`, `functionHandle`/`handle`, `offset`/`limit`, `timeoutMs` | `decompile` or `getscriptbytecode` |
 | `reference_graph` | Corpus reference graph queries (`summary`/`remote`/`script`/`requires`) + call-graph queries (`function`/`callers` by function name); typed `no_corpus` when empty | `action` (required), `name?`, `path?`, `target?`, `placeId?`, `limit?` | — (server-side) |
 | `game_brief` | Orientation brief from profile + history + coverage + graph (gaps -> caveats) | `placeId?` | — (server-side) |
 | `ui_text` | Collect visible UI text via the loader `ui_text` job (ungated, like `status_pill`) | `limit?`, `includeHidden?`, `timeoutMs?`, `client?` | — (client-job, ungated) |
 | `dead_remotes` | Profile remotes never referenced in the corpus and never seen in shadow traffic (server-side) | `placeId` (required) | — (server-side) |
 | `script_beautify` | Decompile + beautify server-side (StyLua if resolved, else clean-room) | `path`, `name`, `cleanup?`, `rename?`, `timeoutMs` | `decompile` or `getscriptbytecode` |
 | `bytecode_disasm` | Fetch bytecode (`script_bytecode` job) and disassemble server-side (pure-TS parser) | `path`, `name`, `maxInstructionsPerProto?`, `timeoutMs` | `getscriptbytecode` |
-| `screenshot` | Capture a screenshot executor-first, with host fallback: executor job when the scan shows a real capture API, otherwise the foreground/first Roblox window via host capture (win32); source is implicit by path | `timeoutMs` | executor path needs `screenshot`/`takescreenshot`/`takesscreenshot` in scan (`setclipboard` alone never selects it; job errors returned as-is, no silent fallback) |
+| `screenshot` | Capture a screenshot executor-first, with host fallback: when the scan shows a real capture API it dispatches the executor job and returns an image block plus a JSON text block (`{ok,base64,dataBase64,mimeType,width?,height?,value,source:"executor",id}`); job errors are returned as-is (never a silent host fallback once the executor path is selected). Otherwise — including no scan/client or `setclipboard`-only — it captures the foreground/first Roblox window via the host window capture (win32); source is implicit by path | `timeoutMs` | executor path needs `screenshot`/`takescreenshot`/`takesscreenshot` in scan (`setclipboard` alone never selects it) |
 | `click` | Click at screen coordinates | `x`, `y` (required), `button`, `timeoutMs` | `VirtualInputManager`, `keypress`, `mouse1press`, `mouse1click`, `mousemoveabs`, or `sendevent` |
 | `key_press` | Press a key | `key` (required), `timeoutMs` | `VirtualInputManager`, `keypress`, `keyclick`, or `sendevent` |
 | `type_text` | Type text into the client | `text` (required), `intervalMs`, `timeoutMs` | `VirtualInputManager`, `keypress`, `keyclick`, or `sendevent` |
@@ -274,10 +277,38 @@ mass `GetDescendants()` Destroy/Remove, `:Kick(`/`:Ban(`, `:Shutdown(`):
 | `network_fire` | Fire/invoke a remote by `path`/`remotePath`/`name` (canonicalized to loader `remote_fire`) | `path`/`remotePath`/`name`, `args?`, `invoke?`, `timeoutMs`, `client` | scan required (client-job) |
 | `script_grep` | Search live script bytecode for `query`/`pattern`/`text`; roots, per-script cap, character-duplicate exclusion, snippet + `totalCount` | `query`, `roots?`, `root?`, `caseSensitive?`, `maxMatchesPerScript?`, `excludePlayersCharacters?`, `limit`, `timeoutMs` | `getscriptbytecode` |
 | `registry_table` | Resolve a `registry_find` index/key/handle to a stable safe handle; serialize the entry graph (members invoked only with `invoke:true`) | `handle`/`alias`/`index`/`key`/`keys`, `invoke?`, `action?`, `timeoutMs` | `getreg` |
-| `connections_of` | Inspect signal connections (`OnClientEvent`/`Event`) with a Connect-hook fallback tap | `path`, `name`, `remotePath`, `limit`, `timeoutMs` | `getconnections`/`getsignalconnections` |
-| `upvalues` | Resolve a function by handle/path/name and serialize its upvalue graph (alias `get_upvalues`) | `handle`/`path`/`name`, `timeoutMs` | `getupvalues`/`debug.getupvalues` |
+| `connections_of` | Inspect signal connections (`OnClientEvent`/`Event`) with a Connect-hook fallback tap; each connection now also carries a minted `functionHandle` (`fn_...`) that feeds `function_info`/`function_protos`/`upvalues`/`script_decompile{functionHandle}` directly | `path`, `name`, `remotePath`, `signal`/`event` (`signalName` deprecated alias), `limit`, `timeoutMs` | `getconnections`/`getsignalconnections` |
+| `upvalues` | Resolve a function by handle/path/name and serialize its upvalue graph (alias `get_upvalues`); `functionHandle`/`handle:"fn_..."` resolves that closure directly, and functions nested in the serialized upvalue graph carry their own `functionHandle` so they stay addressable | `functionHandle`/`handle`/`path`/`name`, `timeoutMs` | `getupvalues`/`debug.getupvalues` |
 | `remote_watch` | Watcher-engine wrapper for `remote_activity` start/events/stop/list | `action`, `path?`, `intervalMs?`, `limit?` | — (server-side) |
 | `job_poll` | Poll a background job (`job_status` mirror incl. `wait`, `id` alias, `not_found`) | `jobId`/`id`, `wait?`, `timeoutMs?` | — (server-side) |
+| `screen_to_world` | Server-side inverse of `world_to_screen`: cast a screen pixel to a world ray (origin = camera position, normalized direction; optional `distance` adds the point along the ray). Missing camera/viewport/fovY filled from a `game_info` job (`fovY` default 70, sources reported via `cameraSource`/`viewportSource`/`fovY`/`fovSource`); typed `no_camera` when neither yields a camera | `screen`/`screenX`+`screenY` (required), `camera`/`cameraCFrame`, `viewport`, `fovY`, `distance?`, `timeoutMs` | — (server-side, like `world_to_screen`) |
+| `module_dump` | `require` a ModuleScript in the client and serialize its export (`{ok,path,className,value,valueType,...}`); `require()` runs module code, so `optIn:true` is mandatory and enforced before dispatch (`timeoutMs` bounds the require wait, loader-clamped to 10s) | `path`/`name`/`script`/`target`, `optIn` (required `true`), `timeoutMs` | — (client-job, ungated) |
+| `modules_list` | List ModuleScripts as `{name,className,path}`, paged via `cursor`/`nextCursor`; optional `rootPath`/`path` scopes the scan | `rootPath?`/`path?`, `limit`, `cursor?`, `timeoutMs` | — (client-job, ungated) |
+| `gui_buttons` | Enumerate `GuiButton` descendants (`name`/`className`/`path`/`text`/`visible`); default root is the local PlayerGui, `path` scans another subtree; capped by `limit` (loader default 200) with `truncated` | `path?`, `limit`, `timeoutMs` | — (client-job, ungated) |
+| `nil_instances` | List instances outside the DataModel, paged with `limit`/`cursor` and an optional `className` filter; the loader soft-fails `ok:false` when the API is absent | `className?`, `limit`, `cursor?`, `timeoutMs` | `getnilinstances` |
+| `gethui_tree` | Bounded instance tree of the executor's hidden UI container (same depth/child/node bounds and echo fields as `instance_tree`); `root` defaults to `"gethui"` (`path` maps onto `root`) | `root?`/`path?`, `maxDepth`, `maxChildren`, `maxNodes`, `timeoutMs` | `gethui` |
+| `mouse_move` | Move the mouse to screen pixels without clicking; resolution mirrors `click` (`mousemoveabs`/`mousemoverel` first, then VirtualInputManager); `relative:true` reads `x,y` as a delta | `x`, `y` (required), `relative?`, `timeoutMs` | `VirtualInputManager`, `mousemoveabs`, or `mousemoverel` |
+| `mouse_button` | Press, release, or click a mouse button (split out of combined `click`); invalid `button`/`action` fail typed before dispatch | `button?` (1 \| 2), `action` (`down`\|`up`\|`click`), `timeoutMs` | `VirtualInputManager`, `mouse1press`, `mouse2press`, `mouse1click`, or `mouse2click` |
+| `players_snapshot` | One-call player snapshot, capped with a `truncated` flag: name, team, character path, Head/HumanoidRootPart positions, Humanoid health/maxHealth/alive — replaces repeated `instance_tree` crawls when authoring target-selection code | `timeoutMs` | scan required (engine APIs only, ungated) |
+| `workspace_raycast` | Raycast the client workspace (`origin`/`direction` travel as the Vector3 deserialize tag); returns the hit instance path, position, normal, and material, or honest `hit:false` when nothing is struck | `origin`, `direction` (required, `[x,y,z]` or `{x,y,z}`), `ignoreWater?`, `filter?` (`{instances, include/exclude}`, passed through verbatim), `timeoutMs` | scan required (engine APIs only, ungated) |
+| `function_info` | `debug.getinfo`-style fields (source/short_src, linedefined, lastline, nups, nparams, isvararg, what, name) plus its `functionHandle`; same resolution args as `upvalues`; the function is never called | `functionHandle`/`handle`, `index`+`member`, `path`+`member`/`signal`, `name`, `timeoutMs` | `debug.getinfo` or `getinfo` |
+| `function_constants` | Read a function's constants via `debug.getconstants`, falling back to an indexed `debug.getconstant` scan up to a cap; count and string length capped loader-side; the function is never called | same resolution args as `function_info`, `timeoutMs` | `debug.getconstants` or `debug.getconstant` |
+| `function_protos` | List a function's child closures via `debug.getprotos`, each with its own minted `functionHandle` that feeds `function_info`/`upvalues`/`script_decompile{functionHandle}` | same resolution args as `function_info`, `timeoutMs` | `debug.getprotos` |
+| `genv_get` | Read `getgenv()[key]` through the existing serialize tags/caps; loader-internal keys (`__ROBLOX_MCP_*`, spy state, session stop flags, teleport-queue shadow) are refused loader-side with a typed error | `key` (required), `timeoutMs` | `getgenv` (scan-exists; polyfill provides it) |
+| `genv_set` | Write `getgenv()[key] = value` via the existing deserialize tags (Vector3/CFrame/Color3/Instance/...); loader-internal keys refused as above. Seed and read back your own script's config and counters here | `key` (required), `value?`, `timeoutMs` | `getgenv` (scan-exists; polyfill provides it) |
+| `script_session_start` | Start a long-lived client chunk: publishes `getgenv().__ROBLOX_MCP_SESSIONS[id] = {stop=false}` before `loadstring` + `task.spawn`, returns `{id, ok}` immediately instead of blocking the job on the loop; re-using a running `id` flips the OLD flag's `stop` to `true` first (then publishes a new table) and reports `replaced:true`. Chunks must capture their flag table once and poll the captured table, so pass an explicit `id` — the minted default `session_<seq>` leaves the chunk's flag nil/unstoppable, and re-looking-up by id would chase the new table and never see the old stop | `code` (required), `id?`, `timeoutMs` | `loadstring` (like `executor_compile`; only this session tool is gated) |
+| `script_session_stop` | Ask a session to stop by setting its captured flag's `stop` — cooperative (Luau threads cannot be hard-killed; the chunk must poll the captured table, as in the `long-lived-loop` cookbook recipe); reports `stopRequested` and, where `coroutine.status(thread)` is available, whether the thread still runs. No `loadstring` gate, so stopping always works | `id` (required), `timeoutMs` | scan required (ungated) |
+| `script_session_list` | List sessions started via `script_session_start`: `id`, `startedAt`, `ageMs`, `running`/`stopRequested`. No `loadstring` gate | `timeoutMs` | scan required (ungated) |
+| `hook_inventory` | One-glance inventory: MCP-owned hooks (remote_spy `__namecall`, flow recorder, teleport-queue shadow) plus opt-in AI entries from `getgenv().__ROBLOX_MCP_HOOKS__` (`{restore, fired}`), with spy/flow session state and a conflict warning when both `__namecall` hooks are active. Reporting only — installs/removes nothing; no generic hook-install tool exists | `timeoutMs` | scan required (engine APIs only, ungated) |
+
+#### Function handles, sessions, and hook inventory (additive fields)
+
+- **`connections_of[].functionHandle`** — per connection, a minted `fn_...` handle for `conn.Function`, so a handler found on a signal can be passed straight to the inspection tools below without re-resolving by path/name.
+- **`search_gc[].handle` + `upvalueContains`** — function-typed GC samples carry `handle` (`fn_...`, described never called) feeding `upvalues`/`function_info`/`function_constants`/`function_protos`/`script_decompile{functionHandle}`. `upvalueContains:{key?,value?}` narrows the scan to functions whose upvalues match: executor `filtergc` when present, otherwise the loader's bounded manual scan within the existing GC caps.
+- **`upvalues` nested `functionHandle`** — functions inside the serialized upvalue graph get their own `functionHandle` field, so nested closures are addressable in later calls instead of being lossy `tostring` descriptions.
+- **`script_decompile{functionHandle}`** — resolves the closure and calls executor `decompile(fn)`, paged with the existing offset/limit logic. Honest failure: many executors' `decompile` only accepts script instances, so a closure failure returns the typed loader error rather than fabricated source. Handles are per-client loader state held in a bounded store: a handle minted on another client, or evicted, fails typed naming the handle — never a silent re-search.
+- **Inspection gates (debug family)** — `function_info` needs `debug.getinfo`/`getinfo`, `function_constants` needs `debug.getconstants`/`debug.getconstant`, `function_protos` needs `debug.getprotos`, all resolved from the cached scan at runtime; absent -> typed missing-capability, and the function is never called by any of them. Only `script_session_start` gates on `loadstring` (like `executor_compile`); `script_session_stop`/`script_session_list` are scan-exists/ungated (no `REQUIRED` entry, always listed), so stopping/listing never needs `loadstring`; `genv_get`/`genv_set` gate on scan-exists for `getgenv` (the polyfill provides it); mouse tools gate on the input caps in their rows above.
+- **`probe.hooks_liveness` (deep-only, report-only)** — runs only under `executor_selftest{deep:true}` (the behavioral tier, alongside decompile/Drawing). It hooks a loader-owned dummy Lua closure with a counting `newcclosure` wrapper that calls the retained original, verifies the original return/counter, then restores (`restorefunction(original)` first, else `hookfunction(wrapper, original)` swap-back, accepted only when the dummy demonstrably behaves originally again); `__namecall` liveness is reported as skipped when it cannot be probed on a dummy without touching game traffic. For the first release it is deliberately **not** in any `TOOL_REQUIREMENTS` probe list, so a dummy-hook failure never auto-disables `remote_spy_*`; its `cleanupNote` states exactly what was installed/restored.
 
 ### Decompile: beautify opt-ins, bytecode disassembly, and the vendor-none verdict
 
@@ -301,8 +332,8 @@ mass `GetDescendants()` Destroy/Remove, `:Kick(`/`:Ban(`, `:Shutdown(`):
   resolved constants, basic blocks, imports, evidence header), capped per
   proto by `maxInstructionsPerProto`. It is a client-job gated on
   `getscriptbytecode` specifically (`decompile` alone does not enable it),
-  so it stays hidden pre-connect (77 listed, 140 registered on win32 after
-  FIX-15). `bytecode_constants` remains the constants-only
+  so it stays hidden pre-connect (89 listed, 177 registered on win32 after
+  Epic2). `bytecode_constants` remains the constants-only
   view over the same job.
 - **Vendor-none (no external decompiler binary is integrated).** Per
   `research/decompile-repos.json` (`integrationDecision: "Vendor none"`):
@@ -364,7 +395,7 @@ which gated tools are still unmet (`missingTools`).
 
 ## Dynamic tools (AUTO-TOOLS)
 
-121 tools are registered in total, but `tools/list` is **capability-aware**: a
+177 tools are registered in total, but `tools/list` is **capability-aware**: a
 tool is only advertised when the connected executor can actually run it.
 This is driven by the requirements registry in `src/probe/requirements.ts`
 (one `ToolRequirement` per tool: kind — server-side / host / web /
@@ -383,7 +414,7 @@ client-job / meta — platform, capability any-of groups, probe ids,
    gated set (Drawing/WS/connections/GC/saveinstance/telemetry + mutation/
    undo), `remote_fire` (the one FIX-8 client-job) and `flow_recorder`/
    `bookmark`/`ui_text` (status_pill-mirror client-jobs) are hidden
-   (77 listed on win32, 140 registered; `api_lookup`/`dead_remotes`/`remote_template` + the four FIX-15 server-side tools (`bridge_attach`/`wait_for_client`/`remote_watch`/`job_poll`) listed; `heap_strings` and the six FIX-15 loader jobs hidden; `host_close_roblox`,
+   (89 listed on win32, 177 registered; `api_lookup`/`dead_remotes`/`remote_template` + the four FIX-15 server-side tools (`bridge_attach`/`wait_for_client`/`remote_watch`/`job_poll`) listed; the three Epic2 server-side `file_*` tools listed and the fifteen Epic2 gated client jobs hidden; `heap_strings` and the six FIX-15 loader jobs hidden; `host_close_roblox`,
    `world_to_screen`, `tool_search` and the FIX-8 server-side tools —
    `watch_*`, `job_*`, `scripts_search_corpus`, `saveinstance_retrieve` —
    are listed at startup on win32).
@@ -524,12 +555,16 @@ forever (or, worse, look un-gated in `executor_tools_status`).
   it tries, in order, `request`, `http_request`, `syn.request` (and related
   forms) as reported/available in the live environment. If none exists, the
   loader cannot poll the bridge at all — see Troubleshooting.
-- **Screenshot honesty:** the executor `screenshot` tool requires a real
-  in-client capture API (`screenshot`/`takescreenshot`/`takesscreenshot`)
-  **and** a passing `probe.screenshot_capture` behavioral probe.
-  `setclipboard` presence alone never enables it (writing the clipboard
-  captures nothing). `host_screenshot` is the real host-window capture
-  (Windows) and needs no executor API.
+- **Screenshot honesty:** `screenshot` routes by scan. When the scan shows
+  a real in-client capture API (`screenshot`/`takescreenshot`/
+  `takesscreenshot`) it dispatches the executor screenshot job and returns
+  an image block plus a JSON text block; executor job errors are returned
+  as-is, never a silent host fallback once that path is selected.
+  Otherwise — including no scan/client, or `setclipboard`-only presence
+  (writing the clipboard captures nothing) — it falls back to the host
+  window capture on win32. `host_screenshot` is the real host-window
+  capture (Windows) and needs no executor API. (`probe.screenshot_capture`
+  is the behavioral selftest probe for the capture APIs.)
 - **`decompile` is executor-dependent.** `script_decompile` needs
   `decompile` or `getscriptbytecode` in the scan.
 - Executor identity in reports comes from the scan itself; the resolver only
@@ -652,11 +687,11 @@ masked each other. If you see their symptoms on an older build, upgrade.
   will gate-block with an explanatory error — that is expected, not a bug.
   Use `snapshot_take` + `snapshot_diff` (or `remote_list`/`wait_for`) as the
   alternative way to observe what changed.
-- **Screenshot gate:** executor `screenshot` requires a real capture API in
-  the scan plus `probe.screenshot_capture === pass`; `setclipboard` alone
-  never enables it, so it gate-blocks rather than faking a capture. Use
-  `host_screenshot` (real host-window capture on win32) instead. See
-  *Per-executor notes* above.
+- **Screenshot gate:** `screenshot` is executor-first with host fallback:
+  scanned capture API -> executor job (image + JSON blocks; job errors
+  returned as-is, no silent fallback); unscanned (no scan/client or
+  `setclipboard`-only) -> host window capture on win32. `setclipboard`
+  alone never selects the executor path. See *Per-executor notes* above.
 
 ### End-to-end smoke check
 
@@ -693,7 +728,7 @@ poll → `/result` resolves the value), the `{ok:false,error}` path,
 capabilities ingest via `POST/GET /capabilities` + `gate()` block/pass,
 `GET /loader.lua` serving `BRIDGE_URL`, the `resolveCapabilities` resolver
 (present when `dist/capabilities.js` is built), and stdio `tools/list`
-returning the dynamic startup set (75 on win32, derived from
+returning the dynamic startup set (89 on win32, derived from
 `dist/probe/requirements.js` `evaluateTool` no-client context) by default
-and all 140 registered tools with `ROBLOX_MCP_DYNAMIC_TOOLS=0`. Bridges/
+and all 177 registered tools with `ROBLOX_MCP_DYNAMIC_TOOLS=0`. Bridges/
 children are always stopped, on ephemeral free ports.

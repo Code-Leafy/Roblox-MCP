@@ -687,16 +687,16 @@ test("export: older loader without fidelity counters produces no synthesized cou
   assert.equal(body.scripts, undefined, "no invented scripts block");
 });
 
-test("pins: 140 tool requirements / 77 listed startup / 63 gated, protocol 14, saveinstance_export ungated", () => {
+test("pins: 177 tool requirements / 89 listed startup / 88 gated, protocol 14, saveinstance_export ungated", () => {
   assert.equal(BRIDGE_PROTOCOL_VERSION, "14", "bridge protocol unchanged by B1/B2");
   const reqs = Object.values(TOOL_REQUIREMENTS);
-  assert.equal(reqs.length, 140, "140 TOOL_REQUIREMENTS entries");
-  assert.equal(new Set(reqs.map((r) => r.tool)).size, 140, "140 unique tool names");
+  assert.equal(reqs.length, 177, "177 TOOL_REQUIREMENTS entries");
+  assert.equal(new Set(reqs.map((r) => r.tool)).size, 177, "177 unique tool names");
   const listed = reqs
     .filter((r) => evaluateTool(r as never, { platform: "win32", clientPresent: false }).enabled)
     .map((r) => r.tool);
-  assert.equal(listed.length, 77, "77 listed at startup (win32, no client)");
-  assert.equal(reqs.length - listed.length, 63, "63 gated tools hidden pre-connect");
+  assert.equal(listed.length, 89, "89 listed at startup (win32, no client)");
+  assert.equal(reqs.length - listed.length, 88, "88 gated tools hidden pre-connect");
   assert.ok(listed.includes("saveinstance_export"), "saveinstance_export listed pre-connect");
   assert.ok(listed.includes("saveinstance_retrieve"), "saveinstance_retrieve listed pre-connect");
   assert.ok(listed.includes("saveinstance_bytecode_extract"), "saveinstance_bytecode_extract listed pre-connect (server-side, A3)");
