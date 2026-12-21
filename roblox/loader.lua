@@ -441,6 +441,18 @@ local STATE = {
   shadowDropped = 0,
   bindableActive = false,
   bindableConnections = {},
+  -- Function-handle store (function identity): handles minted by
+  -- connections_of / search_gc / upvalues / function_protos resolve back to
+  -- the closure inside later jobs (upvalues, function_info, script_decompile)
+  -- on THIS client only; the map is bounded by LC.FUNCTION_HANDLE_CAP.
+  functionHandles = {},
+  functionHandleSeq = 0,
+  -- AI script sessions (script_session_start/stop/list): id -> record.
+  scriptSessions = {},
+  scriptSessionSeq = 0,
+  -- Hooks this loader installed (hook_inventory): id -> {id,kind,active}.
+  hookRegistry = {},
+  hookSeq = 0,
 }
 
 -- If the previous instance was in the middle of remote spying, its installed
@@ -952,8 +964,8 @@ local function jsonDecode(str)
 end
 
 ----------------------------------------------------------------------
--- Serializer: depth 4, strings cut at 2000 chars, cycle-safe,
--- Roblox types tagged so they survive JSON.
+-- Serializer: depth 4, strings cut at SERIALIZE_STRING_LIMIT
+-- (20000000 chars), cycle-safe, Roblox types tagged so they survive JSON.
 ----------------------------------------------------------------------
 
 local SERIALIZE_MAX_DEPTH = 4
@@ -1191,7 +1203,7 @@ end
 
 -- Loader release version: bumped with package.json on every release that
 -- changes this file; the bridge parses it from the anchor, never a copy in src/.
-local LOADER_VERSION = "1.0.2" -- ROBLOX_MCP_LOADER_VERSION
+local LOADER_VERSION = "1.0.3" -- ROBLOX_MCP_LOADER_VERSION
 
 -- Round2 wire protocol version. Sent as the X-Roblox-Mcp-Protocol header on
 -- every httpRequest (poll/log/caps/result). If the bridge replies on poll
@@ -1339,12 +1351,31 @@ STATE.sessionKey = CLIENT_KEY .. "@" .. osDateISO()
 
 local HTTP_CANDIDATES = { "request", "http_request", "syn.request", "syn.http_request" }
 
+-- Transport resolution NEVER uses the polyfill pack's bridge-backed
+-- request impl (installed as global `request` when no native exists):
+-- loader poll/result/log/capabilities traffic routed through /proxy/http
+-- would hit the bridge's private-host rejection and the client would die
+-- post-bootstrap. Polyfill-installed candidates are identified by the
+-- pack's GENv tracking table plus its identity marker
+-- GENv.__ROBLOX_MCP_BRIDGE_REQUEST__ (the exact installed function).
+-- HANDLERS.http_request may fall back to that impl LAST (epic2 section):
+-- an explicit tool call asking for executor request semantics is honest
+-- there, and proxy errors pass through as typed failures.
 local function resolveHttpFn()
+  local identityMarker = safeIndex(GENv, "__ROBLOX_MCP_BRIDGE_REQUEST__")
+  local tracking = safeIndex(GENv, "__ROBLOX_MCP_POLYFILLS__")
   for i = 1, #HTTP_CANDIDATES do
     local name = HTTP_CANDIDATES[i]
     local fn = resolveName(name)
     if isFunctionValue(fn) then
-      return fn, name
+      local polyfillImpl = identityMarker ~= nil and fn == identityMarker
+      if not polyfillImpl and (name == "request" or name == "syn.request")
+        and type(tracking) == "table" and tracking[name] == true then
+        polyfillImpl = true
+      end
+      if not polyfillImpl then
+        return fn, name
+      end
     end
   end
   return nil, nil
@@ -1753,7 +1784,9 @@ local CATALOG = {
 --  * fix18-research presence-matrix names referenced by tool requirements:
 --    WebSocket.new (legacy WS factory), saveinstance, getfps, getping,
 --    getmemoryusage, gcinfo, getfpscap, getclipboard, getthreadidentity,
---    getthreadcontext, ThreadContext.
+--    getthreadcontext, ThreadContext;
+--  * screenshot capture names gated by the screenshot tool / probe
+--    (screenshot_capture order): takescreenshot, takesscreenshot, screenshot.
 local LEGACY_CATALOG = {
   "getexecutorname",
   "http_request",
@@ -1779,6 +1812,10 @@ local LEGACY_CATALOG = {
   "getactors",
   "getteleportqueue",
   "clearteleportqueue",
+  -- screenshot capture gate names (probe.screenshot_capture candidates)
+  "screenshot",
+  "takescreenshot",
+  "takesscreenshot",
 }
 
 -- Dotted member probe ("crypt.hash", "syn.request", "Drawing.new", ...):
@@ -2988,6 +3025,168 @@ LC.upvaluesOf = function(fn)
   return nil
 end
 
+-- Function-handle store. Handles are the stable way to name a closure across
+-- jobs (connections_of -> upvalues/function_info/script_decompile). The map
+-- is a bounded STRONG map (cap 512, evict oldest seq): a weak-key table would
+-- let a closure that only the table still references vanish, turning a valid
+-- handle into a silent miss instead of a deterministic eviction.
+LC.FUNCTION_HANDLE_CAP = 512
+
+LC.functionHandles = function()
+  if type(STATE.functionHandles) ~= "table" then STATE.functionHandles = {} end
+  if type(STATE.functionHandleSeq) ~= "number" then STATE.functionHandleSeq = 0 end
+  return STATE.functionHandles
+end
+
+LC.registerFunction = function(fn)
+  if not isFunctionValue(fn) then return nil end
+  local handles = LC.functionHandles()
+  -- Identity first: the same closure keeps ONE handle across calls so a
+  -- handle minted by connections_of matches the one upvalues/function_info
+  -- report for the same function.
+  for h, rec in pairs(handles) do
+    local stored = type(rec) == "table" and rec.fn or rec
+    if stored == fn then return h end
+  end
+  STATE.functionHandleSeq = STATE.functionHandleSeq + 1
+  local seq = STATE.functionHandleSeq
+  local handle = "fn_" .. tostring(seq)
+  handles[handle] = { fn = fn, seq = seq }
+  local count = 0
+  for _ in pairs(handles) do count = count + 1 end
+  if count > LC.FUNCTION_HANDLE_CAP then
+    local oldestHandle, oldestSeq = nil, nil
+    for h, rec in pairs(handles) do
+      local s = type(rec) == "table" and tonumber(rec.seq) or 0
+      if oldestSeq == nil or s < oldestSeq then oldestHandle, oldestSeq = h, s end
+    end
+    if oldestHandle ~= nil and oldestHandle ~= handle then handles[oldestHandle] = nil end
+  end
+  return handle
+end
+
+-- Resolve a function from a payload: functionHandle (or an fn_* handle),
+-- registry handle/index + member, instance path + member/signal connection,
+-- or global name[+member] -- the same resolution HANDLERS.upvalues uses.
+-- Unknown/evicted handles error naming the handle; there is no silent
+-- re-search, because a different closure would be the wrong answer.
+LC.resolveFunction = function(payload)
+  payload = payloadTable(payload)
+  local handle = payload.functionHandle
+  if handle == nil and type(payload.handle) == "string" and string.sub(payload.handle, 1, 3) == "fn_" then
+    handle = payload.handle
+  end
+  if handle == nil and type(payload.alias) == "string" and string.sub(payload.alias, 1, 3) == "fn_" then
+    handle = payload.alias
+  end
+  if handle ~= nil then
+    local handles = LC.functionHandles()
+    local rec = type(handle) == "string" and handles[handle] or nil
+    local fn = nil
+    if rec ~= nil then fn = type(rec) == "table" and rec.fn or rec end
+    if not isFunctionValue(fn) then
+      error("function handle '" .. tostringSafe(handle) .. "' is not minted in this client session "
+        .. "(handles are per-client and capped at " .. tostring(LC.FUNCTION_HANDLE_CAP)
+        .. "; re-mint it with connections_of/search_gc/upvalues/function_protos)", 0)
+    end
+    return fn, "function-handle:" .. tostringSafe(handle)
+  end
+  local fn, source = nil, "unresolved"
+  local hasHandle = type(payload.handle) == "string" or type(payload.alias) == "string"
+  local hasIndex = payload.index ~= nil
+  if hasHandle or hasIndex then
+    local member = payload.member or payload.keyName or payload.functionName or payload.name
+    if member == nil and payload.index == nil then member = payload.key end
+    local entry = LC.findRegistryEntry(payload)
+    if entry == nil and hasHandle and not hasIndex then
+      entry = LC.findRegistryEntry({ index = payload.handle or payload.alias })
+    end
+    if type(entry) ~= "table" then
+      error("function resolution failed: registry entry for handle '" .. tostringSafe(payload.handle or payload.alias)
+        .. "' not found (pass the reg_* handle from registry_table)", 0)
+    end
+    if type(member) ~= "string" or member == "" then
+      error("function resolution failed: registry entry resolved but no member given (member:'FireServer' style required)", 0)
+    end
+    local v = rawget(entry, member)
+    if not isFunctionValue(v) then
+      error("function resolution failed: registry member '" .. member .. "' is " .. typeofSafe(v) .. ", not a function", 0)
+    end
+    fn, source = v, "registry-handle:" .. member
+  elseif type(payload.path) == "string" or type(payload.remotePath) == "string" or type(payload.target) == "string" then
+    local inst = LC.resolveRemoteInstance(payload)
+    if inst ~= nil then
+      local member = payload.member or payload.functionName or payload.event or payload.signal
+      if type(member) == "string" and member ~= "" then
+        local v = safeIndex(inst, member)
+        if typeofSafe(v) == "RBXScriptSignal" then
+          local gcFn = resolveName("getconnections") or resolveName("getsignalconnections")
+          if isFunctionValue(gcFn) then
+            local okC, conns = pcall(gcFn, v)
+            local cidx = math.floor(numField(payload, "connectionIndex", 1))
+            if okC and type(conns) == "table" and conns[cidx] ~= nil then
+              local conn = conns[cidx]
+              fn = safeIndex(conn, "Function") or safeIndex(conn, "function")
+              source = "signal-connection:" .. member .. "[" .. tostring(cidx) .. "]"
+            end
+          end
+        else
+          fn, source = v, "instance-member:" .. member
+        end
+      end
+    end
+  elseif type(payload.name) == "string" then
+    fn = resolveName(payload.name)
+    source = "global:" .. payload.name
+    local member = payload.member or payload.keyName
+    if type(member) == "string" and type(fn) == "table" then
+      fn = safeIndex(fn, member)
+      source = source .. "." .. member
+    end
+  end
+  if not isFunctionValue(fn) then
+    error("function resolution failed: could not resolve a function (need functionHandle, registry handle+member, path+member/signal+connectionIndex, or name[+member])", 0)
+  end
+  return fn, source
+end
+
+-- Hook registry (hook_inventory): one entry per hook the loader itself
+-- installs. Inventory only -- the loader installs no hook on request; AI
+-- scripts opt in via getgenv().__ROBLOX_MCP_HOOKS__[id] = {restore, fired}.
+LC.hookRegistry = function()
+  if type(STATE.hookRegistry) ~= "table" then STATE.hookRegistry = {} end
+  if type(STATE.hookSeq) ~= "number" then STATE.hookSeq = 0 end
+  return STATE.hookRegistry
+end
+
+LC.registerHook = function(kind, id)
+  local registry = LC.hookRegistry()
+  local hookId = id
+  if hookId == nil then
+    STATE.hookSeq = STATE.hookSeq + 1
+    hookId = "loader_" .. tostring(kind) .. "_" .. tostring(STATE.hookSeq)
+  end
+  local existing = registry[hookId]
+  local entry = type(existing) == "table" and existing or { id = hookId, kind = kind, owner = "loader" }
+  entry.id = hookId
+  entry.kind = kind
+  entry.owner = "loader"
+  entry.active = true
+  if type(existing) ~= "table" then
+    entry.installedAt = osClockMs()
+    entry.installedAtIso = osDateISO()
+  end
+  registry[hookId] = entry
+  return hookId
+end
+
+LC.setHookActive = function(hookId, active)
+  if hookId == nil then return end
+  local registry = LC.hookRegistry()
+  local entry = registry[hookId]
+  if type(entry) == "table" then entry.active = active == true end
+end
+
 -- Safe serialized graph for upvalues/registry entries: depth-capped (4),
 -- per-table key-capped (50), cycle-safe, functions expanded to their upvalue
 -- graphs (depth < 3), Instances reduced to {__instance,class,path}.
@@ -3004,7 +3203,7 @@ LC.serializeGraph = function(v, depth, seen)
   end
   if isFunctionValue(v) then
     if seen[v] then return { __type = "function", cycle = true, value = tostringSafe(v) } end
-    local outF = { __type = "function", value = tostringSafe(v) }
+    local outF = { __type = "function", value = tostringSafe(v), functionHandle = LC.registerFunction(v) }
     if depth < 3 then
       seen[v] = true
       local ups = LC.upvaluesOf(v)
@@ -3932,6 +4131,7 @@ HANDLERS.remote_spy_start = function(payload)
     spy.mode = "hookmetamethod"
     spy.hooked = true
     spy.active = true
+    LC.registerHook("namecall", "remote_spy_namecall")
     return { active = true, hooked = true, mode = spy.mode, recorded = #spy.events, filter = spy.filter, methods = spy.methods }
   end
 
@@ -3957,6 +4157,7 @@ HANDLERS.remote_spy_start = function(payload)
         spy.mode = "hookfunction"
         spy.hooked = true
         spy.active = true
+        LC.registerHook("namecall", "remote_spy_namecall")
         if dummy ~= nil then pcall(function() dummy:Destroy() end) end
         return {
           active = true, hooked = true, mode = spy.mode, recorded = #spy.events,
@@ -3988,6 +4189,7 @@ HANDLERS.remote_spy_stop = function(payload)
       spy.original = nil
     end
   end
+  if restored then LC.setHookActive("remote_spy_namecall", false) end
   return {
     active = false,
     hooked = spy.hooked == true,
@@ -4730,14 +4932,20 @@ HANDLERS.script_decompile = function(payload)
   local target = payload.target
   if target == nil then target = payload.name end
   if target == nil then target = payload.path end
-  if target == nil then
-    error("missing payload field: target (script name or path expected)", 0)
+  -- Closure mode: functionHandle (or an fn_* handle) resolves through the
+  -- loader function-handle store instead of a script instance path.
+  local fnHandle = payload.functionHandle
+  if fnHandle == nil and type(payload.handle) == "string" and string.sub(payload.handle, 1, 3) == "fn_" then
+    fnHandle = payload.handle
+  end
+  if target == nil and fnHandle == nil then
+    error("missing payload field: target (script name or path expected, or functionHandle)", 0)
   end
   local limit = numField(payload, "limit", 8000)
   limit = math.floor(limit)
   if limit > 200000 then limit = 200000 end
   -- dispatchJob() serializes the handler return through serializeValue(),
-  -- which caps every string at SERIALIZE_STRING_LIMIT (200000). Slice at most
+  -- which caps every string at SERIALIZE_STRING_LIMIT (20000000). Slice at most
   -- that many chars per response so a chunk is never silently cut in transit;
   -- callers page the full source with offset/nextOffset.
   if limit > SERIALIZE_STRING_LIMIT then limit = SERIALIZE_STRING_LIMIT end
@@ -4755,6 +4963,47 @@ HANDLERS.script_decompile = function(payload)
     end
     local nextOffset = offset + #slice
     return slice, total, nextOffset, nextOffset < total
+  end
+
+  -- Closure mode: decompile the resolved closure itself. Same paging as the
+  -- instance path; a failure is a typed error, never another script's source.
+  if fnHandle ~= nil then
+    if not hasDecompile then
+      error("missing capability: decompile (required for functionHandle "
+        .. tostringSafe(fnHandle) .. ")", 0)
+    end
+    local fn = LC.resolveFunction(payload)
+    local okFn, srcFn = pcall(decompileFn, fn)
+    -- Inline error-text check: looksLikeErrorText is defined below for the
+    -- instance path and is not yet in scope here.
+    local fnBad = type(srcFn) ~= "string"
+    if not fnBad then
+      local lowFn = string.lower(trimString(srcFn))
+      fnBad = trimString(srcFn) == ""
+        or string.sub(lowFn, 1, 7) == "-- error"
+        or string.sub(lowFn, 1, 6) == "error:"
+        or string.find(lowFn, "failed to decompile", 1, true) ~= nil
+    end
+    if not okFn or fnBad then
+      error("decompile failed for functionHandle " .. tostringSafe(fnHandle)
+        .. ": " .. tostringSafe(srcFn), 0)
+    end
+    if trimString(srcFn) == "" then
+      error("empty decompile result for functionHandle " .. tostringSafe(fnHandle)
+        .. " (closure may be a stub or have no source)", 0)
+    end
+    local fnSlice, fnTotal, fnNext, fnMore = chunkOf(srcFn)
+    return {
+      ok = true,
+      functionHandle = fnHandle,
+      mode = "decompile_function",
+      source = fnSlice,
+      truncated = fnMore,
+      byteLength = fnTotal,
+      totalLength = fnTotal,
+      offset = offset,
+      nextOffset = fnNext,
+    }
   end
 
   local insts = collectScriptInstances()
@@ -5058,6 +5307,7 @@ HANDLERS.connections_of = function(payload)
             thread = safeIndex(conn, "Thread") ~= nil,
           }
           if isFunctionValue(fn) then
+            centry.functionHandle = LC.registerFunction(fn)
             centry["function"] = LC.serializeGraph(fn, 0, {})
             local ups = LC.upvaluesOf(fn)
             if type(ups) == "table" then
@@ -5128,9 +5378,19 @@ end
 HANDLERS.upvalues = function(payload)
   payload = payloadTable(payload)
   local fn, source = nil, "unresolved"
+  -- fn_* functionHandle (connections_of/search_gc/function_protos) resolves
+  -- through the function-handle store before the reg_* path, so it is never
+  -- misreported as an unknown registry handle.
+  if payload.functionHandle ~= nil
+    or (type(payload.handle) == "string" and string.sub(payload.handle, 1, 3) == "fn_")
+    or (type(payload.alias) == "string" and string.sub(payload.alias, 1, 3) == "fn_") then
+    fn, source = LC.resolveFunction(payload)
+  end
   local hasHandle = type(payload.handle) == "string" or type(payload.alias) == "string"
   local hasIndex = payload.index ~= nil
-  if hasHandle or hasIndex then
+  if fn ~= nil then
+    -- resolved via function-handle above
+  elseif hasHandle or hasIndex then
     local member = payload.member or payload.keyName or payload.functionName or payload.name
     if member == nil and payload.index == nil then member = payload.key end
     local entry = LC.findRegistryEntry(payload)
@@ -5205,9 +5465,34 @@ HANDLERS.upvalues = function(payload)
   for k, v in pairs(ups) do
     list[#list + 1] = { index = tostringSafe(k), value = LC.serializeGraph(v, 0, {}) }
   end
+  -- Additive paging: pairs() order is unspecified, so sort by index (numeric
+  -- when both parse) before slicing; totalCount stays the full count.
+  table.sort(list, function(a, b)
+    local na, nb = tonumber(a.index), tonumber(b.index)
+    if na ~= nil and nb ~= nil then return na < nb end
+    return tostringSafe(a.index) < tostringSafe(b.index)
+  end)
+  local pagingOffsetVal = pagingOffset(payload)
+  local limitRaw = payload.limit
+  local pageLimit = #list
+  if limitRaw ~= nil then
+    local ln = tonumber(limitRaw)
+    if ln == nil or ln < 0 then
+      error("invalid_argument: limit must be a non-negative number (got " .. tostringSafe(limitRaw) .. ")", 0)
+    end
+    pageLimit = math.floor(ln)
+  end
+  local page = {}
+  local pageEnd = math.min(pagingOffsetVal + pageLimit, #list)
+  for i = pagingOffsetVal + 1, pageEnd do
+    page[#page + 1] = list[i]
+  end
   return {
     ["function"] = tostringSafe(fn), source = source,
-    upvalues = list, count = #list, totalCount = #list, truncated = false,
+    functionHandle = LC.registerFunction(fn),
+    upvalues = page, count = #list, totalCount = #list,
+    truncated = pageEnd < #list, offset = pagingOffsetVal, limit = pageLimit,
+    pageCount = #page,
   }
 end
 
@@ -5335,15 +5620,113 @@ HANDLERS.script_grep = function(payload)
   }
 end
 
--- Screenshot: no generic executor API exists for this, and the executor
--- catalog contains no screenshot function.
--- Only proceed if a catalogued detected function exists at runtime --
--- none does, so this is an honest unsupported error, never a fake capture.
+-- Screenshot: dispatch the executor capture function when the scan proves
+-- one exists. Resolution order and the zero-arg pcall shape follow
+-- probe.screenshot_capture (takescreenshot -> takesscreenshot -> screenshot,
+-- pcall(fn) with no args); no other call shape is guessed. The result is
+-- normalized to {ok=true, base64, dataBase64, mimeType, width?, height?}
+-- or {ok=false, error=...} so the host tool never mistakes a failure for
+-- image data.
 
 HANDLERS.screenshot = function(payload)
-  error("unsupported: screenshot (missing capability: screenshot) -- no generic executor API exists "
-    .. "and no catalogued screenshot function was detected; use an executor-native or OS-level "
-    .. "window screenshot outside the client", 0)
+  local function b64encode(s)
+    local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local out = {}
+    local n = #s
+    local i = 1
+    while i <= n do
+      local a = string.byte(s, i)
+      local b = string.byte(s, i + 1)
+      local c = string.byte(s, i + 2)
+      local x = a * 65536 + (b or 0) * 256 + (c or 0)
+      local p1 = math.floor(x / 262144) % 64 + 1
+      local p2 = math.floor(x / 4096) % 64 + 1
+      table.insert(out, string.sub(alphabet, p1, p1))
+      table.insert(out, string.sub(alphabet, p2, p2))
+      if b == nil then
+        table.insert(out, "==")
+      else
+        local p3 = math.floor(x / 64) % 64 + 1
+        table.insert(out, string.sub(alphabet, p3, p3))
+        if c == nil then
+          table.insert(out, "=")
+        else
+          local p4 = x % 64 + 1
+          table.insert(out, string.sub(alphabet, p4, p4))
+        end
+      end
+      i = i + 3
+    end
+    return table.concat(out)
+  end
+  local function looksBase64(s)
+    if type(s) ~= "string" or #s < 16 then return false end
+    return string.match(s, "^[A-Za-z0-9+/=%s]+$") ~= nil
+  end
+  local function mimeOf(s)
+    if string.byte(s, 1) == 255 and string.byte(s, 2) == 216 then return "image/jpeg" end
+    -- Already-base64 payloads: JPEG starts "/9j/", PNG starts "iVBOR".
+    if string.sub(s, 1, 4) == "/9j/" then return "image/jpeg" end
+    if string.sub(s, 1, 5) == "iVBOR" then return "image/png" end
+    return "image/png"
+  end
+  local function normalize(raw, via, width, height)
+    if type(raw) ~= "string" or raw == "" then
+      return { ok = false, error = "screenshot via " .. tostringSafe(via) .. " returned no image data (got " .. typeofSafe(raw) .. ")" }
+    end
+    local encoded
+    local mimeType = mimeOf(raw)
+    local isJpeg = string.byte(raw, 1) == 255 and string.byte(raw, 2) == 216
+    local isPng = string.byte(raw, 1) == 137 and string.byte(raw, 2) == 80
+    local byteLength = #raw
+    if isPng or isJpeg then
+      encoded = b64encode(raw)
+    elseif looksBase64(raw) then
+      encoded = string.gsub(raw, "%s+", "")
+      -- Decoded-size estimate for the already-base64 branch: 3 bytes per
+      -- 4 chars, minus trailing padding (exact for canonical padded input).
+      local pad = 0
+      if string.sub(encoded, #encoded, #encoded) == "=" then pad = pad + 1 end
+      if string.sub(encoded, #encoded - 1, #encoded - 1) == "=" then pad = pad + 1 end
+      byteLength = math.floor(#encoded * 3 / 4) - pad
+    else
+      encoded = b64encode(raw)
+    end
+    local out = {
+      ok = true, base64 = encoded, dataBase64 = encoded,
+      mimeType = mimeType, via = via, byteLength = byteLength,
+    }
+    local w = tonumber(width)
+    if w ~= nil then out.width = w end
+    local h = tonumber(height)
+    if h ~= nil then out.height = h end
+    return out
+  end
+  local candidates = { "takescreenshot", "takesscreenshot", "screenshot" }
+  local fn, usedName = nil, nil
+  for i = 1, #candidates do
+    local cand = resolveName(candidates[i])
+    if isFunctionValue(cand) then fn, usedName = cand, candidates[i] break end
+  end
+  if fn == nil then
+    return { ok = false, error = "missing capability: takescreenshot/takesscreenshot/screenshot (executor provides no capture function; use the host window capture)" }
+  end
+  local ok, out = pcall(fn)
+  if not ok then
+    return { ok = false, error = "screenshot via " .. tostringSafe(usedName) .. " failed: " .. tostringSafe(out) }
+  end
+  if type(out) == "table" then
+    local raw = nil
+    for _, field in ipairs({ "dataBase64", "base64", "data", "bytes", "content" }) do
+      local v = safeIndex(out, field)
+      if type(v) == "string" and v ~= "" then raw = v break end
+    end
+    if raw == nil then
+      return { ok = false, error = "screenshot via " .. tostringSafe(usedName) .. " returned a table without image data (fields: dataBase64/base64/data/bytes/content)" }
+    end
+    return normalize(raw, usedName, safeIndex(out, "width"), safeIndex(out, "height"))
+  end
+  return normalize(out, usedName, nil, nil)
 end
 
 -- Input ---------------------------------------------------------------
@@ -5958,7 +6341,19 @@ HANDLERS.console_read = function(payload)
   end
   local nextSeq = STATE.consoleSeq + 1
   if #out > 0 then nextSeq = (tonumber(out[#out].seq) or STATE.consoleSeq) + 1 end
-  return { entries = out, count = #out, since = sinceSeq, nextSeq = nextSeq, totalSeq = STATE.consoleSeq }
+  local result = { entries = out, count = #out, since = sinceSeq, nextSeq = nextSeq, totalSeq = STATE.consoleSeq }
+  -- Ring eviction (cap CONSOLE_CAP) and console_clear drop seqs below the
+  -- oldest buffered entry; seqs are assigned monotonically, so the dropped
+  -- count is totalSeq minus what the ring still holds. Additive fields,
+  -- present only when seqs were actually dropped.
+  local droppedCount = (tonumber(STATE.consoleSeq) or 0) - #buf
+  if droppedCount > 0 then
+    result.droppedCount = droppedCount
+    if #buf > 0 and type(buf[1]) == "table" then
+      result.firstSeq = tonumber(buf[1].seq)
+    end
+  end
+  return result
 end
 
 HANDLERS.console_clear = function(payload)
@@ -6064,6 +6459,143 @@ HANDLERS.wait_for = function(payload)
   local msg = "wait_for: timeout after " .. tostring(math.floor(timeoutMs)) .. "ms waiting for predicate"
   if lastErr ~= nil then msg = msg .. "; last predicate error: " .. lastErr end
   error(msg, 0)
+end
+
+-- mouse_move / mouse_button: split halves of click, same resolution order
+-- (executor move wrappers first, then VirtualInputManager, then modern
+-- CreateVirtualInput). The button tool carries no coordinates, so its
+-- VirtualInput fallbacks reuse the last mouse_move position.
+HANDLERS.mouse_move = function(payload)
+  payload = payloadTable(payload)
+  local x = tonumber(payload.x)
+  local y = tonumber(payload.y)
+  if x == nil then error("missing payload field: x (number expected)", 0) end
+  if y == nil then error("missing payload field: y (number expected)", 0) end
+  local relative = payload.relative == true
+  STATE.lastMouseX, STATE.lastMouseY = x, y
+  local method = nil
+  if relative then
+    local relFn = resolveName("mousemoverel")
+    if isFunctionValue(relFn) then
+      local okRel = pcall(relFn, x, y)
+      if okRel then method = "mousemoverel" end
+    end
+    if method == nil then
+      local vim = getService("VirtualInputManager")
+      if vim ~= nil and isFunctionValue(safeIndex(vim, "SendMouseMoveDeltaEvent")) then
+        local okDelta = pcall(function() vim:SendMouseMoveDeltaEvent(x, y) end)
+        if okDelta then method = "VirtualInputManager.SendMouseMoveDeltaEvent" end
+      end
+    end
+  else
+    local absFn = resolveName("mousemoveabs")
+    if isFunctionValue(absFn) then
+      local okAbs = pcall(absFn, x, y)
+      if okAbs then method = "mousemoveabs" end
+    end
+    if method == nil then
+      local vim = getService("VirtualInputManager")
+      if vim ~= nil and isFunctionValue(safeIndex(vim, "SendMouseMoveEvent")) then
+        local okMove = pcall(function() vim:SendMouseMoveEvent(x, y, false) end)
+        if okMove then method = "VirtualInputManager.SendMouseMoveEvent" end
+      end
+    end
+    if method == nil then
+      local vi = createVirtualInput()
+      if vi ~= nil and isFunctionValue(safeIndex(vi, "SendMousePosition")) then
+        local Vector2Global = safeIndex(GENv, "Vector2") or safeIndex(_G, "Vector2")
+        if Vector2Global ~= nil then
+          local okPos, pos = pcall(function() return Vector2Global.new(x, y) end)
+          if okPos and pos ~= nil and pcall(function() vi:SendMousePosition(pos) end) then
+            method = "VirtualInput.CreateVirtualInput/SendMousePosition"
+          end
+        end
+      end
+    end
+  end
+  if method == nil then
+    error("missing capability: mousemoveabs, mousemoverel, VirtualInputManager.SendMouseMoveEvent, "
+      .. "VirtualInputManager.SendMouseMoveDeltaEvent, UserInputService.CreateVirtualInput/SendMousePosition", 0)
+  end
+  return { ok = true, x = x, y = y, relative = relative, method = method }
+end
+
+HANDLERS.mouse_button = function(payload)
+  payload = payloadTable(payload)
+  local button = payload.button
+  if button == nil then button = 1 end
+  if type(button) == "number" and button ~= 1 and button ~= 2 then
+    error("invalid_argument: mouse_button button must be 1 (left) or 2 (right) (got "
+      .. tostringSafe(button) .. ")", 0)
+  end
+  local btnEnum, isRight = mouseButtonEnum(button)
+  local action = payload.action
+  if action == nil then action = "click" end
+  if type(action) ~= "string" then
+    error("invalid_argument: mouse_button action must be down|up|click", 0)
+  end
+  action = string.lower(action)
+  if action ~= "down" and action ~= "up" and action ~= "click" then
+    error("invalid_argument: mouse_button action must be down|up|click (got "
+      .. tostringSafe(action) .. ")", 0)
+  end
+  local numLabel = isRight and "2" or "1"
+  local execName = "mouse" .. numLabel .. (action == "click" and "click" or (action == "down" and "press" or "release"))
+  local method = nil
+  local execFn = resolveName(execName)
+  if isFunctionValue(execFn) then
+    local okExec = pcall(execFn)
+    if okExec then method = execName end
+  end
+  if method == nil and action == "click" then
+    local pressFn = resolveName("mouse" .. numLabel .. "press")
+    local releaseFn = resolveName("mouse" .. numLabel .. "release")
+    if isFunctionValue(pressFn) and isFunctionValue(releaseFn) then
+      local okPress = pcall(pressFn)
+      pcall(releaseFn)
+      if okPress then method = "mouse" .. numLabel .. "press+mouse" .. numLabel .. "release" end
+    end
+  end
+  if method == nil then
+    local mx = tonumber(STATE.lastMouseX) or 0
+    local my = tonumber(STATE.lastMouseY) or 0
+    local downState = action ~= "up"
+    local vim = getService("VirtualInputManager")
+    if vim ~= nil and isFunctionValue(safeIndex(vim, "SendMouseButtonEvent")) then
+      local okVim = pcall(function() vim:SendMouseButtonEvent(mx, my, btnEnum, downState, false) end)
+      if okVim then
+        if action == "click" then
+          pcall(function() vim:SendMouseButtonEvent(mx, my, btnEnum, false, false) end)
+        end
+        method = "VirtualInputManager.SendMouseButtonEvent"
+      end
+    end
+    if method == nil then
+      local vi = createVirtualInput()
+      if vi ~= nil and isFunctionValue(safeIndex(vi, "SendMouseButton")) then
+        local Vector2Global = safeIndex(GENv, "Vector2") or safeIndex(_G, "Vector2")
+        if Vector2Global ~= nil then
+          local okPos, pos = pcall(function() return Vector2Global.new(mx, my) end)
+          if okPos and pos ~= nil then
+            local okVi = pcall(function()
+              vi:SendMouseButton(pos, btnEnum, downState, 1)
+              if action == "click" then vi:SendMouseButton(pos, btnEnum, false, 1) end
+            end)
+            if okVi then method = "VirtualInput.CreateVirtualInput/SendMouseButton" end
+          end
+        end
+      end
+    end
+  end
+  if method == nil then
+    error("missing capability: mouse1press, mouse2press, mouse1click, mouse2click, "
+      .. "VirtualInputManager.SendMouseButtonEvent, UserInputService.CreateVirtualInput/SendMouseButton", 0)
+  end
+  return {
+    ok = true, button = isRight and 2 or 1,
+    buttonLabel = isRight and "right" or "left",
+    action = action, method = method,
+  }
 end
 end)()
 
@@ -6385,7 +6917,10 @@ local function installTeleportQueueShadow()
       return orig(...)
     end)
   end)
-  if ok and isFunctionValue(orig) then st.wrapped = true end
+  if ok and isFunctionValue(orig) then
+    st.wrapped = true
+    LC.registerHook("hookfunction", "teleport_queue_shadow")
+  end
 end
 
 HANDLERS.teleport_queue_read = function(payload)
@@ -8052,6 +8587,47 @@ local function gcScanHandler(payload)
   else
     typeFilter = trimString(typeFilter)
   end
+  -- upvalueContains: {key?, value?} keeps only functions whose upvalues match.
+  -- filtergc is preferred when the executor has it (it walks the whole heap);
+  -- otherwise the GC_SCAN_ENTRY_CAP-bounded loop below filters manually.
+  local upvFilter = payload.upvalueContains
+  if type(upvFilter) ~= "table" then upvFilter = nil end
+  local upvKey = upvFilter ~= nil and type(upvFilter.key) == "string" and upvFilter.key or nil
+  -- hasUpvValue is explicit: value=false is a real filter, not "no value"
+  -- (the `and/or` chain would collapse false to nil and skip the filter).
+  local hasUpvValue = upvFilter ~= nil and upvFilter.value ~= nil
+  local upvValue = nil
+  if hasUpvValue then upvValue = upvFilter.value end
+  local hasUpvFilter = upvFilter ~= nil and (upvKey ~= nil or hasUpvValue)
+  local function upvalueMatches(fn)
+    if not isFunctionValue(fn) then return false end
+    local ups = LC.upvaluesOf(fn)
+    if type(ups) ~= "table" then return false end
+    for uk, uv in pairs(ups) do
+      if upvKey == nil or tostringSafe(uk) == upvKey then
+        if not hasUpvValue then return true end
+        if uv == upvValue then return true end
+        local tuv = type(uv)
+        if (tuv == "string" or tuv == "number" or tuv == "boolean")
+          and tostringSafe(uv) == tostringSafe(upvValue) then
+          return true
+        end
+      end
+    end
+    return false
+  end
+  local filterSource = nil
+  if hasUpvFilter then
+    local filterGcFn = resolveName("filtergc")
+    if isFunctionValue(filterGcFn) then
+      local okF, hits = pcall(filterGcFn, "function", function(fn) return upvalueMatches(fn) end)
+      if okF and type(hits) == "table" then
+        heap = hits
+        filterSource = "filtergc"
+      end
+    end
+    if filterSource == nil then filterSource = "getgc-manual" end
+  end
   local limit = numField(payload, "limit", GC_SAMPLE_DEFAULT)
   limit = math.floor(limit)
   if limit < 0 then limit = 0 end
@@ -8065,13 +8641,16 @@ local function gcScanHandler(payload)
   for i = 1, scanCap do
     local v = heap[i]
     local t = typeofSafe(v)
-    if typeFilter == nil or t == typeFilter then
+    if (typeFilter == nil or t == typeFilter)
+      and (not hasUpvFilter or filterSource == "filtergc" or upvalueMatches(v)) then
       scanned = scanned + 1
       histogram[t] = (histogram[t] or 0) + 1
       if #sample < limit then
         local okS, sv = pcall(serializeValue, v, 2, {})
         if okS and sv ~= nil then
-          table.insert(sample, { type = t, value = sv })
+          local item = { type = t, value = sv }
+          if t == "function" then item.handle = LC.registerFunction(v) end
+          table.insert(sample, item)
         end
       end
     end
@@ -8088,6 +8667,9 @@ local function gcScanHandler(payload)
     note = "serialized samples are read-only; functions are described, never called",
   }
   if typeFilter ~= nil then out.typeFilter = typeFilter end
+  if hasUpvFilter then
+    out.upvalueContains = { key = upvKey, value = upvValue, source = filterSource }
+  end
   if total > scanCap then out.truncated = true end
   return out
 end
@@ -12538,6 +13120,7 @@ HANDLERS.flow_start = function(payload)
     return { recording = false, error = "missing capability: hookmetamethod failed: " .. tostringSafe(orig) }
   end
   store.orig = orig
+  LC.registerHook("namecall", "flow_recorder")
   return { recording = true, count = 0, mode = "hookmetamethod" }
 end
 
@@ -12577,6 +13160,7 @@ HANDLERS.flow_stop = function(payload)
     local ok = pcall(rf, store.orig)
     if ok then restored = true end
   end
+  if restored then LC.setHookActive("flow_recorder", false) end
   setEnvKey(GENv, FLOW_BM.KEY, store)
   local entries = type(store.entries) == "table" and store.entries or {}
   return {
@@ -13006,6 +13590,1170 @@ end
 end)()
 
 ----------------------------------------------------------------------
+-- AI-assistance jobs: players_snapshot / workspace_raycast (engine APIs),
+-- function_info / function_constants / function_protos (closure
+-- inspection via the function-handle store), genv_get / genv_set (typed
+-- getgenv access with loader-internal keys refused), script_session_*
+-- (long-lived cooperative script sessions), hook_inventory (read-only
+-- inventory of loader-installed + AI-registered hooks). Closure-wrapped
+-- like the other big sections so these locals never join the main chunk;
+-- contents are indented so static region anchors stay stable.
+----------------------------------------------------------------------
+;(function()
+  HANDLERS.players_snapshot = function(payload)
+    payload = payloadTable(payload)
+    local playersSvc = getService("Players")
+    if playersSvc == nil then
+      error("missing capability: Players service (game:GetService(\"Players\") failed)", 0)
+    end
+    local okList, plist = pcall(function() return playersSvc:GetPlayers() end)
+    if not okList or type(plist) ~= "table" then
+      error("players_snapshot: GetPlayers failed: " .. tostringSafe(plist), 0)
+    end
+    local cap = math.floor(numField(payload, "limit", 64))
+    if cap < 0 then cap = 0 end
+    if cap > 64 then cap = 64 end
+    local outPlayers = {}
+    for i = 1, math.min(#plist, cap) do
+      local pl = plist[i]
+      local entry = { name = instanceName(pl) }
+      local team = safeIndex(pl, "Team")
+      if team ~= nil then entry.teamName = instanceName(team) end
+      local tc = safeIndex(pl, "TeamColor")
+      if tc ~= nil then entry.teamColor = tostringSafe(tc) end
+      local ch = safeIndex(pl, "Character")
+      if ch ~= nil and isInstanceValue(ch) then
+        entry.characterPath = instancePath(ch)
+        local hum = nil
+        local okHum, humFound = pcall(function() return ch:FindFirstChildOfClass("Humanoid") end)
+        if okHum then hum = humFound end
+        if hum == nil then hum = safeIndex(ch, "Humanoid") end
+        if hum ~= nil then
+          entry.health = tonumber(safeIndex(hum, "Health"))
+          entry.maxHealth = tonumber(safeIndex(hum, "MaxHealth"))
+        end
+        local head = nil
+        local okHead, headFound = pcall(function() return ch:FindFirstChild("Head") end)
+        if okHead then head = headFound end
+        if head ~= nil then
+          local hp = safeIndex(head, "Position")
+          if hp ~= nil then entry.headPosition = serializeValue(hp, 1, {}) end
+        end
+        local root = nil
+        local okRoot, rootFound = pcall(function() return ch:FindFirstChild("HumanoidRootPart") end)
+        if okRoot then root = rootFound end
+        if root ~= nil then
+          local rp = safeIndex(root, "Position")
+          if rp ~= nil then entry.rootPosition = serializeValue(rp, 1, {}) end
+        end
+      end
+      entry.alive = entry.health ~= nil and entry.health > 0
+      outPlayers[#outPlayers + 1] = entry
+    end
+    return {
+      players = outPlayers, count = #outPlayers, total = #plist,
+      truncated = #plist > cap,
+    }
+  end
+
+  HANDLERS.workspace_raycast = function(payload)
+    payload = payloadTable(payload)
+    if GAME == nil then error("missing capability: game (DataModel global not available)", 0) end
+    local function toVec3(v, field)
+      if type(v) == "table" and v.__type == "Vector3" then
+        local okD, dv = pcall(deserializeValue, v, 0)
+        if okD and dv ~= nil then return dv end
+      elseif type(v) == "table" then
+        local vx = tonumber(v.x) or tonumber(v[1])
+        local vy = tonumber(v.y) or tonumber(v[2])
+        local vz = tonumber(v.z) or tonumber(v[3])
+        if vx ~= nil and vy ~= nil and vz ~= nil then
+          local okN, nv = pcall(deserializeValue, { __type = "Vector3", x = vx, y = vy, z = vz }, 0)
+          if okN and nv ~= nil then return nv end
+        end
+      end
+      error("invalid_argument: workspace_raycast " .. field .. " must be [x,y,z] or a Vector3 tag", 0)
+    end
+    local origin = toVec3(payload.origin, "origin")
+    local direction = toVec3(payload.direction, "direction")
+    local ws = getService("Workspace")
+    if ws == nil then error("missing capability: Workspace service", 0) end
+    if not isFunctionValue(safeIndex(ws, "Raycast")) then
+      error("missing capability: Workspace:Raycast", 0)
+    end
+    local filterInstances = payload.filterInstances
+    local filterInclude = payload.filterInclude
+    if payload.filter ~= nil then
+      if type(payload.filter) ~= "table" then
+        error("invalid_argument: workspace_raycast filter must be an object like "
+          .. "{instances=[...], include=bool} (got " .. typeofSafe(payload.filter) .. ")", 0)
+      end
+      if filterInstances == nil then filterInstances = payload.filter.instances end
+      if filterInclude == nil then filterInclude = payload.filter.include end
+    end
+    -- The filter container must be an ARRAY. A bare path string, any other
+    -- non-table, or an unwrapped tagged/dictionary table (# == 0 but with
+    -- keys, e.g. a single {__type="Instance",path=...}) would slip past the
+    -- #>0 guard at the resolution loop and silently raycast unfiltered.
+    -- An explicitly empty array {} is the one #==0 case that legitimately
+    -- means an empty filter list, so it stays allowed.
+    if filterInstances ~= nil and type(filterInstances) ~= "table" then
+      error("invalid_argument: workspace_raycast filterInstances must be an array of "
+        .. "Instances, path strings, or tagged Instances (got "
+        .. typeofSafe(filterInstances) .. ")", 0)
+    end
+    if type(filterInstances) == "table" and #filterInstances == 0
+      and next(filterInstances) ~= nil then
+      error("invalid_argument: workspace_raycast filterInstances must be an array of "
+        .. "Instances, path strings, or tagged Instances "
+        .. "(wrap a single tagged Instance in an array)", 0)
+    end
+    local params = nil
+    local rpcCtor = safeIndex(GENv, "RaycastParams") or safeIndex(_G, "RaycastParams")
+    if rpcCtor ~= nil then
+      local okP, made = pcall(function() return rpcCtor.new() end)
+      if okP then params = made end
+    end
+    -- Resolve filter instances BEFORE the params pcall below: a resolution
+    -- error raised inside that pcall would be swallowed and the raycast
+    -- would silently run unfiltered. Tagged {__type="Instance",path} tables
+    -- revive through deserializeValue like every other tagged value.
+    local resolvedFilter = nil
+    if type(filterInstances) == "table" and #filterInstances > 0 then
+      resolvedFilter = {}
+      for fi = 1, #filterInstances do
+        local cand = filterInstances[fi]
+        if isInstanceValue(cand) then
+          resolvedFilter[#resolvedFilter + 1] = cand
+        elseif type(cand) == "string" then
+          local okR, instFound = pcall(resolveInstancePath, cand)
+          if okR and isInstanceValue(instFound) then
+            resolvedFilter[#resolvedFilter + 1] = instFound
+          else
+            error("workspace_raycast: filter.instances[" .. tostring(fi)
+              .. "] path '" .. cand .. "' did not resolve to an Instance", 0)
+          end
+        elseif type(cand) == "table" then
+          local okD, revived = pcall(deserializeValue, cand, 0)
+          if okD and isInstanceValue(revived) then
+            resolvedFilter[#resolvedFilter + 1] = revived
+          else
+            error("workspace_raycast: filter.instances[" .. tostring(fi)
+              .. "] is a tagged value that did not resolve to an Instance "
+              .. "(pass an Instance path string or {__type=\"Instance\", path=...})", 0)
+          end
+        else
+          error("workspace_raycast: filter.instances[" .. tostring(fi)
+            .. "] must be an Instance, a path string, or a tagged Instance (got "
+            .. typeofSafe(cand) .. ")", 0)
+        end
+      end
+    end
+    local wantParams = payload.ignoreWater == true
+      or (resolvedFilter ~= nil and #resolvedFilter > 0)
+    if wantParams and params == nil then
+      error("workspace_raycast: RaycastParams is not available in this environment "
+        .. "(filter/ignoreWater cannot be applied; refusing to raycast unfiltered)", 0)
+    end
+    -- Resolve the FilterType item OUTSIDE the params pcall below: when an
+    -- filterInclude is set but Enum.RaycastFilterType.Include is
+    -- unavailable, that must be a typed error, not a silently-unfiltered
+    -- (default Exclude) raycast. Exclude needs no item: Exclude is the
+    -- RaycastParams default, so a nil item still applies the filter.
+    local filterTypeItem = nil
+    if resolvedFilter ~= nil and #resolvedFilter > 0 then
+      local enumG = safeIndex(GENv, "Enum") or safeIndex(_G, "Enum")
+      local rft = enumG ~= nil and safeIndex(enumG, "RaycastFilterType") or nil
+      local wantedName = filterInclude == true and "Include" or "Exclude"
+      filterTypeItem = rft ~= nil and safeIndex(rft, wantedName) or nil
+      if filterInclude == true and filterTypeItem == nil then
+        error("missing capability: Enum.RaycastFilterType.Include "
+          .. "(required for workspace_raycast filterInclude)", 0)
+      end
+    end
+    if params ~= nil then
+      local okParamsSet, paramsErr = pcall(function()
+        if payload.ignoreWater == true then params.IgnoreWater = true end
+        if resolvedFilter ~= nil and #resolvedFilter > 0 then
+          params.FilterDescendantsInstances = resolvedFilter
+          if filterTypeItem ~= nil then params.FilterType = filterTypeItem end
+        end
+      end)
+      if not okParamsSet and wantParams then
+        error("workspace_raycast: applying RaycastParams failed: " .. tostringSafe(paramsErr), 0)
+      end
+    end
+    local okHit, hitRes = pcall(function() return ws:Raycast(origin, direction, params) end)
+    if not okHit then
+      error("workspace_raycast: Raycast failed: " .. tostringSafe(hitRes), 0)
+    end
+    if hitRes == nil then return { hit = false } end
+    local hitInst = safeIndex(hitRes, "Instance")
+    local matName = nil
+    local mat = safeIndex(hitRes, "Material")
+    if mat ~= nil then
+      local mn = safeIndex(mat, "Name")
+      matName = type(mn) == "string" and mn or tostringSafe(mat)
+    end
+    return {
+      hit = true,
+      instancePath = hitInst ~= nil and instancePath(hitInst) or nil,
+      position = serializeValue(safeIndex(hitRes, "Position"), 1, {}),
+      normal = serializeValue(safeIndex(hitRes, "Normal"), 1, {}),
+      material = matName,
+    }
+  end
+
+  local function functionConstantValue(v)
+    if type(v) == "string" then return truncateString(v, 500) end
+    return serializeValue(v, 1, {})
+  end
+
+  HANDLERS.function_info = function(payload)
+    payload = payloadTable(payload)
+    local fn, resolvedVia = LC.resolveFunction(payload)
+    local getinfoFn = resolveName("debug.getinfo")
+    if getinfoFn == nil and type(debug) == "table" then getinfoFn = debug.getinfo end
+    if getinfoFn == nil then getinfoFn = resolveName("getinfo") end
+    if not isFunctionValue(getinfoFn) then
+      error("missing capability: debug.getinfo, getinfo", 0)
+    end
+    local okInfo, info = pcall(getinfoFn, fn)
+    if not okInfo or type(info) ~= "table" then
+      error("function_info: debug.getinfo failed: " .. tostringSafe(info), 0)
+    end
+    return {
+      functionHandle = LC.registerFunction(fn),
+      resolvedVia = resolvedVia,
+      source = type(info.source) == "string" and info.source or nil,
+      short_src = type(info.short_src) == "string" and info.short_src or nil,
+      linedefined = tonumber(info.linedefined),
+      lastline = tonumber(info.lastline),
+      nups = tonumber(info.nups),
+      nparams = tonumber(info.nparams),
+      isvararg = info.isvararg == true,
+      what = type(info.what) == "string" and info.what or nil,
+      name = type(info.name) == "string" and info.name or nil,
+      namewhat = type(info.namewhat) == "string" and info.namewhat or nil,
+    }
+  end
+
+  HANDLERS.function_constants = function(payload)
+    payload = payloadTable(payload)
+    local fn, resolvedVia = LC.resolveFunction(payload)
+    local cap = math.floor(numField(payload, "limit", 200))
+    if cap < 1 then cap = 1 end
+    if cap > 500 then cap = 500 end
+    local getConstsFn = resolveName("debug.getconstants")
+    if getConstsFn == nil and type(debug) == "table" then getConstsFn = debug.getconstants end
+    local consts = {}
+    local constSource = nil
+    local truncated = false
+    if isFunctionValue(getConstsFn) then
+      constSource = "debug.getconstants"
+      local okK, raw = pcall(getConstsFn, fn)
+      if not okK or type(raw) ~= "table" then
+        error("function_constants: debug.getconstants failed: " .. tostringSafe(raw), 0)
+      end
+      truncated = #raw > cap
+      for ci = 1, math.min(#raw, cap) do
+        consts[#consts + 1] = functionConstantValue(raw[ci])
+      end
+    else
+      local getConstFn = resolveName("debug.getconstant")
+      if getConstFn == nil and type(debug) == "table" then getConstFn = debug.getconstant end
+      if not isFunctionValue(getConstFn) then
+        error("missing capability: debug.getconstants, debug.getconstant", 0)
+      end
+      constSource = "debug.getconstant"
+      for ci = 1, cap do
+        local okC, cv = pcall(getConstFn, fn, ci)
+        if not okC or cv == nil then break end
+        consts[#consts + 1] = functionConstantValue(cv)
+      end
+      local okMore, extra = pcall(getConstFn, fn, #consts + 1)
+      truncated = okMore and extra ~= nil
+    end
+    return {
+      functionHandle = LC.registerFunction(fn),
+      resolvedVia = resolvedVia,
+      constants = consts,
+      count = #consts,
+      truncated = truncated,
+      source = constSource,
+    }
+  end
+
+  HANDLERS.function_protos = function(payload)
+    payload = payloadTable(payload)
+    local fn, resolvedVia = LC.resolveFunction(payload)
+    local getProtosFn = resolveName("debug.getprotos")
+    if getProtosFn == nil and type(debug) == "table" then getProtosFn = debug.getprotos end
+    if not isFunctionValue(getProtosFn) then
+      error("missing capability: debug.getprotos", 0)
+    end
+    local okP, protos = pcall(getProtosFn, fn)
+    if not okP or type(protos) ~= "table" then
+      error("function_protos: debug.getprotos failed: " .. tostringSafe(protos), 0)
+    end
+    local cap = math.floor(numField(payload, "limit", 100))
+    if cap < 1 then cap = 1 end
+    if cap > 200 then cap = 200 end
+    local getinfoFn = resolveName("debug.getinfo")
+    if getinfoFn == nil and type(debug) == "table" then getinfoFn = debug.getinfo end
+    if getinfoFn == nil then getinfoFn = resolveName("getinfo") end
+    local outProtos = {}
+    for pi = 1, math.min(#protos, cap) do
+      local child = protos[pi]
+      local item = { index = pi, functionHandle = LC.registerFunction(child) }
+      if isFunctionValue(child) and isFunctionValue(getinfoFn) then
+        local okI, info = pcall(getinfoFn, child)
+        if okI and type(info) == "table" then
+          item.name = type(info.name) == "string" and info.name or nil
+          item.short_src = type(info.short_src) == "string" and info.short_src or nil
+          item.linedefined = tonumber(info.linedefined)
+        end
+      end
+      outProtos[#outProtos + 1] = item
+    end
+    return {
+      functionHandle = LC.registerFunction(fn),
+      resolvedVia = resolvedVia,
+      protos = outProtos,
+      count = #outProtos,
+      truncated = #protos > cap,
+    }
+  end
+
+  local GENV_DENY_PREFIX = "__ROBLOX_MCP_"
+  local function genvEnv()
+    local getgenvFn = resolveName("getgenv")
+    if isFunctionValue(getgenvFn) then
+      local okE, env = pcall(getgenvFn)
+      if okE and type(env) == "table" then return env end
+    end
+    return GENv
+  end
+  local function genvCheckKey(key, tool)
+    if type(key) ~= "string" or trimString(key) == "" then
+      error("missing payload field: key (string expected)", 0)
+    end
+    if #key > 128 then
+      error("invalid_argument: " .. tool .. " key exceeds 128 chars", 0)
+    end
+    if string.sub(key, 1, #GENV_DENY_PREFIX) == GENV_DENY_PREFIX then
+      error(tool .. ": key '" .. key .. "' is loader-internal (__ROBLOX_MCP_* state: guard, sessions, "
+        .. "hooks, spy/flow stores, teleport shadow) and is refused", 0)
+    end
+    return key
+  end
+
+  HANDLERS.genv_get = function(payload)
+    payload = payloadTable(payload)
+    local key = genvCheckKey(payload.key, "genv_get")
+    local env = genvEnv()
+    if type(env) ~= "table" then error("missing capability: getgenv", 0) end
+    local v = safeIndex(env, key)
+    return { key = key, present = v ~= nil, value = serializeValue(v, 3, {}) }
+  end
+
+  HANDLERS.genv_set = function(payload)
+    payload = payloadTable(payload)
+    local key = genvCheckKey(payload.key, "genv_set")
+    local rawValue = payload.value
+    local estOk, est = pcall(estimateSerializedBytes, rawValue, 65536)
+    if estOk and type(est) == "number" and est > 65536 then
+      error("invalid_argument: genv_set value exceeds 65536 serialized bytes", 0)
+    end
+    local okD, value = pcall(deserializeValue, rawValue, 0)
+    if not okD then
+      error("genv_set: value failed to deserialize: " .. tostringSafe(value), 0)
+    end
+    local env = genvEnv()
+    if type(env) ~= "table" then error("missing capability: getgenv", 0) end
+    local okSet, setErr = pcall(function() env[key] = value end)
+    if not okSet then error("genv_set: write failed: " .. tostringSafe(setErr), 0) end
+    return { key = key, ok = true, value = serializeValue(safeIndex(env, key), 2, {}) }
+  end
+
+  local SESSIONS_ENV_KEY = "__ROBLOX_MCP_SESSIONS"
+  local function sessionsStore()
+    if type(STATE.scriptSessions) ~= "table" then STATE.scriptSessions = {} end
+    if type(STATE.scriptSessionSeq) ~= "number" then STATE.scriptSessionSeq = 0 end
+    return STATE.scriptSessions
+  end
+  local function sessionsEnvTable()
+    local env = genvEnv()
+    local box = safeIndex(env, SESSIONS_ENV_KEY)
+    if type(box) ~= "table" then
+      box = {}
+      pcall(function() env[SESSIONS_ENV_KEY] = box end)
+    end
+    return box
+  end
+  local function sessionRunning(rec)
+    if type(rec) ~= "table" then return false end
+    local th = rec.thread
+    if th ~= nil then
+      local okS, st = pcall(function() return coroutine.status(th) end)
+      if okS and type(st) == "string" then return st == "running" or st == "suspended" end
+    end
+    return rec.running == true and rec.stopRequested ~= true
+  end
+
+  HANDLERS.script_session_start = function(payload)
+    payload = payloadTable(payload)
+    local code = payload.code
+    if type(code) ~= "string" then error("missing payload field: code (string expected)", 0) end
+    local loadstringFn = resolveName("loadstring")
+    if not isFunctionValue(loadstringFn) then error("missing capability: loadstring", 0) end
+    local sessions = sessionsStore()
+    local id = payload.id
+    if type(id) ~= "string" or trimString(id) == "" then
+      STATE.scriptSessionSeq = STATE.scriptSessionSeq + 1
+      id = "session_" .. tostring(STATE.scriptSessionSeq)
+    end
+    local replaced = false
+    local prev = sessions[id]
+    if type(prev) == "table" and sessionRunning(prev) then
+      replaced = true
+      if type(prev.stopFlag) == "table" then prev.stopFlag.stop = true end
+      prev.stopRequested = true
+    end
+    -- Publish the stop flag BEFORE loadstring and spawn so the chunk can
+    -- poll it from its first line; Luau threads cannot be hard-killed.
+    local stopFlag = { stop = false }
+    local envBox = sessionsEnvTable()
+    pcall(function() envBox[id] = stopFlag end)
+    local rec = {
+      id = id, startedAtMs = osClockMs(), startedAt = osDateISO(),
+      stopFlag = stopFlag, stopRequested = false, running = false, thread = nil,
+    }
+    sessions[id] = rec
+    local okLoad, loadedFn, loadErr = pcall(loadstringFn, code)
+    if not okLoad or not isFunctionValue(loadedFn) then
+      rec.running = false
+      return {
+        id = id, ok = false, replaced = replaced,
+        error = "loadstring failed: " .. tostringSafe(loadErr or loadedFn),
+      }
+    end
+    -- spawnedOk tracks task.spawn availability+success itself: some
+    -- executors' task.spawn returns nil while still running the chunk, so
+    -- keying the coroutine fallback on a nil thread would run it twice.
+    -- The fallback fires ONLY when spawn was unavailable or failed.
+    local th = nil
+    local spawnedOk = false
+    if TASK ~= nil and isFunctionValue(safeIndex(TASK, "spawn")) then
+      local okSpawn, spawned = pcall(function() return TASK.spawn(loadedFn) end)
+      if okSpawn then
+        spawnedOk = true
+        th = spawned
+      end
+    end
+    if not spawnedOk then
+      local okCreate, created = pcall(function() return coroutine.create(loadedFn) end)
+      if okCreate then th = created end
+      if th ~= nil then pcall(function() return coroutine.resume(th) end) end
+      spawnedOk = th ~= nil
+    end
+    rec.thread = th
+    rec.running = spawnedOk
+    return { id = id, ok = spawnedOk, replaced = replaced, running = rec.running }
+  end
+
+  HANDLERS.script_session_stop = function(payload)
+    payload = payloadTable(payload)
+    local id = payload.id
+    if type(id) ~= "string" or trimString(id) == "" then
+      error("missing payload field: id (string expected)", 0)
+    end
+    local rec = sessionsStore()[id]
+    if type(rec) ~= "table" then
+      error("script_session_stop: unknown session '" .. id .. "' (see script_session_list)", 0)
+    end
+    rec.stopRequested = true
+    if type(rec.stopFlag) == "table" then rec.stopFlag.stop = true end
+    local envBox = safeIndex(genvEnv(), SESSIONS_ENV_KEY)
+    if type(envBox) == "table" then
+      local flag = safeIndex(envBox, id)
+      if type(flag) == "table" then flag.stop = true end
+    end
+    return { id = id, stopRequested = true, running = sessionRunning(rec) }
+  end
+
+  HANDLERS.script_session_list = function(payload)
+    local sessions = sessionsStore()
+    local now = osClockMs()
+    local outSessions = {}
+    for sid, rec in pairs(sessions) do
+      if type(rec) == "table" then
+        local startedMs = tonumber(rec.startedAtMs) or now
+        outSessions[#outSessions + 1] = {
+          id = rec.id or sid,
+          startedAt = rec.startedAt,
+          ageMs = math.max(0, now - startedMs),
+          running = sessionRunning(rec),
+          stopRequested = rec.stopRequested == true,
+        }
+      end
+    end
+    table.sort(outSessions, function(a, b) return tostringSafe(a.id) < tostringSafe(b.id) end)
+    return { sessions = outSessions, count = #outSessions }
+  end
+
+  HANDLERS.hook_inventory = function(payload)
+    local hooks = {}
+    local registry = LC.hookRegistry()
+    local spyActive = false
+    local flowActive = false
+    for hid, entry in pairs(registry) do
+      if type(entry) == "table" then
+        local item = {
+          id = entry.id or hid,
+          kind = entry.kind or "unknown",
+          owner = entry.owner or "loader",
+          installedAt = entry.installedAt,
+          installedAtIso = entry.installedAtIso,
+          active = entry.active == true,
+        }
+        if entry.id == "remote_spy_namecall" then spyActive = item.active end
+        if entry.id == "flow_recorder" then flowActive = item.active end
+        hooks[#hooks + 1] = item
+      end
+    end
+    -- AI-registered opt-ins live outside STATE; read them, never write.
+    local aiHooks = safeIndex(genvEnv(), "__ROBLOX_MCP_HOOKS__")
+    if type(aiHooks) == "table" then
+      local aiCount = 0
+      for hid, entry in pairs(aiHooks) do
+        aiCount = aiCount + 1
+        if aiCount > 100 then break end
+        if type(entry) == "table" then
+          local active = entry.active
+          if type(active) ~= "boolean" then active = entry.restore ~= nil end
+          hooks[#hooks + 1] = {
+            id = tostringSafe(hid),
+            kind = type(entry.kind) == "string" and entry.kind or "ai",
+            owner = "ai",
+            installedAt = entry.installedAt,
+            active = active == true,
+            fired = tonumber(entry.fired),
+          }
+        end
+      end
+    end
+    -- Live session state is also a conflict signal: both namecall hooks on
+    -- game at once means one wraps the other (pass-through risk on stop).
+    local spyState = safeIndex(GENv, SPY_ENV_KEY)
+    local spyInfo = nil
+    if type(spyState) == "table" then
+      spyActive = spyActive or spyState.active == true
+      spyInfo = {
+        active = spyState.active == true, hooked = spyState.hooked == true,
+        mode = spyState.mode,
+      }
+    end
+    local flowState = safeIndex(GENv, "__ROBLOX_MCP_FLOW__")
+    local flowInfo = nil
+    if type(flowState) == "table" then
+      flowActive = flowActive or flowState.recording == true
+      flowInfo = { recording = flowState.recording == true }
+    end
+    table.sort(hooks, function(a, b) return tostringSafe(a.id) < tostringSafe(b.id) end)
+    local conflict = spyActive and flowActive or false
+    return {
+      hooks = hooks,
+      count = #hooks,
+      namecallConflict = conflict,
+      spy = spyInfo,
+      flow = flowInfo,
+      note = conflict
+        and "WARNING: remote_spy and flow recorder __namecall hooks are both active; one wraps the other"
+        or nil,
+    }
+  end
+end)()
+
+----------------------------------------------------------------------
+-- Epic2 loader gaps: http_request, the fire family, teleport_queue_write,
+-- clipboard_read/write, crypt_op, executor instance lists,
+-- compareinstances, identifyexecutor. One-shot closure (Luau 200-local
+-- cap): every helper below is closure-local, HANDLERS is the upvalue.
+-- Every handler typeof-gates via resolveName/isFunctionValue before any
+-- call, pcalls the documented catalog signature only, and names the
+-- missing capability in its typed error. Arg shapes come from
+-- capabilities.json signatures / probe bodies, cited per handler.
+----------------------------------------------------------------------
+
+;(function()
+local EPIC2_LIST_CAP = 10000
+
+local function epic2Fn(name)
+  local fn = resolveName(name)
+  if isFunctionValue(fn) then return fn end
+  return nil
+end
+
+local function epic2RequireFn(name)
+  local fn = resolveName(name)
+  if not isFunctionValue(fn) then
+    error("missing capability: " .. name .. " (executor does not provide it)", 0)
+  end
+  return fn
+end
+
+local function epic2ResolvePath(pathStr, label)
+  local ok, inst = pcall(resolveInstancePath, pathStr)
+  if not ok or not isInstanceValue(inst) then
+    error(label .. ": could not resolve instance path '" .. tostringSafe(pathStr) .. "': " .. tostringSafe(inst), 0)
+  end
+  return inst
+end
+
+local function epic2PathField(p, label)
+  local pathStr = p.path
+  if type(pathStr) ~= "string" or trimString(pathStr) == "" then
+    error(label .. " requires payload.path (non-empty string expected)", 0)
+  end
+  return trimString(pathStr)
+end
+
+-- The polyfill pack's bridge-backed request, resolved ONLY as this
+-- handler's last resort (never for loader transport; see resolveHttpFn):
+-- identified by the pack's GENv identity marker / tracking table.
+local function epic2PolyfillRequestFn()
+  local identityMarker = safeIndex(GENv, "__ROBLOX_MCP_BRIDGE_REQUEST__")
+  local tracking = safeIndex(GENv, "__ROBLOX_MCP_POLYFILLS__")
+  for _, name in ipairs({ "request", "syn.request" }) do
+    local fn = epic2Fn(name)
+    if fn ~= nil then
+      if (identityMarker ~= nil and fn == identityMarker)
+        or (type(tracking) == "table" and tracking[name] == true) then
+        return fn, name
+      end
+    end
+  end
+  return nil, nil
+end
+
+-- http_request {url, method?="GET", headers?, body?, timeoutMs?} ->
+-- {ok, status, body, headers?}. Uses resolveHttpFn (request -> http_request
+-- -> syn.request -> syn.http_request, the HTTP_CANDIDATES order) with the
+-- probe-documented options shape {Url, Method, Headers?, Body?}; empty
+-- Headers are omitted (Solara empty-table JSON guard). timeoutMs is
+-- validated but NOT forwarded: the catalogued request options carry no
+-- timeout field, so inventing one would be guessing an executor API.
+-- Bridge token/protocol headers are NOT added: httpRequest() is for
+-- bridge calls only, this handler targets caller URLs.
+HANDLERS.http_request = function(payload)
+  local p = payloadTable(payload)
+  local url = p.url
+  if type(url) ~= "string" or trimString(url) == "" then
+    error("missing payload field: url (non-empty string expected)", 0)
+  end
+  local method = p.method
+  if type(method) ~= "string" or trimString(method) == "" then method = "GET" end
+  method = string.upper(trimString(method))
+  if p.timeoutMs ~= nil then
+    local t = tonumber(p.timeoutMs)
+    if t == nil or t ~= t or t < 0 then
+      error("invalid_argument: timeoutMs must be a non-negative number (got " .. tostringSafe(p.timeoutMs) .. ")", 0)
+    end
+  end
+  local fn, usedName = resolveHttpFn()
+  if fn == nil then
+    -- Explicit tool call only: fall back to the polyfill bridge-backed
+    -- request last. Its /proxy/http errors (e.g. private-host rejection
+    -- for loopback caller URLs) pass through below as typed failures.
+    fn, usedName = epic2PolyfillRequestFn()
+  end
+  if fn == nil then
+    error("missing capability: request/http_request/syn.request/syn.http_request (no executor HTTP function; tried: "
+      .. table.concat(HTTP_CANDIDATES, ", ") .. ")", 0)
+  end
+  local opts = { Url = url, Method = method }
+  if type(p.headers) == "table" and next(p.headers) ~= nil then opts.Headers = p.headers end
+  if p.body ~= nil then
+    if type(p.body) == "string" then opts.Body = p.body else opts.Body = tostringSafe(p.body) end
+  end
+  local ok, resp = pcall(fn, opts)
+  if not ok then
+    error("http_request via " .. tostringSafe(usedName) .. " failed for " .. method .. " " .. url .. ": " .. tostringSafe(resp), 0)
+  end
+  if type(resp) == "string" then
+    return { ok = true, status = 200, body = resp, headers = {}, via = usedName }
+  end
+  if type(resp) ~= "table" then
+    error("http_request via " .. tostringSafe(usedName) .. " returned " .. typeofSafe(resp) .. ", expected a response table", 0)
+  end
+  local status = resp.Status
+  if status == nil then status = resp.StatusCode end
+  if status == nil then status = resp.statusCode end
+  if status == nil then status = resp.status end
+  if type(status) ~= "number" then status = 0 end
+  local respBody = resp.Body
+  if respBody == nil then respBody = resp.body end
+  if respBody == nil then respBody = "" end
+  if type(respBody) ~= "string" then respBody = tostringSafe(respBody) end
+  local respHeaders = {}
+  local rawHeaders = resp.Headers or resp.headers
+  if type(rawHeaders) == "table" then
+    for hk, hv in pairs(rawHeaders) do respHeaders[hk] = hv end
+  end
+  return { ok = true, status = status, body = respBody, headers = respHeaders, via = usedName }
+end
+
+-- Fire family. Live signatures are UNVERIFIED per executor; the only call
+-- shapes tried are the capabilities.json signatures (firesignal(signal,
+-- ...), replicatesignal(signal, ...), fireclickdetector(detector,
+-- distance?, event?), fireproximityprompt(promptInst), firetouchinterest
+-- (part, target, toggle)) with the signal_extras resolution pattern
+-- (resolveInstancePath + pcall'd inst[signalName] index). A failed shape
+-- falls back only to the shorter documented prefix of the same signature.
+
+HANDLERS.firesignal = function(payload)
+  local p = payloadTable(payload)
+  local path = epic2PathField(p, "firesignal")
+  local signalName = p.signalName
+  if type(signalName) ~= "string" or signalName == "" then
+    error("firesignal requires payload.signalName", 0)
+  end
+  local fn = epic2RequireFn("firesignal")
+  local inst = epic2ResolvePath(path, "firesignal")
+  local okSig, sig = pcall(function() return inst[signalName] end)
+  if not okSig or sig == nil then
+    error("firesignal could not resolve signal '" .. signalName .. "' on " .. path .. ": " .. tostringSafe(sig), 0)
+  end
+  local okCall, err
+  if type(p.args) == "table" then
+    okCall, err = pcall(fn, sig, unpackArgs(p.args, 1, #p.args))
+  else
+    okCall, err = pcall(fn, sig)
+  end
+  if not okCall then error("firesignal failed: " .. tostringSafe(err), 0) end
+  return { ok = true, fired = "firesignal", path = path, signalName = signalName }
+end
+
+HANDLERS.replicatesignal = function(payload)
+  local p = payloadTable(payload)
+  local path = epic2PathField(p, "replicatesignal")
+  local signalName = p.signalName
+  if type(signalName) ~= "string" or signalName == "" then
+    error("replicatesignal requires payload.signalName", 0)
+  end
+  local fn = epic2RequireFn("replicatesignal")
+  local inst = epic2ResolvePath(path, "replicatesignal")
+  local okSig, sig = pcall(function() return inst[signalName] end)
+  if not okSig or sig == nil then
+    error("replicatesignal could not resolve signal '" .. signalName .. "' on " .. path .. ": " .. tostringSafe(sig), 0)
+  end
+  local okCall, err
+  if type(p.args) == "table" then
+    okCall, err = pcall(fn, sig, unpackArgs(p.args, 1, #p.args))
+  else
+    okCall, err = pcall(fn, sig)
+  end
+  if not okCall then error("replicatesignal failed: " .. tostringSafe(err), 0) end
+  return { ok = true, fired = "replicatesignal", path = path, signalName = signalName }
+end
+
+HANDLERS.fireclickdetector = function(payload)
+  local p = payloadTable(payload)
+  local path = epic2PathField(p, "fireclickdetector")
+  local fn = epic2RequireFn("fireclickdetector")
+  local inst = epic2ResolvePath(path, "fireclickdetector")
+  local okCall, err = false, nil
+  if p.distance ~= nil or p.event ~= nil then
+    okCall, err = pcall(fn, inst, tonumber(p.distance), p.event)
+    if not okCall then okCall, err = pcall(fn, inst) end
+  else
+    okCall, err = pcall(fn, inst)
+  end
+  if not okCall then error("fireclickdetector failed: " .. tostringSafe(err), 0) end
+  local out = { ok = true, fired = "fireclickdetector", path = path }
+  local dist = tonumber(p.distance)
+  if dist ~= nil then out.distance = dist end
+  if type(p.event) == "string" then out.event = p.event end
+  return out
+end
+
+HANDLERS.fireproximityprompt = function(payload)
+  local p = payloadTable(payload)
+  local path = epic2PathField(p, "fireproximityprompt")
+  local fn = epic2RequireFn("fireproximityprompt")
+  local inst = epic2ResolvePath(path, "fireproximityprompt")
+  local okCall, err = pcall(fn, inst)
+  if not okCall then error("fireproximityprompt failed: " .. tostringSafe(err), 0) end
+  return { ok = true, fired = "fireproximityprompt", path = path }
+end
+
+HANDLERS.firetouchinterest = function(payload)
+  local p = payloadTable(payload)
+  if type(p.partPath) ~= "string" or trimString(p.partPath) == "" then
+    error("firetouchinterest requires payload.partPath (non-empty string expected)", 0)
+  end
+  if type(p.targetPath) ~= "string" or trimString(p.targetPath) == "" then
+    error("firetouchinterest requires payload.targetPath (non-empty string expected)", 0)
+  end
+  local fn = epic2RequireFn("firetouchinterest")
+  local part = epic2ResolvePath(trimString(p.partPath), "firetouchinterest")
+  local target = epic2ResolvePath(trimString(p.targetPath), "firetouchinterest")
+  local okCall, err
+  if p.toggle ~= nil then
+    okCall, err = pcall(fn, part, target, p.toggle)
+  else
+    -- Catalog signature requires the toggle; omitted means touch-on (true).
+    okCall, err = pcall(fn, part, target, true)
+  end
+  if not okCall then error("firetouchinterest failed: " .. tostringSafe(err), 0) end
+  return { ok = true, fired = "firetouchinterest", path = trimString(p.partPath), partPath = trimString(p.partPath), targetPath = trimString(p.targetPath), toggle = p.toggle }
+end
+
+-- teleport_queue_write {code}: queue_on_teleport(code) per the catalog
+-- signature; queueonteleport / syn.queue_on_teleport are the catalogued
+-- aliases/probe spellings, tried in that order.
+HANDLERS.teleport_queue_write = function(payload)
+  local p = payloadTable(payload)
+  local code = p.code
+  if type(code) ~= "string" then
+    error("missing payload field: code (string expected)", 0)
+  end
+  local fn, usedName = nil, nil
+  for _, cand in ipairs({ "queue_on_teleport", "queueonteleport", "syn.queue_on_teleport" }) do
+    local f = epic2Fn(cand)
+    if f ~= nil then fn, usedName = f, cand break end
+  end
+  if fn == nil then
+    error("missing capability: queue_on_teleport/queueonteleport/syn.queue_on_teleport (executor provides no teleport queue write)", 0)
+  end
+  local ok, err = pcall(fn, code)
+  if not ok then error("teleport_queue_write via " .. usedName .. " failed: " .. tostringSafe(err), 0) end
+  return { ok = true, queued = true, via = usedName, codeLength = #code }
+end
+
+-- clipboard_read / clipboard_write via the executor globals (native, or
+-- the bridge-backed polyfills when the pack installed them). The polyfill
+-- setters return (false, err) on failure; that two-value shape is a
+-- failure even though pcall itself succeeded.
+HANDLERS.clipboard_read = function(payload)
+  local fn = epic2Fn("getclipboard")
+  if fn == nil then error("missing capability: getclipboard", 0) end
+  local ok, text, extra = pcall(fn)
+  if not ok then error("getclipboard failed: " .. tostringSafe(text), 0) end
+  if text == false then error("getclipboard failed: " .. tostringSafe(extra), 0) end
+  if type(text) ~= "string" then
+    error("getclipboard returned " .. typeofSafe(text) .. ", expected string", 0)
+  end
+  return { ok = true, text = text }
+end
+
+HANDLERS.clipboard_write = function(payload)
+  local p = payloadTable(payload)
+  local text = p.text
+  if type(text) ~= "string" then
+    error("missing payload field: text (string expected)", 0)
+  end
+  local fn = epic2Fn("setclipboard")
+  if fn == nil then error("missing capability: setclipboard", 0) end
+  local ok, first, extra = pcall(fn, text)
+  if not ok then error("setclipboard failed: " .. tostringSafe(first), 0) end
+  if first == false then error("setclipboard failed: " .. tostringSafe(extra), 0) end
+  return { ok = true, written = true, textLength = #text }
+end
+
+-- crypt_op {op, args}: dispatch on the catalogued crypt signatures.
+-- Fallback chains follow capabilities.json "fallback" fields (global
+-- base64/lz4 names); the inline pure-Luau encoder is the last resort for
+-- base64encode only, mirroring the catalog fallback text.
+HANDLERS.crypt_op = function(payload)
+  local p = payloadTable(payload)
+  local args = type(p.args) == "table" and p.args or p
+  -- Frozen shape is {op, args={...}}; flat {op, data, ...} also works.
+  local opRaw = p.op or args.op
+  if type(opRaw) ~= "string" or trimString(opRaw) == "" then
+    error("missing payload field: op (non-empty string expected)", 0)
+  end
+  local op = string.gsub(string.lower(trimString(opRaw)), "^crypt%.", "")
+  -- Nested args win; payload-level fields are the flat-shape fallback.
+  local function fieldStr(...)
+    for _, name in ipairs({ ... }) do
+      local v = args[name]
+      if v ~= nil then return v end
+      v = p[name]
+      if v ~= nil then return v end
+    end
+    return nil
+  end
+  local function needStr(label, ...)
+    local v = fieldStr(...)
+    if type(v) ~= "string" then
+      error("crypt_op " .. op .. ": missing args." .. label .. " (string expected)", 0)
+    end
+    return v
+  end
+  local function needNum(label, ...)
+    local v = tonumber(fieldStr(...))
+    if v == nil then
+      error("crypt_op " .. op .. ": missing args." .. label .. " (number expected)", 0)
+    end
+    return v
+  end
+  local function resolveChain(chain)
+    for _, name in ipairs(chain) do
+      local f = epic2Fn(name)
+      if f ~= nil then return f, name end
+    end
+    return nil, nil
+  end
+  local function runChain(chain, ...)
+    local fn, usedName = resolveChain(chain)
+    if fn == nil then
+      error("missing capability: " .. table.concat(chain, "/") .. " (for crypt_op " .. op .. ")", 0)
+    end
+    local res = packResults(pcall(fn, ...))
+    if not res[1] then
+      error("crypt_op " .. op .. " via " .. usedName .. " failed: " .. tostringSafe(res[2]), 0)
+    end
+    local out = { ok = true, op = op, via = usedName, result = res[2] }
+    if res.n >= 3 then out.second = res[3] end
+    return out
+  end
+  local function b64encodeInline(s)
+    local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local out = {}
+    local n = #s
+    local i = 1
+    while i <= n do
+      local a = string.byte(s, i)
+      local b = string.byte(s, i + 1)
+      local c = string.byte(s, i + 2)
+      local x = a * 65536 + (b or 0) * 256 + (c or 0)
+      local p1 = math.floor(x / 262144) % 64 + 1
+      local p2 = math.floor(x / 4096) % 64 + 1
+      table.insert(out, string.sub(alphabet, p1, p1))
+      table.insert(out, string.sub(alphabet, p2, p2))
+      if b == nil then
+        table.insert(out, "==")
+      else
+        local p3 = math.floor(x / 64) % 64 + 1
+        table.insert(out, string.sub(alphabet, p3, p3))
+        if c == nil then
+          table.insert(out, "=")
+        else
+          local p4 = x % 64 + 1
+          table.insert(out, string.sub(alphabet, p4, p4))
+        end
+      end
+      i = i + 3
+    end
+    return table.concat(out)
+  end
+  if op == "encrypt" then
+    local data = needStr("data", "data", "text", "input")
+    local key = needStr("key", "key")
+    local out = runChain({ "crypt.encrypt" }, data, key, fieldStr("iv"), fieldStr("mode"))
+    if out.second ~= nil then out.iv = out.second end
+    out.ciphertext = out.result
+    return out
+  elseif op == "decrypt" then
+    return runChain({ "crypt.decrypt" }, needStr("data", "data", "text", "input"), needStr("key", "key"), fieldStr("iv"), fieldStr("mode"))
+  elseif op == "hash" then
+    return runChain({ "crypt.hash" }, needStr("data", "data", "text", "input"), fieldStr("algorithm", "algo"))
+  elseif op == "hmac" then
+    return runChain({ "crypt.hmac" }, needStr("key", "key"), needStr("data", "data", "text", "input"), needStr("algorithm", "algorithm", "algo"))
+  elseif op == "generatekey" then
+    return runChain({ "crypt.generatekey" })
+  elseif op == "generatebytes" then
+    return runChain({ "crypt.generatebytes", "crypt.random" }, needNum("size", "size", "length"))
+  elseif op == "random" then
+    return runChain({ "crypt.random", "crypt.generatebytes" }, needNum("length", "length", "size"))
+  elseif op == "base64encode" then
+    local data = needStr("data", "data", "text", "input", "value")
+    local fn = resolveChain({ "crypt.base64encode", "base64encode", "base64.encode" })
+    if fn == nil then
+      return { ok = true, op = op, via = "inline-pure-luau", result = b64encodeInline(data) }
+    end
+    return runChain({ "crypt.base64encode", "base64encode", "base64.encode" }, data)
+  elseif op == "base64decode" then
+    return runChain({ "crypt.base64decode", "base64decode", "base64.decode" }, needStr("data", "data", "text", "input", "value"))
+  elseif op == "lz4compress" then
+    return runChain({ "lz4compress", "crypt.lz4compress" }, needStr("data", "data", "text", "input"))
+  elseif op == "lz4decompress" then
+    return runChain({ "lz4decompress", "crypt.lz4decompress" }, needStr("data", "data", "text", "input"), tonumber(fieldStr("size")))
+  end
+  error("crypt_op: unknown op '" .. opRaw .. "' (known ops: encrypt, decrypt, hash, hmac, generatekey, generatebytes, random, base64encode, base64decode, lz4compress, lz4decompress)", 0)
+end
+
+-- Executor instance lists. The executor global wins when it answers with
+-- a table (source=executor:<name>); otherwise the loader walks
+-- descendants with the same class definitions as the polyfill tier-C
+-- implementations (source=loader-descendants). discoverClampLimit is
+-- local to the discover closure, so its [1, 500] clamp is mirrored here.
+local function epic2ListLimit(p)
+  local limit = math.floor(numField(p, "limit", 200))
+  if limit ~= limit then limit = 200 end
+  if limit < 1 then limit = 1 end
+  if limit > 500 then limit = 500 end
+  return limit
+end
+
+local function epic2InstanceList(kindName, p)
+  if GAME == nil then
+    error("missing capability: game (DataModel global not available)", 0)
+  end
+  local limit = epic2ListLimit(p)
+  local offset = pagingOffset(p)
+  local list, source = nil, nil
+  local fn = epic2Fn(kindName)
+  if fn ~= nil then
+    local ok, res = pcall(fn)
+    if ok and type(res) == "table" then
+      list = {}
+      for i = 1, #res do
+        if isInstanceValue(res[i]) then list[#list + 1] = res[i] end
+      end
+      source = "executor:" .. kindName
+    end
+  end
+  local listCapped = false
+  if list == nil then
+    local descs = getDescendantsList(GAME)
+    list = {}
+    if kindName == "getinstances" then
+      list[#list + 1] = GAME
+    end
+    for i = 1, #descs do
+      if #list >= EPIC2_LIST_CAP then listCapped = true break end
+      local d = descs[i]
+      local include = false
+      if kindName == "getinstances" then
+        include = true
+      elseif kindName == "getloadedmodules" then
+        include = instanceClass(d) == "ModuleScript"
+      elseif kindName == "getrunnablescripts" then
+        local cl = instanceClass(d)
+        if cl == "ModuleScript" then
+          include = true
+        elseif cl == "LocalScript" then
+          local okEn, en = pcall(function() return d.Enabled end)
+          include = (not okEn) or en ~= false
+        end
+      end
+      if include then list[#list + 1] = d end
+    end
+    source = "loader-descendants"
+  end
+  local total = #list
+  local pageEnd = math.min(offset + limit, total)
+  local items = {}
+  for i = offset + 1, pageEnd do
+    local inst = list[i]
+    local cl = instanceClass(inst)
+    items[#items + 1] = { name = instanceName(inst), class = cl, className = cl, path = instancePath(inst) }
+  end
+  local out = {
+    ok = true, instances = items, items = items,
+    count = #items, totalCount = total, total = total,
+    limit = limit, offset = offset, truncated = pageEnd < total, source = source,
+    -- totalCount/total describe the collected list; when the descendants
+    -- cap fired they are NOT the full set size, said honestly here.
+    totalExact = not listCapped,
+  }
+  if listCapped then
+    out.truncated = true
+    out.capped = true
+    out.cap = EPIC2_LIST_CAP
+  end
+  return out
+end
+
+HANDLERS.getinstances = function(payload)
+  return epic2InstanceList("getinstances", payloadTable(payload))
+end
+
+HANDLERS.getloadedmodules = function(payload)
+  return epic2InstanceList("getloadedmodules", payloadTable(payload))
+end
+
+HANDLERS.getrunnablescripts = function(payload)
+  return epic2InstanceList("getrunnablescripts", payloadTable(payload))
+end
+
+-- compareinstances {a, b} (instance paths): executor compareinstances
+-- first; the cloneref identity fallback compares cloneref(a) == cloneref(b)
+-- (a cloneref compares equal to its original, per the
+-- probe.cloneref_compareinstances shape); plain == on the resolved
+-- Instances is the last-resort identity test. source names the method.
+HANDLERS.compareinstances = function(payload)
+  local p = payloadTable(payload)
+  local aPath = p.a
+  if type(aPath) ~= "string" then aPath = p.pathA end
+  local bPath = p.b
+  if type(bPath) ~= "string" then bPath = p.pathB end
+  if type(aPath) ~= "string" or trimString(aPath) == "" then
+    error("compareinstances requires payload.a (instance path expected)", 0)
+  end
+  if type(bPath) ~= "string" or trimString(bPath) == "" then
+    error("compareinstances requires payload.b (instance path expected)", 0)
+  end
+  aPath = trimString(aPath)
+  bPath = trimString(bPath)
+  local ia = epic2ResolvePath(aPath, "compareinstances")
+  local ib = epic2ResolvePath(bPath, "compareinstances")
+  local fn = epic2Fn("compareinstances")
+  if fn ~= nil then
+    local ok, res = pcall(fn, ia, ib)
+    if not ok then error("compareinstances failed: " .. tostringSafe(res), 0) end
+    if type(res) ~= "boolean" then
+      error("compareinstances returned " .. typeofSafe(res) .. ", expected boolean", 0)
+    end
+    return { ok = true, equal = res, result = res, a = aPath, b = bPath, source = "compareinstances" }
+  end
+  local cloneFn = epic2Fn("cloneref")
+  if cloneFn ~= nil then
+    local okA, ca = pcall(cloneFn, ia)
+    local okB, cb = pcall(cloneFn, ib)
+    if okA and okB then
+      local equal = (ca == cb)
+      return { ok = true, equal = equal, result = equal, a = aPath, b = bPath, source = "cloneref-identity" }
+    end
+  end
+  local equal = (ia == ib)
+  return { ok = true, equal = equal, result = equal, a = aPath, b = bPath, source = "identity" }
+end
+
+-- identifyexecutor: runtime-resolved strings. identifyexecutor() returns
+-- (name, version?) per the scan code; getexecutorname() is the one-value
+-- alias. Both fields are filled from real runtime calls, never literals.
+HANDLERS.identifyexecutor = function(payload)
+  local name, version = nil, nil
+  local idFn = epic2Fn("identifyexecutor")
+  if idFn ~= nil then
+    local ok, nm, ver = pcall(idFn)
+    if ok and type(nm) == "string" and trimString(nm) ~= "" then
+      name = nm
+      if type(ver) == "string" and trimString(ver) ~= "" then version = ver end
+    end
+  end
+  local execName = nil
+  local gnFn = epic2Fn("getexecutorname")
+  if gnFn ~= nil then
+    local okGn, nmGn = pcall(gnFn)
+    if okGn and type(nmGn) == "string" and trimString(nmGn) ~= "" then execName = nmGn end
+  end
+  if name == nil and execName == nil then
+    return { ok = false, error = "missing capability: identifyexecutor/getexecutorname (neither returned an executor name)" }
+  end
+  if name == nil then name = execName end
+  if execName == nil then execName = name end
+  local out = { ok = true, identifyexecutor = name, getexecutorname = execName, executor = name }
+  if version ~= nil then out.version = version end
+  return out
+end
+end)()
+
+----------------------------------------------------------------------
 -- Poll loop: GET /poll -> enqueue -> re-poll. Thread-per-job.
 -- The loop thread never runs a handler: each dequeued job runs in its own
 -- thread (runJobThread) and POSTs its own /result exactly once, so a 10s
@@ -13023,9 +14771,10 @@ local function dispatchJob(ticket)
   local payload = ticket.payload
   local handler = HANDLERS[kind]
   local startSeq = ticket.startSeq
-  local ok, valueOrErr, logsOverride
+  local ok, valueOrErr, logsOverride, errCode
   if handler == nil then
     ok, valueOrErr = false, "unsupported job kind: " .. tostringSafe(kind)
+    errCode = "unsupported_job_kind"
   else
     local res = packResults(pcall(handler, payload))
     ok = res[1] == true
@@ -13051,6 +14800,7 @@ local function dispatchJob(ticket)
     if sv ~= nil then result.value = sv end
   else
     result.error = tostringSafe(valueOrErr)
+    if errCode ~= nil then result.code = errCode end
   end
 
   -- Result delivery: the worker POSTs its own result (no shared buffer) and
@@ -13368,7 +15118,7 @@ local function bootstrap()
     pcall(_origPrint, "[roblox-mcp] loader loaded (console POST /log unavailable)")
   end
 
-  local _attribution = table.concat({ "Roblox-MCP by Code-", "Leafy (MIT) - github.com/Code-", "Leafy/Roblox-MCP" })
+  local _attribution = table.concat({ "Roblox-MCP by Code-", "Leafy (MIT) - https://github.com/Code-", "Leafy/Roblox-MCP" })
   pcall(function() appendConsole("info", _attribution) end)
 
   -- Visible banner in the game/executor output (F9 console + executor log).
