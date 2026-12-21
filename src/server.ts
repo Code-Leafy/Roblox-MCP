@@ -2,7 +2,7 @@
 /**
  * Roblox-MCP server entry point — start here if you only have the code.
  *
- * WHAT:  MCP server (stdio, 140 tools) + loopback bridge (127.0.0.1) linking
+ * WHAT:  MCP server (stdio, 177 tools) + loopback bridge (127.0.0.1) linking
  *        your AI client to roblox/loader.lua inside a Roblox executor.
  * RUN:   npm install && npm run build && npm start
  *        — or point your MCP client at dist/server.js (see mcp.example.json).

@@ -43,7 +43,7 @@ node scripts/bench-bridge.mjs   # bridge throughput bench (optional)
 | Task | File |
 | --- | --- |
 | MCP entrypoint, wiring, durability restore | `src/server.ts` |
-| Tool surface (140 tools, gating, resources, prompts) | `src/tools.ts` |
+| Tool surface (177 tools, gating, resources, prompts) | `src/tools.ts` |
 | Loopback bridge, jobs, protocol version | `src/bridge.ts` |
 | Capability resolution from scans | `src/capabilities.ts`, `capabilities.json` |
 | Probe suite + dynamic listing rules | `src/probe/` |
