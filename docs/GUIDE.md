@@ -95,7 +95,8 @@ In your MCP client, call in this order:
 3. `executor_selftest` — optional behavioral probes; shows what is enabled
    and why (`executor_tools_status` explains any hidden tool).
 4. Now use tools: `instance_tree`, `script_search`, `remote_list`,
-   `script_decompile`, `executor_execute`, … 177 tools in total; use
+   `script_decompile`, `executor_execute`, … 177 tools in total (89 listed
+   at startup on Windows, 88 gated until the scan); use
    `tool_search` with a keyword to find one without listing them all.
 
 The `analyze-game` prompt is a guided version of this sequence — ask your

@@ -120,7 +120,9 @@ inside Roblox, driven by the loader.
 ## Tools (177 registered)
 
 All tools are registered in `src/tools.ts` (177 registered; 89 listed at
-dynamic startup on win32 with no client — see *Dynamic tools*). `timeoutMs`
+dynamic startup on win32 with no client and 88 gated until the scan/probes
+enable them — 65 of the gated tools are capability-gated; see *Dynamic
+tools*). `timeoutMs`
 (default 30000) and an optional per-call `client` routing arg are accepted by
 job-dispatching tools. "Gated" = blocked until the cached scan shows at
 least one of the listed APIs; gated failures now carry
@@ -388,7 +390,7 @@ error result — `submitJob` only *rejects* on timeout or bridge shutdown.
   requirements, executor name and scan time, and **nothing is dispatched**.
 
 `resolveCapabilities(report)` in `src/capabilities.ts` goes further: it
-resolves each canonical API in `capabilities.json` against the raw scan
+resolves each canonical API in `capabilities.json` (130 canonical entries) against the raw scan
 (canonical name, known aliases, and `namespace.name` forms), so e.g. a scan
 reporting `syn.request` satisfies the canonical `request` entry, and it lists
 which gated tools are still unmet (`missingTools`).
@@ -465,7 +467,7 @@ meta tools need no client at all.
 
 ### Escape hatch
 
-`ROBLOX_MCP_DYNAMIC_TOOLS=0` restores static listing: all 121 tools are
+`ROBLOX_MCP_DYNAMIC_TOOLS=0` restores static listing: all 177 tools are
 enabled and listed regardless of scan/probes (call-time `gate()` still
 applies). Use it if your MCP client mishandles `tools/list_changed`.
 
@@ -522,7 +524,7 @@ applies). Use it if your MCP client mishandles `tools/list_changed`.
 
 ### Probe safety bounds (summary)
 
-Probes are side-effect-bounded by design (catalogue: `research/auto-tools.json`):
+Probes are side-effect-bounded by design (catalogue: `research/auto-tools.json`): 37 probes in total — 14 presence-tier and 23 behavioral, including 8 report-only deep-liveness probes that never gate a tool:
 
 - Presence-tier (automatic on scan): `typeof`/identity reads only —
   `getgenv`/`getrenv` type+identity (never writes a key), input/history
