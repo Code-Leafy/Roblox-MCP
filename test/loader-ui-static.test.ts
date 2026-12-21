@@ -26,11 +26,14 @@ function sliceBetween(startMarker: string, endMarker: string): string {
   return src.slice(start, end);
 }
 
+// End at the heap_strings header, not the poll loop: Epic2 inserted the
+// heap/AI-assistance/Epic2 sections between ui_text and the poll loop, so
+// a poll-loop anchor would capture those sections' top-level locals too.
 const uiRegion: string = sliceBetween(
   "-- UI text extraction: readable text from PlayerGui + CoreGui.",
-  "-- Poll loop: GET /poll",
+  "-- Heap string harvest (heap_strings): gated on getgc.",
 );
-const uiBlock: string = sliceBetween("HANDLERS.ui_text = function", "-- Poll loop: GET /poll");
+const uiBlock: string = sliceBetween("HANDLERS.ui_text = function", "-- Heap string harvest (heap_strings): gated on getgc.");
 
 // ---------------------------------------------------------------------------
 // Registration + ordering
@@ -136,9 +139,12 @@ test("loader ui static: hidden entries skipped unless includeHidden, lenient on 
 // Limit, truncation, sort, response shape
 // ---------------------------------------------------------------------------
 
-test("loader ui static: limit defaults 500, clamps 1..2000, truncates after sorting by path", () => {
+test("loader ui static: limit defaults 500, rejects negative typed, clamps at 200000, truncates after sorting by path", () => {
+  // The ui handler rejects negative limits typed and allows 0; its old
+  // `< 1` floor assert was accidentally satisfied by the heap section's
+  // clamp through the overrunning poll-loop slice, not by ui_text itself.
   assert.match(uiBlock, /local limit = numField\(payload, "limit", 500\)/);
-  assert.match(uiBlock, /if limit < 1 then limit = 1 end/);
+  assert.match(uiBlock, /if limit < 0 then error\("invalid_argument: limit must be >= 0 \(got " \.\. tostring\(limit\) \.\. "\)", 0\) end/);
   assert.match(uiBlock, /if limit > 200000 then limit = 200000 end/);
   assert.match(uiBlock, /table\.sort\(entries, function\(a, b\) return a\.path < b\.path end\)/);
   assert.match(uiBlock, /local truncated = #entries > limit/);

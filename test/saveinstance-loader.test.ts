@@ -49,7 +49,7 @@ test("serializer is closure-wrapped; main-chunk locals stay under the 200 cap", 
   const wrapIdx: number = mustIdx("\n(function()\nlocal siBuffer = nil");
   assert.ok(wrapIdx > 0);
   has(serializerBlock, "end)()", "serializer closure terminates with end)()");
-  const stripped: string = src.replace(/^\(function\(\)\r?\n[\s\S]*?^end\)\(\)\r?\n/gm, "");
+  const stripped: string = src.replace(/^;?\(function\(\)\r?\n[\s\S]*?^end\)\(\)\r?\n/gm, "");
   const topLevelLocals: string[] = stripped.split(/\r?\n/).filter((line) => /^local\s/.test(line));
   assert.ok(
     topLevelLocals.length <= 195,

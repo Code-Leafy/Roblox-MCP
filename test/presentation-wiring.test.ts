@@ -111,9 +111,9 @@ function handlerOf(handlers: Map<string, Handler>, name: string): Handler {
   return h;
 }
 
-test("128 tools registered incl. the 5 presentation tools + 10 FIX-8 wiring tools", async () => {
+test("177 tools registered incl. the 5 presentation tools + 10 FIX-8 wiring tools", async () => {
   const s = await setup();
-  assert.equal(s.handlers.size, 140);
+  assert.equal(s.handlers.size, 177);
   for (const n of ["game_tree_render", "script_beautify", "script_outline", "game_profile_report", "remote_inventory"]) {
     assert.ok(s.handlers.has(n), `${n} registered`);
   }

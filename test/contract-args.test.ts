@@ -385,18 +385,13 @@ test("scripted parity: registered tools == requirements; every client-job resolv
   assert.deepEqual([...seenDeferredCaps].sort(), [...DEFERRED_CAPS].sort(), "deferred capability set must stay exact");
 });
 
-test("probe names in requirements exist in probes.ts (10 round2 *_typeof probes deferred to probes.ts owner)", () => {
+test("probe names in requirements exist in probes.ts (G7 removed the 10 undefined round2 *_typeof probe ids)", () => {
   const probesSrc = readFileSync(path.join(ROOT, "src/probe/probes.ts"), "utf8");
   const defined = new Set([...probesSrc.matchAll(/\bdef\(\s*"(probe\.[a-z0-9_]+)"/g)].map((m) => m[1]));
-  // Deferred: round2 presence probes referenced by requirements but not yet
-  // defined in probes.ts (that file is outside this cell's ownership).
-  const DEFERRED = new Set([
-    "probe.getfpscap_typeof", "probe.setfpscap_typeof",
-    "probe.getthreadidentity_typeof", "probe.setthreadidentity_typeof",
-    "probe.getactors_typeof", "probe.getrawmetatable_typeof",
-    "probe.gethiddenproperty_typeof", "probe.getteleportqueue_typeof",
-    "probe.clearteleportqueue_typeof", "probe.getcallingscript_typeof",
-  ]);
+  // Deferred set is empty: G7 removed the 10 previously-undefined
+  // round2 *_typeof probe ids from requirements, so every listed probe
+  // id must be defined in probes.ts.
+  const DEFERRED = new Set<string>([]);
   const seenDeferred = new Set<string>();
   for (const req of Object.values(TOOL_REQUIREMENTS)) {
     for (const p of [...(req.probes ?? []), ...(req.requireProbePass ?? [])]) {

@@ -155,13 +155,23 @@ test("polyfills static: tier D capabilities are neither implemented nor stubbed"
   assert.doesNotMatch(code, /getValue\("loadstring"\)/);
 });
 
-test("polyfills static: tier B bridge items are skipped; syn.request is an alias only when request exists", () => {
+test("polyfills static: tier B bridge items flipped to installed fs/request; remainder skipped; syn.request alias only when request exists", () => {
   const bList: string = sliceBetween("local BRIDGE_TIER_SKIPPED = {", "for i = 1, #BRIDGE_TIER_SKIPPED do");
-  for (const name of ["writefile", "readfile", "request", "messagebox", "queue_on_teleport", "WebSocket.connect", "getcustomasset", "loadfile", "dofile"]) {
+  for (const name of ["messagebox", "queue_on_teleport", "WebSocket.connect", "getcustomasset", "loadfile", "dofile"]) {
     assert.ok(bList.includes(`"${name}"`), `${name} recorded in BRIDGE_TIER_SKIPPED`);
     const escaped: string = name.replace(".", "\\.");
     assert.doesNotMatch(code, new RegExp(`(?:assignGlobal|assignPath)\\(\\s*"${escaped}"`), `no installer writes ${name}`);
   }
+  // Epic2 G2 flipped: the fs family and request are bridge-backed via
+  // /fs/* and /proxy/http (installed only when the native function is
+  // missing), so they are NOT in BRIDGE_TIER_SKIPPED any more.
+  for (const name of ["readfile", "writefile", "appendfile", "listfiles", "isfile", "isfolder", "makefolder", "delfile", "delfolder", "request"]) {
+    assert.ok(!bList.includes(`"${name}"`), `${name} no longer in BRIDGE_TIER_SKIPPED`);
+    assert.match(code, new RegExp(`assignGlobal\\(\\s*"${name}"`), `${name} bridge installer present`);
+  }
+  assert.match(code, /"\/fs\/read"/, "readfileImpl bridges /fs/read");
+  assert.match(code, /"\/fs\/write"/, "writefileImpl bridges /fs/write");
+  assert.match(code, /"POST", "\/proxy\/http"/, "bridgeRequestImpl POSTs /proxy/http");
   // Clipboard flipped: set/get/setrbx clipboard are bridge-backed via
   // /clipboard (installed only when the native function is missing), so they
   // are NOT in BRIDGE_TIER_SKIPPED any more.

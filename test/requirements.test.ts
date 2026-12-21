@@ -15,7 +15,7 @@ import { requiresStaticConfirmation, tierForTool } from "../dist/security/confir
 // scripts_search_corpus, saveinstance_retrieve) = 95 + 17 round2 tools
 // (remote_schema, game_dump, autoexec_install, screenshot_diff,
 // profile_prune + 12 gated loader jobs) = 112 + bytecode_disasm = 113 + 4 round3
-// (roblox_charts, asset_info, executor_compat, host_video_capture) = 117 + client_alias = 118 + executor_compile/reference_graph/game_brief = 121 + flow_recorder/bookmark/api_lookup = 124 + ui_text/dead_remotes = 126 + remote_template/heap_strings = 128 total.
+// (roblox_charts, asset_info, executor_compat, host_video_capture) = 117 + client_alias = 118 + executor_compile/reference_graph/game_brief = 121 + flow_recorder/bookmark/api_lookup = 124 + ui_text/dead_remotes = 126 + remote_template/heap_strings/registry_find = 129 + 10 FIX-15 wiring tools = 139 + saveinstance_bytecode_extract = 140 + 19 ai-assistance tools = 159 + 18 Epic2 tools = 177 total.
 const EXPECTED_TOOLS = [
   "executor_capabilities", "executor_execute", "executor_status", "client_select",
   "instance_tree", "instance_search", "remote_list", "remote_spy_start",
@@ -59,32 +59,43 @@ const EXPECTED_TOOLS = [
   // FIX-15 wiring tools.
   "bridge_attach", "wait_for_client", "network_list", "network_fire", "script_grep",
   "registry_table", "connections_of", "upvalues", "remote_watch", "job_poll",
+  // ai-assistance tools (19; 159 registered).
+  "screen_to_world", "module_dump", "modules_list", "gui_buttons", "nil_instances", "gethui_tree",
+  "mouse_move", "mouse_button", "players_snapshot", "workspace_raycast",
+  "function_info", "function_constants", "function_protos", "genv_get", "genv_set",
+  "script_session_start", "script_session_stop", "script_session_list", "hook_inventory",
+  // Epic2 tools (18; 177 registered).
+  "http_request", "file_read", "file_write", "file_list",
+  "firesignal", "fireclickdetector", "fireproximityprompt", "firetouchinterest", "replicatesignal",
+  "teleport_queue_write", "clipboard_write", "clipboard_read", "crypt_op",
+  "getinstances", "getloadedmodules", "getrunnablescripts",
+  "compareinstances", "identifyexecutor",
 ];
 
 const WIN_CLIENT = { platform: "win32", clientPresent: true } as const;
 
-test("coverage: exactly the 66 registered tools.ts tools + 2 meta + 15 fix18 tools + instance_undo/host_close/world_to_screen/tool_search + 10 FIX-8 wiring tools + 17 round2 tools + bytecode_disasm + 4 round3 tools + client_alias + executor_compile/reference_graph/game_brief + flow_recorder/bookmark/api_lookup + ui_text/dead_remotes + remote_template/heap_strings (128 registered)", () => {
-  assert.equal(EXPECTED_TOOLS.length, 140);
+test("coverage: exactly the 66 registered tools.ts tools + 2 meta + 15 fix18 tools + instance_undo/host_close/world_to_screen/tool_search + 10 FIX-8 wiring tools + 17 round2 tools + bytecode_disasm + 4 round3 tools + client_alias + executor_compile/reference_graph/game_brief + flow_recorder/bookmark/api_lookup + ui_text/dead_remotes + remote_template/heap_strings + 19 ai-assistance tools + 18 Epic2 tools (177 registered)", () => {
+  assert.equal(EXPECTED_TOOLS.length, 177);
   assert.deepEqual(Object.keys(TOOL_REQUIREMENTS).sort(), [...EXPECTED_TOOLS].sort());
   for (const [name, req] of Object.entries(TOOL_REQUIREMENTS)) {
     assert.equal(req.tool, name, `registry key/tool mismatch for ${name}`);
   }
 });
 
-test("classification counts match verified startup design (77 listed + 63 gated on win32, derived via evaluateTool)", () => {
+test("classification counts match verified startup design (89 listed + 88 gated on win32, derived via evaluateTool)", () => {
   const vals = Object.values(TOOL_REQUIREMENTS);
   const byKind = (k: string) => vals.filter((r) => r.kind === k).length;
-  assert.equal(vals.length, 140);
+  assert.equal(vals.length, 177);
   assert.equal(byKind("meta"), 3); // executor_selftest, executor_tools_status, tool_search
-  assert.equal(byKind("server-side"), 39); // 34 prior + bridge_attach/wait_for_client/remote_watch/job_poll + saveinstance_bytecode_extract
+  assert.equal(byKind("server-side"), 43); // 40 prior + file_read/file_write/file_list (Epic2)
   assert.equal(byKind("web"), 6); // 4 prior + roblox_charts/asset_info
   assert.equal(byKind("host"), 12); // 10 prior + autoexec_install + host_video_capture (win32)
-  assert.equal(byKind("client-job"), 80); // 74 prior + six FIX-15 loader-backed tools
+  assert.equal(byKind("client-job"), 113); // 98 prior + 15 Epic2 client-job tools (file_* are server-side)
   // Derived startup partition (win32, no client): listed + gated = registered.
   const noClientWin = { platform: "win32", clientPresent: false, present: null };
   const listed = vals.filter((r) => evaluateTool(r, noClientWin).enabled).map((r) => r.tool).sort();
   const startupGated = vals.filter((r) => !evaluateTool(r, noClientWin).enabled).map((r) => r.tool).sort();
-  assert.equal(listed.length, 77, `startup-listed=${listed.join(",")}`);
+  assert.equal(listed.length, 89, `startup-listed=${listed.join(",")}`);
   assert.ok(listed.includes("remote_template"), "remote_template server-side listed pre-connect");
   assert.equal(TOOL_REQUIREMENTS.remote_template.kind, "server-side", "remote_template kind");
   assert.ok(!listed.includes("heap_strings"), "heap_strings client-job hidden pre-connect");
@@ -94,26 +105,28 @@ test("classification counts match verified startup design (77 listed + 63 gated 
   assert.ok(listed.includes("client_alias"), "client_alias server-side listed pre-connect");
   assert.equal(TOOL_REQUIREMENTS.client_alias.kind, "server-side", "client_alias kind");
   assert.ok(listed.includes("reference_graph") && listed.includes("game_brief"), "reference_graph/game_brief server-side listed pre-connect");
-  assert.equal(startupGated.length, 63, `startup-gated=${startupGated.join(",")}`);
+  assert.equal(startupGated.length, 88, `startup-gated=${startupGated.join(",")}`);
   assert.equal(listed.length + startupGated.length, vals.length);
   assert.deepEqual(startupGated, [
     "actors_list",
     "bookmark",
-    "bytecode_constants", "bytecode_disasm", "class_histogram", "click", "connections_of",
+    "bytecode_constants", "bytecode_disasm", "class_histogram", "click", "clipboard_read", "clipboard_write", "compareinstances", "connections_of", "crypt_op",
     "drawing_create", "drawing_list", "drawing_remove", "drawing_update",
     "executor_compile",
+    "fireclickdetector", "fireproximityprompt", "firesignal", "firetouchinterest",
     "flow_recorder",
     "fpscap_get", "fpscap_set",
-    "game_dump", "game_tree_render", "getconnections",
-    "heap_strings", "hidden_props",
+    "function_constants", "function_info", "function_protos",
+    "game_dump", "game_tree_render", "genv_get", "genv_set", "getconnections", "gethui_tree", "getinstances", "getloadedmodules", "getrunnablescripts",
+    "heap_strings", "hidden_props", "http_request", "identifyexecutor",
     "instance_create", "instance_destroy", "instance_find", "instance_properties", "instance_set_properties", "instance_undo",
-    "key_press", "metatable_inspect", "network_fire", "network_list",
+    "key_press", "metatable_inspect", "mouse_button", "mouse_move", "network_fire", "network_list", "nil_instances",
     "registry_find", "registry_table", "remote_events",
     "remote_fire", "remote_inventory", "remote_shadow_events", "remote_shadow_start", "remote_shadow_stop",
-    "remote_spy_start", "remote_spy_stop", "script_analyze",
-    "script_beautify", "script_decompile", "script_grep", "script_outline", "script_provenance", "scripts_harvest",
+    "remote_spy_start", "remote_spy_stop", "replicatesignal", "script_analyze",
+    "script_beautify", "script_decompile", "script_grep", "script_outline", "script_provenance", "script_session_start", "scripts_harvest",
     "search_gc", "services_inventory", "signal_extras", "status_pill",
-    "telemetry", "teleport_queue_clear", "teleport_queue_read", "thread_identity_get", "thread_identity_set", "type_text", "ui_text", "upvalues",
+    "telemetry", "teleport_queue_clear", "teleport_queue_read", "teleport_queue_write", "thread_identity_get", "thread_identity_set", "type_text", "ui_text", "upvalues",
     "ws_close", "ws_connect", "ws_poll", "ws_send",
   ]);
   assert.ok(listed.includes("api_lookup"), "api_lookup server-side listed pre-connect");
@@ -180,13 +193,15 @@ test("classification counts match verified startup design (77 listed + 63 gated 
   const gated = vals.filter((r) => (r.capabilities?.length ?? 0) > 0).map((r) => r.tool).sort();
   assert.deepEqual(gated, [
     "actors_list",
-    "bytecode_constants", "bytecode_disasm", "click", "connections_of",
+    "bytecode_constants", "bytecode_disasm", "click", "clipboard_read", "clipboard_write", "compareinstances", "connections_of", "crypt_op",
     "drawing_create", "drawing_list", "drawing_remove", "drawing_update",
     "executor_compile",
+    "fireclickdetector", "fireproximityprompt", "firesignal", "firetouchinterest",
     "fpscap_get", "fpscap_set",
-    "getconnections", "heap_strings", "hidden_props", "key_press", "metatable_inspect", "registry_find", "registry_table", "remote_events",
-    "remote_spy_start", "remote_spy_stop", "script_analyze",
-    "script_beautify", "script_decompile", "script_grep", "script_outline", "script_provenance", "search_gc", "telemetry", "teleport_queue_clear", "teleport_queue_read", "thread_identity_get", "thread_identity_set", "type_text", "upvalues",
+    "function_constants", "function_info", "function_protos",
+    "genv_get", "genv_set", "getconnections", "gethui_tree", "getinstances", "getloadedmodules", "getrunnablescripts", "heap_strings", "hidden_props", "http_request", "identifyexecutor", "key_press", "metatable_inspect", "mouse_button", "mouse_move", "nil_instances", "registry_find", "registry_table", "remote_events",
+    "remote_spy_start", "remote_spy_stop", "replicatesignal", "script_analyze",
+    "script_beautify", "script_decompile", "script_grep", "script_outline", "script_provenance", "script_session_start", "search_gc", "telemetry", "teleport_queue_clear", "teleport_queue_read", "teleport_queue_write", "thread_identity_get", "thread_identity_set", "type_text", "upvalues",
     "ws_close", "ws_connect", "ws_poll", "ws_send",
   ]);
   // Capability lists verbatim from REQUIRED_FOR_TOOL in src/capabilities.ts.
@@ -478,8 +493,8 @@ test("B5a: destructive tools require static confirmation (refuse-without-dispatc
 // OR queue_on_teleport (loader shadow mirror only) enables listing; the
 // shadow alternative does not prove a native getter or pre-load entries
 // (handler reports source/shadowWrapped/caveat — loader-side labelling).
-// probe.getteleportqueue_typeof has no runner probe, so it is always
-// "not run" here and must enable-by-presence, never count as a pass/fail.
+// Probeless (the former *_typeof probe id had no runner): enabled by
+// presence only, never gated on a probe pass/fail.
 test("teleport_queue_read gate: any-of [getteleportqueue, queue_on_teleport], neither disables", () => {
   const req = TOOL_REQUIREMENTS.teleport_queue_read;
   assert.deepEqual(req.capabilities, [["getteleportqueue", "queue_on_teleport"]]);
@@ -489,4 +504,60 @@ test("teleport_queue_read gate: any-of [getteleportqueue, queue_on_teleport], ne
   assert.equal(evaluateTool(req, { ...WIN_CLIENT, present: { queue_on_teleport: "nil", getteleportqueue: "nil" } }).enabled, false);
   const noProbeRun = evaluateTool(req, { ...WIN_CLIENT, present: { getteleportqueue: "function" }, probeResults: {} });
   assert.equal(noProbeRun.enabled, true, noProbeRun.reasons.join("; "));
+});
+
+// Epic2 (18 tools): file_* are server-side host VFS (always listed, no
+// caps/probes); the 15 client-jobs are capability-gated and hidden
+// pre-connect. Every capability name is scan-verifiable (CATALOG/LEGACY).
+test("Epic2 entries: pinned kinds, capabilities and probes", () => {
+  for (const n of ["file_read", "file_write", "file_list"]) {
+    assert.equal(TOOL_REQUIREMENTS[n]?.kind, "server-side", n);
+    assert.equal(TOOL_REQUIREMENTS[n]?.capabilities, undefined, n);
+    assert.equal(TOOL_REQUIREMENTS[n]?.probes, undefined, n);
+    assert.equal(evaluateTool(TOOL_REQUIREMENTS[n], { platform: "win32", clientPresent: false, present: null }).enabled, true, `${n} listed pre-connect`);
+  }
+  assert.deepEqual(TOOL_REQUIREMENTS.http_request.capabilities, [["request", "http_request", "syn.request"]]);
+  assert.deepEqual(TOOL_REQUIREMENTS.http_request.probes, ["probe.http_bridge_health"]);
+  for (const n of ["firesignal", "fireclickdetector", "fireproximityprompt", "firetouchinterest", "replicatesignal"]) {
+    assert.equal(TOOL_REQUIREMENTS[n]?.kind, "client-job", n);
+    assert.deepEqual(TOOL_REQUIREMENTS[n]?.capabilities, [[n]], n);
+    assert.deepEqual(TOOL_REQUIREMENTS[n]?.probes, ["probe.fire_events_presence"], n);
+  }
+  assert.deepEqual(TOOL_REQUIREMENTS.teleport_queue_write.capabilities, [["queue_on_teleport"]]);
+  assert.equal(TOOL_REQUIREMENTS.teleport_queue_write.probes, undefined);
+  assert.deepEqual(TOOL_REQUIREMENTS.clipboard_write.capabilities, [["setclipboard"]]);
+  assert.equal(TOOL_REQUIREMENTS.clipboard_write.probes, undefined);
+  assert.deepEqual(TOOL_REQUIREMENTS.clipboard_read.capabilities, [["getclipboard", "setclipboard"]]);
+  assert.equal(TOOL_REQUIREMENTS.clipboard_read.probes, undefined);
+  assert.deepEqual(TOOL_REQUIREMENTS.crypt_op.capabilities, [["crypt.encrypt", "crypt.decrypt", "crypt.hash", "crypt.base64encode", "lz4compress"]]);
+  assert.deepEqual(TOOL_REQUIREMENTS.crypt_op.probes, ["probe.crypt_roundtrip", "probe.crypt_hash", "probe.crypt_base64", "probe.lz4_roundtrip"]);
+  assert.deepEqual(TOOL_REQUIREMENTS.getinstances.capabilities, [["getinstances"]]);
+  assert.deepEqual(TOOL_REQUIREMENTS.getinstances.probes, ["probe.throttled_enumeration_presence"]);
+  assert.deepEqual(TOOL_REQUIREMENTS.getloadedmodules.capabilities, [["getloadedmodules"]]);
+  assert.deepEqual(TOOL_REQUIREMENTS.getloadedmodules.probes, ["probe.throttled_enumeration_presence"]);
+  assert.deepEqual(TOOL_REQUIREMENTS.getrunnablescripts.capabilities, [["getrunnablescripts"]]);
+  assert.equal(TOOL_REQUIREMENTS.getrunnablescripts.probes, undefined);
+  assert.deepEqual(TOOL_REQUIREMENTS.compareinstances.capabilities, [["compareinstances"]]);
+  assert.deepEqual(TOOL_REQUIREMENTS.compareinstances.probes, ["probe.cloneref_compareinstances"]);
+  assert.deepEqual(TOOL_REQUIREMENTS.identifyexecutor.capabilities, [["identifyexecutor"]]);
+  assert.deepEqual(TOOL_REQUIREMENTS.identifyexecutor.probes, ["probe.executor_identity"]);
+  for (const n of ["http_request", "firesignal", "crypt_op", "getinstances", "compareinstances", "identifyexecutor"]) {
+    assert.equal(evaluateTool(TOOL_REQUIREMENTS[n], { platform: "win32", clientPresent: false, present: null }).enabled, false, `${n} hidden pre-connect`);
+  }
+});
+
+// G7: the 10 round2 *_typeof probe ids had no runner probe in probes.ts
+// and are removed; entries stay capability-gated and enabled by presence.
+test("G7: former *_typeof entries are probeless capability-gated", () => {
+  for (const n of ["fpscap_get", "fpscap_set", "thread_identity_get", "thread_identity_set", "actors_list", "metatable_inspect", "hidden_props", "teleport_queue_read", "teleport_queue_clear", "script_provenance"]) {
+    assert.equal(TOOL_REQUIREMENTS[n]?.probes, undefined, n);
+    assert.equal(TOOL_REQUIREMENTS[n]?.requireProbePass, undefined, n);
+    assert.ok((TOOL_REQUIREMENTS[n]?.capabilities?.length ?? 0) > 0, `${n} stays capability-gated`);
+  }
+  assert.equal(evaluateTool(TOOL_REQUIREMENTS.fpscap_get, { ...WIN_CLIENT, present: { getfpscap: "function" } }).enabled, true);
+  assert.equal(evaluateTool(TOOL_REQUIREMENTS.fpscap_get, { ...WIN_CLIENT, present: {} }).enabled, false);
+  // requireProbePass is set by no entry (dead path retained in evaluateTool).
+  for (const req of Object.values(TOOL_REQUIREMENTS)) {
+    assert.equal(req.requireProbePass, undefined, req.tool);
+  }
 });

@@ -307,7 +307,7 @@ test("game_profile: ingest/get/search/diff via DI store, honest errors", async (
 
 test("tool count: 128 registered incl. the 3 discover tools + 10 FIX-8 wiring tools", async () => {
   const s = await setup();
-  assert.equal(s.handlers.size, 140);
+  assert.equal(s.handlers.size, 177);
   assert.ok(s.handlers.has("bytecode_disasm"), "bytecode_disasm registered (DECOMPILE)");
   for (const n of ["script_analyze", "bytecode_constants", "game_profile"]) {
     assert.ok(s.handlers.has(n), `${n} registered`);

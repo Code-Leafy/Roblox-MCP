@@ -48,6 +48,10 @@ test("cookbook: at least 6 entries, ids unique and kebab-case", () => {
     "decompile-read",
     "orient-new-game",
     "screenshot-eyes",
+    "long-lived-loop",
+    "rerun-guard",
+    "hook-and-call-original",
+    "find-the-handler",
   ]) {
     assert.ok(ids.includes(id), `cookbook contains ${id}`);
   }
@@ -114,4 +118,38 @@ test("cookbook: findCookbookEntry resolves ids and rejects unknown ones", () => 
     assert.equal(found?.title, entry.title);
   }
   assert.equal(findCookbookEntry("no-such-recipe"), undefined);
+});
+
+// AI-assistance recipes: explicit tool chains (the generic guard above proves
+// every named tool is registered; these pin the intended workflow order).
+test("cookbook: long-lived-loop chains session start/list -> console/genv reads -> stop", () => {
+  const entry = findCookbookEntry("long-lived-loop");
+  assert.ok(entry, "long-lived-loop resolves");
+  assert.deepEqual(entry!.tools, ["script_session_start", "script_session_list", "console_read", "genv_get", "script_session_stop"]);
+  assert.ok(entry!.luau!.includes("__ROBLOX_MCP_SESSIONS"), "luau polls the published session flag");
+  assert.ok(entry!.luau!.includes("flag.stop"), "luau checks the captured stop flag");
+});
+
+test("cookbook: rerun-guard chains list/stop -> genv marker -> start", () => {
+  const entry = findCookbookEntry("rerun-guard");
+  assert.ok(entry, "rerun-guard resolves");
+  assert.deepEqual(entry!.tools, ["script_session_list", "script_session_stop", "genv_get", "genv_set", "script_session_start"]);
+  assert.ok(entry!.luau!.includes("myFeatureStop"), "luau calls the previous install's stop marker");
+});
+
+test("cookbook: hook-and-call-original chains selftest -> execute -> inventory -> console", () => {
+  const entry = findCookbookEntry("hook-and-call-original");
+  assert.ok(entry, "hook-and-call-original resolves");
+  assert.deepEqual(entry!.tools, ["executor_selftest", "executor_execute", "hook_inventory", "console_read"]);
+  assert.ok(entry!.luau!.includes("hookfunction(target, hooked)"), "luau retains the original from hookfunction");
+  assert.ok(entry!.luau!.includes("original(...)"), "wrapper calls the retained original, never the dummy/target");
+});
+
+test("cookbook: find-the-handler chains connections -> info/protos -> decompile -> upvalues -> session fix", () => {
+  const entry = findCookbookEntry("find-the-handler");
+  assert.ok(entry, "find-the-handler resolves");
+  assert.deepEqual(
+    entry!.tools,
+    ["connections_of", "function_info", "function_protos", "script_decompile", "upvalues", "script_session_start"],
+  );
 });
