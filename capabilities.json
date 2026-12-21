@@ -1149,6 +1149,781 @@
         "https://docs.sunc.io/Drawing/",
         "https://getwave.gg/documentation"
       ]
+    },
+    {
+      "canonical": "getgc",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.getgc_typeof",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "getreg",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(getreg)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "filtergc",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.getgc_typeof",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "getscriptfromthread",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(getscriptfromthread)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "getcallingscript",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(getcallingscript)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "isreadonly",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(isreadonly)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "getrawmetatable",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(getrawmetatable)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "setrawmetatable",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(setrawmetatable)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "setreadonly",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(setreadonly)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.getproto",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(debug)=='table' and type(debug.getproto)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.getconstants",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.debug_getconstants_liveness",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.getprotos",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.debug_getprotos_liveness",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.setstack",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(debug)=='table' and type(debug.setstack)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.getconstant",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.debug_getconstants_liveness",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.getupvalue",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(debug)=='table' and type(debug.getupvalue)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.getupvalues",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.upvalues_liveness",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.setupvalue",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(debug)=='table' and type(debug.setupvalue)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.setconstant",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(debug)=='table' and type(debug.setconstant)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.getstack",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(debug)=='table' and type(debug.getstack)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "gethiddenproperty",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(gethiddenproperty)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "sethiddenproperty",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(sethiddenproperty)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "setthreadidentity",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(setthreadidentity)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "getthreadidentity",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(getthreadidentity)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "isscriptable",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(isscriptable)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "setscriptable",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(setscriptable)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "replicatesignal",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(replicatesignal)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "getconnections",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.getconnections_typeof",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "getrenderproperty",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(getrenderproperty)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "setrenderproperty",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(setrenderproperty)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "getcallbackvalue",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(getcallbackvalue)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "clonefunction",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(clonefunction)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "restorefunction",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(restorefunction)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "islclosure",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(islclosure)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "iscclosure",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.newcclosure_iscclosure",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "getfunctionhash",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(getfunctionhash)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "WebSocket.connect",
+      "aliases": [],
+      "namespaces": [
+        "WebSocket"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.websocket_connect_typeof",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "cache.invalidate",
+      "aliases": [],
+      "namespaces": [
+        "cache"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(cache)=='table' and type(cache.invalidate)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "cache.iscached",
+      "aliases": [],
+      "namespaces": [
+        "cache"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(cache)=='table' and type(cache.iscached)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "cache.replace",
+      "aliases": [],
+      "namespaces": [
+        "cache"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(cache)=='table' and type(cache.replace)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "rconsoleclear",
+      "aliases": [
+        "consoleclear"
+      ],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(rconsoleclear)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "rconsolecreate",
+      "aliases": [
+        "consolecreate"
+      ],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(rconsolecreate)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "rconsoledestroy",
+      "aliases": [
+        "consoledestroy"
+      ],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(rconsoledestroy)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "rconsoleinput",
+      "aliases": [
+        "consoleinput"
+      ],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(rconsoleinput)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "rconsoleprint",
+      "aliases": [
+        "consoleprint"
+      ],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(rconsoleprint)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "rconsolesettitle",
+      "aliases": [
+        "consolesettitle",
+        "rconsolename"
+      ],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(rconsolesettitle)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "debug.getinfo",
+      "aliases": [],
+      "namespaces": [
+        "debug"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "probe.debug_getinfo_liveness",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "dofile",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(dofile)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "isrbxactive",
+      "aliases": [
+        "isgameactive"
+      ],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(isrbxactive)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "mouse2press",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(mouse2press)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "mouse2release",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(mouse2release)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "setrbxclipboard",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(setrbxclipboard)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "messagebox",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(messagebox)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "setfpscap",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(setfpscap)=='function'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "Drawing",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(Drawing)=='table'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "Drawing.Fonts",
+      "aliases": [],
+      "namespaces": [
+        "Drawing"
+      ],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(Drawing)=='table' and type(Drawing.Fonts)=='table'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
+    },
+    {
+      "canonical": "WebSocket",
+      "aliases": [],
+      "namespaces": [],
+      "signature": "UNKNOWN - no documented signature found",
+      "probe": "return type(WebSocket)=='table'",
+      "fallback": "none documented; presence in loader CATALOG scan only",
+      "confidence": "medium",
+      "verified": false,
+      "sources": [
+        "roblox/loader.lua CATALOG"
+      ]
     }
   ]
 }
