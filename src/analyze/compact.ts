@@ -5,7 +5,8 @@
 //   n  = node name (string, always present; "" when missing/invalid)
 //   c  = className (omitted when absent/empty)
 //   kids = child CompactNode[] (omitted when empty)
-//   path/attributes/tags/childCount are deliberately dropped: paths are a
+//   p  = source path (omitted unless opts.includePath; see compactTree)
+//   attributes/tags/childCount are deliberately dropped: paths are a
 //   redundant prefix in a nested tree and the other fields are not needed
 //   for a structural digest. Sibling order is preserved; every node is
 //   visited (no silent truncation — callers paginate upstream).
@@ -18,7 +19,20 @@
 export interface CompactNode {
   n: string;
   c?: string;
+  /** Source path, present only when compactTree ran with includePath. */
+  p?: string;
   kids?: CompactNode[];
+}
+
+export interface CompactTreeOptions {
+  /**
+   * Preserve each node's source `path` as `p`. Default false keeps the
+   * compact-v1 digest path-free (paths are reconstructable from nesting,
+   * except duplicate sibling names, where a preserved path avoids an
+   * instance_find/instance_properties refetch by name). Opt-in only:
+   * existing shape:"compact" callers get byte-identical output.
+   */
+  includePath?: boolean;
 }
 
 export interface CompactTree {
@@ -31,6 +45,8 @@ export interface CompactTree {
 export interface ExpandedNode {
   name: string;
   className?: string;
+  /** Present only when the compact node carried a preserved path (`p`). */
+  path?: string;
   children: ExpandedNode[];
 }
 
@@ -66,7 +82,8 @@ function emptyTree(): CompactTree {
 }
 
 /** Normalize a treeRender-shaped payload into short-key nodes + a class histogram. */
-export function compactTree(tree: unknown): CompactTree {
+export function compactTree(tree: unknown, opts?: CompactTreeOptions): CompactTree {
+  const includePath = opts?.includePath === true;
   if (!isRecord(tree)) return emptyTree();
   try {
     let nodeCount = 0;
@@ -88,6 +105,10 @@ export function compactTree(tree: unknown): CompactTree {
         }
         const out: CompactNode = { n: name };
         if (className !== undefined) out.c = className;
+        if (includePath) {
+          const path = safeString(rec.path);
+          if (path !== undefined) out.p = path;
+        }
         if (Array.isArray(rec.children)) {
           const kids: CompactNode[] = [];
           for (const child of rec.children as unknown[]) kids.push(walk(child));
@@ -119,6 +140,8 @@ export function expandCompact(compact: unknown): ExpandedNode {
       const className = safeString(raw.c);
       const out: ExpandedNode = { name, children: [] };
       if (className !== undefined) out.className = className;
+      const path = safeString(raw.p) ?? safeString(raw.path);
+      if (path !== undefined) out.path = path;
       if (Array.isArray(raw.kids)) {
         ancestors.add(raw);
         try {

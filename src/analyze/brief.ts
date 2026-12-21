@@ -153,6 +153,7 @@ function buildBriefInner(raw: unknown): Brief {
     }
   }
   topRemotes.sort((a, b) => b.calls - a.calls || cmpStr(a.name, b.name));
+  const topRemotesTotal = topRemotes.length;
   const topRemotesTop = topRemotes.slice(0, 10);
 
   const entryPoints: BriefEntryPoint[] = [];
@@ -165,6 +166,7 @@ function buildBriefInner(raw: unknown): Brief {
     }
   }
   entryPoints.sort((a, b) => b.inbound - a.inbound || cmpStr(a.path, b.path));
+  const entryPointsTotal = entryPoints.length;
   const entryPointsTop = entryPoints.slice(0, 10);
 
   // Coverage summary (sanitized copy).
@@ -271,6 +273,12 @@ function buildBriefInner(raw: unknown): Brief {
   if (hints.length > 0) caveats.push(`obfuscation hints present (${hints.length})`);
   if (topRemotesTop.length === 0 && counts.remotes > 0) caveats.push("remote call volumes unavailable");
   if (entryPointsTop.length === 0 && counts.scripts > 0) caveats.push("entry points unavailable");
+  if (topRemotesTotal > topRemotesTop.length) {
+    caveats.push(`top remotes truncated: showing ${topRemotesTop.length} of ${topRemotesTotal}`);
+  }
+  if (entryPointsTotal > entryPointsTop.length) {
+    caveats.push(`entry points truncated: showing ${entryPointsTop.length} of ${entryPointsTotal}`);
+  }
 
   return {
     title,

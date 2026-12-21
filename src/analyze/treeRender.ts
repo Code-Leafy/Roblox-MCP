@@ -399,10 +399,13 @@ function renderTreeInner(
     typeof foldThresholdRaw === "number" && Number.isFinite(foldThresholdRaw)
       ? Math.floor(foldThresholdRaw)
       : DEFAULT_FOLD_THRESHOLD;
-  const textIndentSize =
+  // Indent is a budget like the others above: clamp it so a huge value
+  // cannot blow the char budget via lines/markers (or throw in repeat()).
+  const indentRaw =
     typeof opts.indent === "number" && Number.isFinite(opts.indent) && opts.indent >= 0
-      ? Math.floor(opts.indent)
-      : 2;
+      ? opts.indent
+      : undefined;
+  const textIndentSize = clampBudget(indentRaw, 2, 0, 8);
 
   const optSort: TreeSortMode = SORT_MODES.includes(
     (opts.sort ?? opts.sortMode) as TreeSortMode,
@@ -763,9 +766,9 @@ function renderTreeInner(
       : e.relDepth;
     const indent = " ".repeat(textIndentSize * units);
     if (e.isRootEntry) {
-      return `${indent}${e.node.className} ${JSON.stringify(truncName(e.node.name))} ×${e.node.direct}${e.collapsed ? " …" : ""}`;
+      return `${indent}${truncName(e.node.className)} ${JSON.stringify(truncName(e.node.name))} ×${e.node.direct}${e.collapsed ? " …" : ""}`;
     }
-    let line = `${indent}${e.node.className} ${JSON.stringify(truncName(e.node.name))}`;
+    let line = `${indent}${truncName(e.node.className)} ${JSON.stringify(truncName(e.node.name))}`;
     if (includeAttributes) {
       const a = attrsString(e.node);
       if (a) line += ` ${a}`;
@@ -786,14 +789,14 @@ function renderTreeInner(
       const kind =
         root.className === "DataModel" || root.logicalPath === "game"
           ? "DataModel"
-          : root.className;
+          : truncName(root.className);
       return `## \`${label}\` — ${kind} ×${e.node.direct}${e.collapsed ? " …" : ""}`;
     }
     const units = effectiveCursorMode
       ? Math.max(0, e.relDepth - pageBaseDepth)
       : Math.max(0, e.relDepth - 1);
     const indent = "  ".repeat(units);
-    let line = `${indent}- \`${e.node.className}\` ${JSON.stringify(truncName(e.node.name))} ×${e.node.direct}`;
+    let line = `${indent}- \`${truncName(e.node.className)}\` ${JSON.stringify(truncName(e.node.name))} ×${e.node.direct}`;
     if (e.showSigma) line += ` Σ${e.descendants}${e.belowTruncated ? "+" : ""}`;
     if (includeAttributes) {
       const a = attrsString(e.node);
