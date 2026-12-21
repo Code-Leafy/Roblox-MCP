@@ -74,7 +74,7 @@ import {
   extractSaveinstanceBytecode as extractSaveinstanceBytecodeDefault,
   type BytecodeExtractResult,
 } from "./host/saveinstanceBytecode.js";
-import { worldToScreen as projectWorldToScreen, type CameraCFrameLike, type Vec3Like } from "./analyze/projection.js";
+import { screenToWorldRay, worldToScreen as projectWorldToScreen, type CameraCFrameLike, type Vec3Like } from "./analyze/projection.js";
 import { harvestScripts, type HarvestDeps, type HarvestManifest } from "./multi/harvest.js";
 import { lookupClass, lookupMember, searchApi } from "./analyze/apiCatalog.js";
 import { summarizeFlow } from "./analyze/flowSummary.js";
@@ -192,6 +192,13 @@ export interface ScriptCorpusLike {
 }
 
 /** Additive third parameter for registerTools; every field is optional. */
+/** Structural VirtualFS subset for file_read/file_write/file_list (real VirtualFS satisfies it). */
+export interface FileVfsLike {
+  readfile(filePath: string): Promise<string>;
+  writefile(filePath: string, contents: string): Promise<void>;
+  listfiles(folderPath?: string): Promise<string[]>;
+}
+
 export interface RegisterToolsDeps {
   host?: HostDeps;
   web?: WebDeps;
@@ -243,6 +250,10 @@ export interface RegisterToolsDeps {
   saveinstanceVfs?: WriteVfsLike;
   /** Root dir for the default exports VirtualFS (default ".roblox-mcp"; exports land under exports/). */
   exportsStoreDir?: string;
+  /** VirtualFS override for file_read/file_write/file_list (tests); default resolves the bridge's own /fs sandbox. */
+  vfs?: FileVfsLike;
+  /** Per-client VirtualFS resolver for file_* tools (tests); default uses the bridge's per-client /fs sandbox when available. */
+  vfsForClient?: (clientKey: string | null) => FileVfsLike;
   /** Injectable saveinstance locate step (tests); default locateSaveinstanceExport. */
   locateSaveinstance?: (opts: LocateOptions) => Promise<LocateResult>;
   /** Injectable saveinstance retrieve step (tests); default retrieveSaveinstanceExport. */
@@ -632,6 +643,25 @@ export const LOADER_JOB_KINDS: string[] = [
   // soft-fails without hookmetamethod/getnamecallmethod; bookmarks are pure Luau.
   "flow_start", "flow_events", "flow_stop",
   "bookmark_save", "bookmark_list", "bookmark_goto", "bookmark_delete",
+  // ai-assistance Wave 1-3 loader handlers (job kind == tool name).
+  "mouse_move", "mouse_button", "players_snapshot", "workspace_raycast",
+  "function_info", "function_constants", "function_protos",
+  "genv_get", "genv_set", "script_session_start", "script_session_stop",
+  "script_session_list", "hook_inventory",
+  // Dedicated loader handlers whose tools dispatch under a different name
+  // (network_list/network_fire/script_grep/registry_table/connections_of/
+  // upvalues), plus the two HANDLERS alias keys (loader.lua:
+  // HANDLERS.executor_execute = HANDLERS.execute and
+  // HANDLERS.get_upvalues = HANDLERS.upvalues) — both are real dispatchable
+  // kinds, so job_start accepts them too.
+  "network_list", "network_fire", "script_grep", "registry_table",
+  "connections_of", "upvalues", "executor_execute", "get_upvalues",
+  // Epic2 Audit-A loader handlers (job kind == tool name). file_read/
+  // file_write/file_list are server-side VFS tools, NOT loader kinds.
+  "http_request", "firesignal", "fireclickdetector", "fireproximityprompt",
+  "firetouchinterest", "replicatesignal", "teleport_queue_write",
+  "clipboard_read", "clipboard_write", "crypt_op", "getinstances",
+  "getloadedmodules", "getrunnablescripts", "compareinstances", "identifyexecutor",
 ];
 export const LOADER_JOB_KIND_SET = new Set(LOADER_JOB_KINDS);
 
@@ -919,6 +949,32 @@ function dumpShrinkGeneric(v: unknown): unknown {
   if (typeof v === "string" && v.length > 2000) return `${v.slice(0, 200)}… (${v.length} chars)`;
   return v;
 }
+// executor_execute result shaping: the loader serializes returned strings
+// up to 20M chars, so one execute result can flood the MCP response
+// (~5M tokens). Conservative tools-side bound: individual strings over
+// the cap are cut with an honest marker, keys named logs/error pass
+// through untouched at any depth (logs-array semantics and error paths
+// stay verbatim), and under-cap bodies are returned unchanged.
+const EXECUTE_RESULT_STRING_CAP = 200_000;
+function boundExecuteResultStrings(v: unknown, state: { truncated: boolean; originalChars: number }): unknown {
+  if (typeof v === "string") {
+    if (v.length > EXECUTE_RESULT_STRING_CAP) {
+      state.truncated = true;
+      state.originalChars = Math.max(state.originalChars, v.length);
+      return `${v.slice(0, EXECUTE_RESULT_STRING_CAP)}…[truncated by executor_execute: original ${v.length} chars]`;
+    }
+    return v;
+  }
+  if (Array.isArray(v)) return v.map((x) => boundExecuteResultStrings(x, state));
+  if (v !== null && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+      out[k] = k === "logs" || k === "error" ? val : boundExecuteResultStrings(val, state);
+    }
+    return out;
+  }
+  return v;
+}
 function dumpShrinkRemotes(v: unknown): unknown {
   if (v !== null && typeof v === "object" && !Array.isArray(v)) {
     const r = v as Record<string, unknown>;
@@ -1041,6 +1097,46 @@ const REQUIRED: Record<string, string[]> = {
   // the loader soft-fails honestly when hooks/HRP are unavailable.
   flow_recorder: [],
   bookmark: [],
+  // ai-assistance tools: gates verbatim from each loader handler's internal
+  // capability check (nil_instances -> getnilinstances, gethui_tree's default
+  // root -> gethui, genv_* -> getgenv, session start -> loadstring exactly
+  // like executor_compile, function_* -> the debug.* inspector it calls).
+  // stop/list need no loadstring in the loader, so they stay usable
+  // scan-exists.
+  // players_snapshot/workspace_raycast/hook_inventory/module_dump/modules_list/
+  // gui_buttons/script_session_stop/script_session_list need only the
+  // DataModel and stay ungated (no entry here, like instance_tree).
+  nil_instances: ["getnilinstances"],
+  gethui_tree: ["gethui"],
+  function_info: ["debug.getinfo", "getinfo"],
+  function_constants: ["debug.getconstants", "debug.getconstant"],
+  function_protos: ["debug.getprotos"],
+  genv_get: ["getgenv"],
+  genv_set: ["getgenv"],
+  script_session_start: ["loadstring"],
+  mouse_move: ["VirtualInputManager", "mousemoveabs", "mousemoverel"],
+  mouse_button: ["VirtualInputManager", "mouse1press", "mouse2press", "mouse1click", "mouse2click"],
+  // Epic2 Audit-A tools: gates mirror TOOL_REQUIREMENTS capabilities (the
+  // loader handlers' own checks). The loader additionally falls back for
+  // a few (http_request: syn.http_request + bridge polyfill; getinstances
+  // family/compareinstances: descendant/identity walks) — the scan gate
+  // above stays the dispatch gate, so those fallbacks are reachable only
+  // once the gated name is scanned.
+  http_request: ["request", "http_request", "syn.request"],
+  firesignal: ["firesignal"],
+  fireclickdetector: ["fireclickdetector"],
+  fireproximityprompt: ["fireproximityprompt"],
+  firetouchinterest: ["firetouchinterest"],
+  replicatesignal: ["replicatesignal"],
+  teleport_queue_write: ["queue_on_teleport"],
+  clipboard_write: ["setclipboard"],
+  clipboard_read: ["getclipboard", "setclipboard"],
+  crypt_op: ["crypt.encrypt", "crypt.decrypt", "crypt.hash", "crypt.base64encode", "lz4compress"],
+  getinstances: ["getinstances"],
+  getloadedmodules: ["getloadedmodules"],
+  getrunnablescripts: ["getrunnablescripts"],
+  compareinstances: ["compareinstances"],
+  identifyexecutor: ["identifyexecutor"],
 };
 
 type BridgeLike = {
@@ -1329,6 +1425,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   const capabilitiesByClient: Map<string, CapabilityReport> = deps.capabilitiesByClient ?? new Map<string, CapabilityReport>();
   const bridgeLike = bridge as unknown as BridgeLike;
   const toolDescriptions = new Map<string, string>();
+  const toolParams = new Map<string, string[]>();
   const rateLimiter = new ClientRateLimiter();
   function summarizeToolResult(result: ToolResult): { ok: boolean; code: string | null } {
     let ok = result.isError !== true;
@@ -1381,6 +1478,23 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   function regTool<C, H>(name: string, cfg: C, handler: H): RegisteredToolHandle {
     const desc = (cfg as { description?: unknown } | null)?.description;
     if (typeof desc === "string") toolDescriptions.set(name, desc);
+    // Param names for tool_search hits: inputSchema keys. Only a genuine
+    // ZodObject schema is unwrapped via .shape (zod markers present, the
+    // schema itself non-plain, and .shape a plain object): a plain-literal
+    // schema may legitimately declare a `shape` parameter (instance_tree,
+    // game_profile), whose schema keys (def/type/unwrap) are not params.
+    const rawSchema = (cfg as { inputSchema?: unknown } | null)?.inputSchema;
+    const isPlainObj = (v: unknown): v is Record<string, unknown> => {
+      if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
+      const proto = Object.getPrototypeOf(v) as unknown;
+      return proto === Object.prototype || proto === null;
+    };
+    const zodMarked = rawSchema !== null && typeof rawSchema === "object" && ("_zod" in rawSchema || "_def" in rawSchema);
+    const unwrapped = zodMarked && !isPlainObj(rawSchema) && "shape" in rawSchema
+      ? (rawSchema as { shape?: unknown }).shape
+      : undefined;
+    const shape: unknown = unwrapped !== undefined && isPlainObj(unwrapped) ? unwrapped : rawSchema;
+    toolParams.set(name, isPlainObj(shape) ? Object.keys(shape) : []);
     const toolTier = tierForTool(name);
     const wrappedHandler = async (...callArgs: unknown[]): Promise<ToolResult> => {
       const startedAt = Date.now();
@@ -2096,7 +2210,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("executor_execute", {
-    description: "Execute Lua code in the connected Roblox client via the loader. Optional preflight_ (warn default | block | off): static scan for documented destructive patterns (game:Destroy, os.exit, loadstring of a remote URL/HttpGet, service :Remove(), mass descendant Destroy/Remove, Kick/Ban, Shutdown); block refuses before dispatch with code preflight_blocked, warn dispatches and adds preflightWarnings. Optional diff:true takes a snapshot before and after execution and returns the snapshot_diff result as `diff` (snapshot failures degrade to diff:{error} while the execute result still returns). Optional rollback:true snapshots before/after, diffs, then reverts (added instances destroyed deepest-first under the snapshot root, changed scalar props restored; attempted even when execute errored) and returns rollback:{reverted:{destroyed,restored,skipped},errors,diff:{changeCount,beforeId,afterId}} (snapshot/diff failures degrade to rollback:{error}). Result always carries elapsedMs (main dispatch); on error a matched errorHint ({category,hint}) is added. Optional enrich:true adds memoryDeltaKb from gcinfo() jobs before/after when gcinfo is scanned present (failures omit the field with enrichNote). Result body also carries additive apiWarnings (catalog API-typo guard over args.code) only when non-empty; preflight block/warn behavior is unchanged.",
+    description: "Execute Lua via loader in connected client. preflight_ warn(def)|block|off scans destructive patterns (game:Destroy, os.exit, remote loadstring/HttpGet, service :Remove(), mass Destroy/Remove, Kick/Ban, Shutdown): block→preflight_blocked pre-dispatch; warn hits need confirm:true, add preflightWarnings. diff:true→diff from pre/post snapshots (fail→diff:{error}, result kept). rollback:true→snapshots/diff then revert (added destroyed deepest-first; scalar props restored; even on error): rollback:{reverted:{destroyed,restored,skipped},errors,diff:{changeCount,beforeId,afterId}} (fail→rollback:{error}). elapsedMs always; errorHint{category,hint} on matched error. enrich:true→memoryDeltaKb via gcinfo() pre/post if scanned (fail→omit+enrichNote). apiWarnings only if non-empty. Strings >200000 chars truncated (valueTruncated/valueTruncatedOriginalChars); logs/error untouched.",
     inputSchema: { code: z.string(), timeoutMs: num, client: str, broadcast: z.boolean().optional(), preflight_: z.enum(["warn", "block", "off"]).optional(), preflight: z.enum(["warn", "block", "off"]).optional(), diff: z.boolean().optional(), enrich: z.boolean().optional(), rollback: z.boolean().optional(), confirm: z.boolean().optional() },
   }, async (args: Args) => {
     const mode = (typeof args.preflight_ === "string" ? args.preflight_ : typeof args.preflight === "string" ? args.preflight : "warn") as "warn" | "block" | "off";
@@ -2196,15 +2310,22 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       const apiWarnings = guardApiUsage(args.code);
       if (apiWarnings.length > 0) body = { ...body, apiWarnings };
     }
+    // Bound huge returned strings (loader allows 20M-char strings); logs
+    // and error pass through untouched, under-cap bodies are unchanged.
+    const boundState = { truncated: false, originalChars: 0 };
+    const boundedBody = boundExecuteResultStrings(body, boundState) as Record<string, unknown>;
+    const shapedBody: Record<string, unknown> = boundState.truncated
+      ? { ...boundedBody, valueTruncated: true, valueTruncatedOriginalChars: boundState.originalChars }
+      : body;
     if (!wantDiff && !wantRollback) {
-      return textResult(body, result.isError === true);
+      return textResult(shapedBody, result.isError === true);
     }
     if (!beforeSnap || !beforeSnap.ok) {
       const errMsg = beforeSnap?.error ?? "before snapshot failed";
       const extra: Record<string, unknown> = {};
       if (wantDiff) extra.diff = { error: errMsg };
       if (wantRollback) extra.rollback = { error: errMsg };
-      return textResult({ ...body, ...extra }, result.isError === true);
+      return textResult({ ...shapedBody, ...extra }, result.isError === true);
     }
     const afterSnap = await captureSnapshot({ depth: 3, maxNodes: 5000, withProps: true }, timeoutMs, clientOf(args), { respectCache: false });
     if (!afterSnap.ok) {
@@ -2212,7 +2333,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       const extra: Record<string, unknown> = {};
       if (wantDiff) extra.diff = { error: errMsg, beforeId: beforeSnap.id ?? null };
       if (wantRollback) extra.rollback = { error: errMsg };
-      return textResult({ ...body, ...extra }, result.isError === true);
+      return textResult({ ...shapedBody, ...extra }, result.isError === true);
     }
     const allChanges = diffJson(beforeSnap.value ?? null, afterSnap.value ?? null);
     const changes = allChanges.slice(0, 100000);
@@ -2227,7 +2348,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       truncated: allChanges.length > changes.length,
     };
     if (!wantRollback) {
-      return textResult({ ...body, diff: diffField }, result.isError === true);
+      return textResult({ ...shapedBody, diff: diffField }, result.isError === true);
     }
     // Rollback revert runs even when the execute dispatch errored (partial
     // changes may already have landed); per-item failures are collected.
@@ -2243,7 +2364,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       errors: revert.errors,
       diff: { changeCount: allChanges.length, beforeId: beforeSnap.id ?? null, afterId: afterSnap.id ?? null },
     };
-    return textResult({ ...body, ...(wantDiff ? { diff: diffField } : {}), rollback: rollbackField }, result.isError === true);
+    return textResult({ ...shapedBody, ...(wantDiff ? { diff: diffField } : {}), rollback: rollbackField }, result.isError === true);
   });
 
   regTool("executor_compile", {
@@ -2342,8 +2463,8 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("instance_tree", {
-    description: "Get a bounded instance tree from the game (root path, depth/child caps). Repeat calls with same effective client+args+scanVersion within the tree-cache TTL (10s) are served from the result cache (cache:\"hit\"); mutations and teleport/server_hop success clear the cache. shape:\"compact\" returns the compactTree digest (compact-v1 short-key nodes + class histogram) instead of the full tree.",
-    inputSchema: { root: str, path: str, maxDepth: num, maxChildren: num, timeoutMs: num, client: str, shape: z.enum(["compact"]).optional() },
+    description: "Get a bounded instance tree from the game (root path, depth/child caps). Repeat calls with same effective client+args+scanVersion within the tree-cache TTL (10s) are served from the result cache (cache:\"hit\"); mutations and teleport/server_hop success clear the cache. shape:\"compact\" returns the compactTree digest (compact-v1 short-key nodes + class histogram) instead of the full tree; shape:\"compact-path\" additionally preserves each node's source path as `p` (avoids a by-name instance_find/instance_properties refetch when sibling names repeat).",
+    inputSchema: { root: str, path: str, maxDepth: num, maxChildren: num, timeoutMs: num, client: str, shape: z.enum(["compact", "compact-path"]).optional() },
   }, async (a: Args) => {
     const g = gate(REQUIRED["instance_tree"] ?? [], bridge.getCapabilities(), { toolName: "instance_tree", clientKey: bridge.clientStatus().clientKey });
     if (!g.ok) return textResult({ ok: false, error: g.message ?? "capability gate blocked dispatch", code: "capability_gate_blocked" }, true);
@@ -2353,11 +2474,13 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     const payload = stripTimeout(a);
     delete payload.shape;
     if (typeof a.maxDepth === "number") { payload.depth = a.maxDepth; delete payload.maxDepth; }
-    const compactShape = a.shape === "compact";
+    const compactShape = a.shape === "compact" || a.shape === "compact-path";
+    const compactPathShape = a.shape === "compact-path";
     const timeoutMs = typeof a.timeoutMs === "number" ? a.timeoutMs : 30_000;
     const client = clientOf(a);
     const key = cacheKeyFor("instance_tree", effectiveClientKey(a), payload, scanVersionOfClient(a));
-    const shapeValue = (value: unknown): unknown => compactShape ? compactTree(value) : value;
+    const shapeValue = (value: unknown): unknown =>
+      compactPathShape ? compactTree(value, { includePath: true }) : compactShape ? compactTree(value) : value;
     const hit = cache.get(key) as { value?: unknown; logs?: unknown } | undefined;
     if (hit !== undefined) {
       const echo = treeEcho(hit.value);
@@ -2616,24 +2739,47 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   }
 
   regTool("game_tree_render", {
-    description: "Fetch an instance_tree job from the client and render it server-side as budgeted text/markdown (renderTree). Pass cursor from a previous truncated result to fetch the next page; render budgets are clamped by the renderer.",
+    description: "Fetch an instance_tree job once (loader cap 10000 nodes) and render server-side as budgeted text/markdown (renderTree); pass cursor for the next page — pages reuse the cached tree (instance_tree cache, 10s TTL) instead of refetching. Render budgets clamped by the renderer.",
     inputSchema: { rootPath: str, path: str, root: str, maxDepth: num, maxNodes: num, maxChars: num, cursor: str, format: str, timeoutMs: num, client: str },
   }, async (a: Args) => {
     const g = gate([], bridge.getCapabilities());
     if (!g.ok) return errResult(g.message ?? "no scan");
-    const payload: Args = {};
     const rootPath = typeof a.rootPath === "string" ? a.rootPath : typeof a.path === "string" ? a.path : typeof a.root === "string" ? a.root : undefined;
+    // Fetch payload carries only the effective root/depth: cursor, format,
+    // maxChars and the render-node budget are render-side, so every page
+    // of one logical tree shares a single instance_tree result-cache entry
+    // (same cache, key and 10s TTL as instance_tree; the existing
+    // mutation/teleport cache-clear paths invalidate it wholesale). The
+    // explicit maxNodes caps the one fetch at the loader's 10000-node
+    // bound (67 render pages at the 150-node default); it stays out of
+    // the cache key because instance_tree entries carry no maxNodes key
+    // (the loader defaults it to 10000), keeping both tools on the same
+    // effective fetch.
+    const payload: Args = {};
     if (rootPath !== undefined) payload.path = rootPath;
     if (typeof a.maxDepth === "number") payload.depth = a.maxDepth;
-    if (typeof a.maxNodes === "number") payload.maxNodes = a.maxNodes;
+    payload.maxNodes = 10000;
+    const cachePayload: Args = { ...payload };
+    delete cachePayload.maxNodes;
+    const key = cacheKeyFor("instance_tree", effectiveClientKey(a), cachePayload, scanVersionOfClient(a));
     const timeoutMs = typeof a.timeoutMs === "number" ? a.timeoutMs : 30_000;
-    let r: Awaited<ReturnType<typeof submitTargeted>>;
-    try {
-      r = await submitTargeted("instance_tree", payload, timeoutMs, clientOf(a));
-    } catch (e) { return routeErrorResult(e); }
-    if (!r.ok) return textResult({ ok: false, error: r.error ?? "job failed", value: r.value ?? null, logs: r.logs }, true);
+    let treeValue: unknown;
+    let cacheHit = false;
+    const hit = cache.get(key) as { value?: unknown; logs?: unknown } | undefined;
+    if (hit !== undefined) {
+      treeValue = hit.value ?? null;
+      cacheHit = true;
+    } else {
+      let r: Awaited<ReturnType<typeof submitTargeted>>;
+      try {
+        r = await submitTargeted("instance_tree", payload, timeoutMs, clientOf(a));
+      } catch (e) { return routeErrorResult(e); }
+      if (!r.ok) return textResult({ ok: false, error: r.error ?? "job failed", value: r.value ?? null, logs: r.logs }, true);
+      treeValue = r.value ?? null;
+      cache.set(key, { value: treeValue, logs: r.logs }, { ttlMs: TREE_CACHE_TTL_MS });
+    }
     const format: TreeFormat = a.format === "markdown" ? "markdown" : "text";
-    const rendered = renderTree(r.value, {
+    const rendered = renderTree(treeValue, {
       format,
       ...(typeof a.maxDepth === "number" ? { maxDepth: a.maxDepth } : {}),
       ...(typeof a.maxNodes === "number" ? { maxNodes: a.maxNodes } : {}),
@@ -2644,6 +2790,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       ok: true, output: rendered.output, rendered: rendered.output, text: rendered.output,
       truncated: rendered.truncated, nextCursor: rendered.nextCursor ?? null,
       format: rendered.format, stats: rendered.stats, warnings: rendered.warnings,
+      ...(cacheHit ? { cache: "hit" } : {}),
     });
   });
 
@@ -2842,8 +2989,8 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("script_decompile", {
-    description: "Decompile a script (requires decompile/getscriptbytecode in scan). Loader returns a paged slice {source,totalLength,truncated,offset,nextOffset} (<=2000 effective chars); pass offset/limit to page through large sources and follow nextOffset while truncated. Repeat calls for the same client+target are served from the result cache (cache:\"hit\").",
-    inputSchema: { script: str, name: str, instancePath: str, path: str, target: str, offset: num, limit: num, timeoutMs: num, client: str },
+    description: "Decompile a script (requires decompile/getscriptbytecode in scan). Without offset, the tools layer auto-pages the loader (190k-char chunks, up to 5M chars assembled; paged/pages in the result) mirroring totalLength/truncated/nextOffset; with explicit offset/limit it returns that single loader slice (loader default limit 8000, clamped to 200000) — follow nextOffset while truncated. functionHandle (or handle=\"fn_...\" from connections_of/search_gc/function_protos) decompiles that closure via the executor's decompile(fn) instead of a script instance; many executors only decompile instances, so a closure failure returns the loader's typed error rather than fabricated source. Repeat calls for the same client+target are served from the result cache (cache:\"hit\").",
+    inputSchema: { script: str, name: str, instancePath: str, path: str, target: str, functionHandle: str, handle: str, offset: num, limit: num, timeoutMs: num, client: str },
   }, async (a: Args) => {
     const g = gate(REQUIRED["script_decompile"] ?? [], bridge.getCapabilities(), { toolName: "script_decompile", clientKey: bridge.clientStatus().clientKey });
     if (!g.ok) return errResult(g.message ?? "capability gate blocked dispatch", "capability_gate_blocked");
@@ -3057,13 +3204,45 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   }
 
   regTool("screenshot", {
-    description: "Capture a screenshot, executor-first with host fallback: if the capability scan shows a real capture API (screenshot/takescreenshot/takesscreenshot) it dispatches the executor screenshot job (job errors are returned as-is); otherwise — including no scan/client or setclipboard-only (a clipboard write never selects the executor path) — it captures the foreground/first Roblox window via the host (win32). The capture source is implicit by path.",
+    description: "Capture a screenshot, executor-first with host fallback: if the capability scan shows a real capture API (screenshot/takescreenshot/takesscreenshot) it dispatches the executor screenshot job (job errors are returned as-is, never a silent host fallback) and reshapes the normalized loader result {base64,dataBase64,mimeType,width?,height?} like the host path: an image block plus a JSON text block {ok,base64,dataBase64,mimeType,width?,height?,value,source:\"executor\",id} so screenshot_diff consumers work unchanged; otherwise — including no scan/client or setclipboard-only (a clipboard write never selects the executor path) — it captures the foreground/first Roblox window via the host (win32).",
     inputSchema: { timeoutMs: num },
   }, async (a: Args) => {
     // Route by scan presence, mirroring gate() normalization (case-insensitive
     // keys, nil/undefined/"" values absent, via REQUIRED.screenshot).
     if (gate(REQUIRED["screenshot"] ?? [], bridge.getCapabilities()).ok) {
-      return jobTool("screenshot", "screenshot", {}, typeof a.timeoutMs === "number" ? a.timeoutMs : 30_000);
+      const timeoutMs = typeof a.timeoutMs === "number" ? a.timeoutMs : 30_000;
+      let r: Awaited<ReturnType<typeof submitTargeted>>;
+      try { r = await submitTargeted("screenshot", {}, timeoutMs, clientOf(a)); }
+      catch (e) { return routeErrorResult(e); }
+      if (!r.ok) return textResult({ ok: false, error: r.error ?? "job failed", value: r.value ?? null, ...(r.logs ? { logs: r.logs } : {}) }, true);
+      const rec = (r.value !== null && typeof r.value === "object" && !Array.isArray(r.value)) ? r.value as Record<string, unknown> : null;
+      const b64 = rec && typeof rec.base64 === "string" && rec.base64 ? rec.base64
+        : rec && typeof rec.dataBase64 === "string" && rec.dataBase64 ? rec.dataBase64 : null;
+      if (!rec || rec.ok === false || !b64) {
+        // Loader soft-failures ({ok:false,error}) and malformed values surface
+        // as-is on the executor path; never fall back to the host capture.
+        return textResult({ ok: false, error: rec && typeof rec.error === "string" ? rec.error : "screenshot job returned no image data", value: r.value ?? null, ...(r.logs ? { logs: r.logs } : {}) }, true);
+      }
+      const mimeType = typeof rec.mimeType === "string" && rec.mimeType ? rec.mimeType : "image/png";
+      const dims: Record<string, unknown> = {
+        ...(typeof rec.width === "number" ? { width: rec.width } : {}),
+        ...(typeof rec.height === "number" ? { height: rec.height } : {}),
+      };
+      const value: Record<string, unknown> = {
+        base64: b64, dataBase64: b64, mimeType, ...dims,
+        ...(typeof rec.via === "string" ? { via: rec.via } : {}),
+        ...(typeof rec.byteLength === "number" ? { byteLength: rec.byteLength } : {}),
+      };
+      const meta: Record<string, unknown> = {
+        ok: true, base64: b64, dataBase64: b64, mimeType, ...dims, value,
+        source: "executor", id: `shot_${Date.now()}_${randomUUID().slice(0, 8)}`,
+      };
+      return {
+        content: [
+          { type: "image", data: b64, mimeType },
+          { type: "text", text: JSON.stringify(meta) },
+        ],
+      };
     }
     return hostScreenshot({});
   });
@@ -4066,7 +4245,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("remote_template", {
-    description: "Server-side remote-call templates built from recent RemoteShadowStore traffic (no client needed): groups the last 500 stored shadow events by remote+method (method derived from remoteClass: RemoteFunction->InvokeServer, RemoteEvent/UnreliableRemoteEvent->FireServer, Bindables->Invoke/Fire) and renders the latest call per group as Luau via buildRemoteTemplates. With remote (case-insensitive exact/substring via findTemplate) returns that one template incl. fireCode; not found -> ok:false code template_not_found with availableRemotes (capped 20). Without remote returns the top `limit` templates (default 20). Optional method filters templates first. No shadow traffic -> ok:false code no_traffic with guidance (start remote_shadow_start and drain via remote_shadow_events first). Wish 11: optional per-call render controls depth (table nesting levels rendered before deeper tables collapse to nil; default 2, clamped 0..8) and maxArgs (max rendered argsLuau text length incl. trailing '...'; default 400, clamped 1..8000); effective values echoed as effectiveDepth/effectiveMaxArgs with depthRequested/maxArgsRequested + depthClamped/maxArgsClamped/depthDefaulted/maxArgsDefaulted. Invalid depth/maxArgs (non-integer or negative) -> ok:false code invalid_argument before any work.",
+    description: "Server-side Luau remote templates from last 500 RemoteShadowStore events (no client), grouped by remote+method (RemoteFunction→InvokeServer, RemoteEvent/UnreliableRemoteEvent→FireServer, Bindables→Invoke/Fire), latest per group. remote (case-insensitive exact/substring)→that template incl. fireCode; miss→template_not_found+availableRemotes(≤20). No remote→top limit (def 20). method pre-filters. No traffic→no_traffic (remote_shadow_start, drain via remote_shadow_events). depth (def 2, clamp 0..8; deeper tables→nil), maxArgs (def 400, clamp 1..8000, incl. trailing '...'); echoes effectiveDepth/effectiveMaxArgs,depthRequested/maxArgsRequested,depthClamped/maxArgsClamped,depthDefaulted/maxArgsDefaulted. Invalid depth/maxArgs→invalid_argument pre-work.",
     inputSchema: { remote: str, method: str, limit: num, depth: num, maxArgs: num },
   }, async (a: Args) => {
     if (a.depth !== undefined && !(typeof a.depth === "number" && Number.isInteger(a.depth) && a.depth >= 0)) {
@@ -4460,8 +4639,8 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     inputSchema: { instancePath: str, path: str, signalName: str, signal: str, ...jobArgs },
   }, async (a: Args) => jobTool("getconnections", "getconnections", a));
   regTool("search_gc", {
-    description: "Scan the client GC via getgc (loader search_gc/gc_scan job; gated on getgc/filtergc): type histogram + capped serialized sample. Functions are described, never called.",
-    inputSchema: { typeFilter: str, includeTables: z.boolean().optional(), limit: num, ...jobArgs },
+    description: "Scan the client GC via getgc (loader search_gc/gc_scan job; gated on getgc/filtergc): type histogram + capped serialized sample. Functions are described, never called. upvalueContains:{key?,value?} narrows the scan to functions whose upvalues match (executor filtergc when present, else the loader's bounded manual scan); function samples carry a handle that feeds upvalues/function_info/function_constants/function_protos/script_decompile{functionHandle}.",
+    inputSchema: { typeFilter: str, includeTables: z.boolean().optional(), upvalueContains: z.unknown().optional(), limit: num, ...jobArgs },
   }, async (a: Args) => jobTool("search_gc", "search_gc", a));
   regTool("heap_strings", {
     description: "Harvest strings from the client GC via getgc(true) (loader heap_strings job; gated on getgc): deduplicated printable strings >=4 chars, optional case-insensitive plain substring query, capped by limit (loader default 200, clamp 1..1000) and maxScan (loader default 50000, clamp 1..200000). Returns the loader result {strings,count,scanned,truncated,query}.",
@@ -4500,7 +4679,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   const SI_SCRIPTS_ARG_KEYS = new Set(["mode", "saveBytecodeIfNoDecompile", "perScriptTimeoutMs"]);
   const SI_FAILURE_CODES = new Set(["too_large", "timeout", "invalid_argument", "not_found", "io"]);
   regTool("saveinstance_export", {
-    description: "Export the client's DataModel (or an instance subtree) to a Studio-openable file via the loader's built-in pure-Luau serializer (loader saveinstance_export job; always listed, D11). Args (design §9.1): root (default \"game\"), format \"binary\"|\"xml\" (default binary), engine \"auto\"|\"builtin\"|\"executor\" (default auto; auto falls through to the scan-proven executor saveinstance() ONLY when the builtin serializer is unavailable), maxInstances (default 200000, hard 1000000), maxBytes (default 268435456, hard 1073741824), timeBudgetMs (default 600000, hard 3600000; omitted or exactly 600000 is the auto sentinel — the loader rescales the budget after enumeration, up to the hard cap, while any other explicit value is honored verbatim), scripts {mode, saveBytecodeIfNoDecompile, perScriptTimeoutMs}, confirm:true, optional timeoutMs (derived clamp(timeBudgetMs+30000, 60000, 3660000) when omitted; auto-sentinel budgets derive the full 3660000), client. Unknown keys are rejected typed invalid_argument. Returns {ok, exportId, engine, transport, format, complete, artifactPath, artifactName, startedAtMs, sizeBytes, sha256, capsEffective, attempts, skipped, scripts, elapsedMs, progress?, timeoutMs, timeoutDerived, recordPath?} on success; typed failures carry code too_large|timeout|invalid_argument|not_found|io + reason + attempts + partial + progress?/histogram?.",
+    description: "Export client DataModel/subtree→Studio file via loader pure-Luau serializer (always listed). root(def \"game\"), format \"binary\"|\"xml\"(def binary), engine \"auto\"|\"builtin\"|\"executor\"(def auto; auto→scan-proven executor saveinstance() only if builtin unavailable), maxInstances(def 200000,hard 1000000), maxBytes(def 268435456,hard 1073741824), timeBudgetMs(def 600000,hard 3600000; omitted/=600000 auto-sentinel: loader rescales post-enumeration ≤hard, else verbatim), scripts{mode,saveBytecodeIfNoDecompile,perScriptTimeoutMs}, confirm:true, timeoutMs(omitted: clamp(timeBudgetMs+30000,60000,3660000); auto→3660000). Unknown keys→invalid_argument. Success {ok,exportId,engine,transport,format,complete,artifactPath,artifactName,startedAtMs,sizeBytes,sha256,capsEffective,attempts,skipped,scripts,elapsedMs,progress?,timeoutMs,timeoutDerived,recordPath?}; failures code too_large|timeout|invalid_argument|not_found|io +reason,attempts,partial,progress?/histogram?.",
     inputSchema: {
       root: str, format: z.enum(["binary", "xml"]).optional(), engine: z.enum(["auto", "builtin", "executor"]).optional(),
       maxInstances: num, maxBytes: num, timeBudgetMs: num, chunkBytes: num,
@@ -5009,16 +5188,27 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     const matrixRows = rowsRaw && rowsRaw.length === 3 && rowsRaw.every(Boolean) ? (rowsRaw as Vec3Like[]) : undefined;
     return { position, ...(look ? { lookVector: look } : {}), ...(right ? { rightVector: right } : {}), ...(up ? { upVector: up } : {}), ...(matrixRows ? { matrixRows } : {}) };
   }
-  regTool("world_to_screen", {
-    description: "Project a world position [x,y,z] to screen pixels server-side (pure projection from a serialized CFrame camera: components/matrixRows/look+right+up or a game_info camera). Position-only calls are supported (MB-45): a missing camera, viewport, or fovY is filled from a game_info job (camera, camera.viewport {w|width,h|height}, camera.fovY/fieldOfView), with fovY defaulting to 70 when game_info has none. Response keeps flat x/y/behind keys and adds cameraSource/viewportSource/fovY/fovSource plus a stable value envelope.",
-    inputSchema: {
-      position: z.unknown().optional(), world: z.unknown().optional(),
-      camera: z.unknown().optional(), cameraCFrame: z.unknown().optional(),
-      viewport: z.unknown().optional(), fovY: num, fovYDegrees: num, ...jobArgs,
-    },
-  }, async (a: Args) => {
-    const world = toVec3(a.position ?? a.world);
-    if (!world) return errResult("world_to_screen requires position [x,y,z] (or {x,y,z})", "invalid_argument");
+  function toScreenPoint(v: unknown): { x: number; y: number } | undefined {
+    if (Array.isArray(v) && v.length >= 2) {
+      const x = Number(v[0]); const y = Number(v[1]);
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
+    }
+    if (v !== null && typeof v === "object") {
+      const r = v as Record<string, unknown>;
+      const x = Number(r.x ?? r.X ?? r.screenX); const y = Number(r.y ?? r.Y ?? r.screenY);
+      if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
+    }
+    return undefined;
+  }
+  // Camera/viewport/fov resolution shared by world_to_screen and
+  // screen_to_world: explicit args win, anything missing is filled from one
+  // game_info job (camera, camera.viewport, camera.fovY) with fovY defaulting
+  // to 70. Returns resolved inputs or the typed failure body the caller
+  // surfaces verbatim, so both directions fail identically.
+  type ProjectionInputs =
+    | { ok: true; camera: CameraCFrameLike; cameraSource: string; width: number; height: number; viewportSource: string; fovY: number; fovSource: string; infoValue: unknown }
+    | { ok: false; result: ToolResult };
+  async function resolveProjectionInputs(a: Args, toolName: string): Promise<ProjectionInputs> {
     const vpRaw = (a.viewport !== null && typeof a.viewport === "object") ? a.viewport as Record<string, unknown> : {};
     let width = Number(vpRaw.w ?? vpRaw.width);
     let height = Number(vpRaw.h ?? vpRaw.height);
@@ -5033,8 +5223,13 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     if (needCamera || needViewport) {
       const timeoutMs = typeof a.timeoutMs === "number" ? a.timeoutMs : 30_000;
       let r: Awaited<ReturnType<typeof submitTargeted>>;
-      try { r = await submitTargeted("game_info", {}, timeoutMs, clientOf(a)); } catch (e) { return routeErrorResult(e); }
-      if (!r.ok) return textResult({ ok: false, error: r.error ?? "game_info job failed (needed for camera/viewport)", code: "job_failed", value: r.value ?? null }, true);
+      try { r = await submitTargeted("game_info", {}, timeoutMs, clientOf(a)); } catch (e) { return { ok: false, result: routeErrorResult(e) }; }
+      if (!r.ok) {
+        return {
+          ok: false,
+          result: textResult({ ok: false, error: r.error ?? "game_info job failed (needed for camera/viewport)", code: "job_failed", value: r.value ?? null }, true),
+        };
+      }
       infoValue = r.value ?? null;
       const info = (infoValue !== null && typeof infoValue === "object" && !Array.isArray(infoValue)) ? infoValue as Record<string, unknown> : {};
       const camObj = (info.camera !== null && typeof info.camera === "object" && !Array.isArray(info.camera))
@@ -5058,17 +5253,65 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       }
     }
     if (!camera) {
-      return textResult({ ok: false, error: "game_info returned no usable camera (position/axes/components missing)", code: "no_camera", value: infoValue }, true);
+      return {
+        ok: false,
+        result: textResult({ ok: false, error: "game_info returned no usable camera (position/axes/components missing)", code: "no_camera", value: infoValue }, true),
+      };
     }
     if (!(width > 0) || !(height > 0)) {
-      return errResult("world_to_screen requires viewport {w,h} (positive numbers) or a game_info camera.viewport", "invalid_argument");
+      return {
+        ok: false,
+        result: errResult(`${toolName} requires viewport {w,h} (positive numbers) or a game_info camera.viewport`, "invalid_argument"),
+      };
     }
+    return { ok: true, camera, cameraSource, width, height, viewportSource, fovY, fovSource, infoValue };
+  }
+  regTool("world_to_screen", {
+    description: "Project a world position [x,y,z] to screen pixels server-side (pure projection from a serialized CFrame camera: components/matrixRows/look+right+up or a game_info camera). Position-only calls are supported (MB-45): a missing camera, viewport, or fovY is filled from a game_info job (camera, camera.viewport {w|width,h|height}, camera.fovY/fieldOfView), with fovY defaulting to 70 when game_info has none. Response keeps flat x/y/behind keys and adds cameraSource/viewportSource/fovY/fovSource plus a stable value envelope.",
+    inputSchema: {
+      position: z.unknown().optional(), world: z.unknown().optional(),
+      camera: z.unknown().optional(), cameraCFrame: z.unknown().optional(),
+      viewport: z.unknown().optional(), fovY: num, fovYDegrees: num, ...jobArgs,
+    },
+  }, async (a: Args) => {
+    const world = toVec3(a.position ?? a.world);
+    if (!world) return errResult("world_to_screen requires position [x,y,z] (or {x,y,z})", "invalid_argument");
+    const inputs = await resolveProjectionInputs(a, "world_to_screen");
+    if (!inputs.ok) return inputs.result;
     try {
-      const projected = projectWorldToScreen({ cameraCFrame: camera, fovYDegrees: fovY, viewport: { width, height }, world });
-      const extras = { cameraSource, viewportSource, fovY, fovSource, viewport: { width, height } };
- // additive stable value envelope while keeping the historical
+      const projected = projectWorldToScreen({ cameraCFrame: inputs.camera, fovYDegrees: inputs.fovY, viewport: { width: inputs.width, height: inputs.height }, world });
+      const extras = { cameraSource: inputs.cameraSource, viewportSource: inputs.viewportSource, fovY: inputs.fovY, fovSource: inputs.fovSource, viewport: { width: inputs.width, height: inputs.height } };
+      // additive stable value envelope while keeping the historical
       // flat x/y/behind/... keys for existing callers.
       return textResult({ ok: true, ...projected, ...extras, value: { ...projected, ...extras } });
+    } catch (e) { return errResult(e instanceof Error ? e.message : String(e), "invalid_argument"); }
+  });
+
+  // --- screen_to_world (server-side inverse projection; camera supplied or fetched) ---
+  regTool("screen_to_world", {
+    description: "Cast a screen pixel to a world ray server-side (pure inverse of world_to_screen: origin is the camera position, direction the normalized view ray). Takes screen [x,y] or {x,y} (or screenX/screenY), a serialized CFrame camera (components/matrixRows/look+right+up, or a game_info camera) and viewport {w,h}; a missing camera, viewport or fovY is filled from a game_info job with fovY defaulting to 70, reported via cameraSource/viewportSource/fovY/fovSource. Optional distance (>=0) adds point = origin + direction*distance. Typed no_camera when neither the arg nor game_info yields a usable camera.",
+    inputSchema: {
+      screen: z.unknown().optional(), screenX: num, screenY: num,
+      camera: z.unknown().optional(), cameraCFrame: z.unknown().optional(),
+      viewport: z.unknown().optional(), fovY: num, fovYDegrees: num, distance: num, ...jobArgs,
+    },
+  }, async (a: Args) => {
+    const point = toScreenPoint(a.screen);
+    const screenX = point ? point.x : typeof a.screenX === "number" ? a.screenX : undefined;
+    const screenY = point ? point.y : typeof a.screenY === "number" ? a.screenY : undefined;
+    if (screenX === undefined || screenY === undefined || !Number.isFinite(screenX) || !Number.isFinite(screenY)) {
+      return errResult("screen_to_world requires screen [x,y] (or {x,y}, or screenX/screenY)", "invalid_argument");
+    }
+    const inputs = await resolveProjectionInputs(a, "screen_to_world");
+    if (!inputs.ok) return inputs.result;
+    try {
+      const ray = screenToWorldRay({
+        screenX, screenY, cameraCFrame: inputs.camera, fovYDegrees: inputs.fovY,
+        viewport: { width: inputs.width, height: inputs.height },
+        ...(typeof a.distance === "number" ? { distance: a.distance } : {}),
+      });
+      const extras = { cameraSource: inputs.cameraSource, viewportSource: inputs.viewportSource, fovY: inputs.fovY, fovSource: inputs.fovSource, viewport: { width: inputs.width, height: inputs.height } };
+      return textResult({ ok: true, ...ray, ...extras, value: { ...ray, ...extras } });
     } catch (e) { return errResult(e instanceof Error ? e.message : String(e), "invalid_argument"); }
   });
 
@@ -5079,7 +5322,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   // ---------------------------------------------------------------------------
 
   regTool("remote_fire", {
-    description: "Fire a RemoteEvent (FireServer) or invoke a RemoteFunction (InvokeServer, invoke:true) in the client via the loader remote_fire job. With eventId, path/args are replayed from the stored RemoteShadowStore event with that id (explicit path/args/invoke override). Invoke timeout is clamped by the loader; a yielding invoke returns timedOut/pending honestly. Optional verify:true snapshots before/after (same internal snapshot path as executor_execute{diff}) and adds verify:{accepted,summary,beforeId,afterId} (snapshot failures degrade to verify:{error} with the fire result preserved; targeted only). Optional causal:true (only meaningful with verify:true; ignored otherwise) records the shadow seq watermark before firing, waits causalWindowMs after the fire (default 1500, clamped 250..5000), then correlates post-watermark shadow events: usable epoch-ms timestamps use correlateResponses (mode timestamp); otherwise sequence-order candidates with deltaMs null (mode sequence, noted in the result — shadow gameTime is os.clock seconds, not epoch). Causal failures degrade to verify.causal:{error} with the rest preserved.",
+    description: "FireServer RemoteEvent / InvokeServer RemoteFunction (invoke:true) via loader remote_fire. eventId replays path/args from RemoteShadowStore event (explicit path/args/invoke override). Invoke timeout loader-clamped; yielding→timedOut/pending. verify:true (targeted only) snapshots pre/post (executor_execute{diff} path)→verify:{accepted,summary,beforeId,afterId}; snapshot fail→verify:{error}, fire kept. causal:true (verify only, else ignored): pre-fire shadow-seq watermark, waits causalWindowMs (def 1500, clamp 250..5000), correlates post-watermark (epoch-ms→correlateResponses mode timestamp; else mode sequence, deltaMs null — shadow gameTime is os.clock s not epoch, noted in result); fail→verify.causal:{error}, rest kept.",
     inputSchema: { path: str, args: z.unknown().optional(), invoke: z.boolean().optional(), eventId: num, broadcast: z.boolean().optional(), verify: z.boolean().optional(), causal: z.boolean().optional(), causalWindowMs: num, timeoutMs: num, client: str },
   }, async (a: Args) => {
     let path = typeof a.path === "string" && a.path.length > 0 ? a.path : undefined;
@@ -5189,7 +5432,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
 
   // --- Flow recorder / bookmarks / API lookup wiring ---
   regTool("flow_recorder", {
-    description: "Record a remote-call flow in the client via loader flow_start/flow_events/flow_stop jobs (ungated like status_pill; flow_start soft-fails honestly without hookmetamethod/getnamecallmethod). action:start installs the recorder, stop stops it, events fetches flow_events (limit?, clear?) with a summarizeFlow digest attached as `summary`, summary fetches flow_events with clear:false and returns only the summary (steps/counts/recipe; no raw event dump beyond steps), replay fetches flow_events (clear:false) and converts them to runnable Luau via toReplayCode attached as `replay:{code,steps,skipped,notes}`; replay execute:true additionally runs the generated code through the executor_execute internal execute path including its destructive-pattern preflight (block -> typed preflight_blocked error, nothing executed).",
+    description: "Loader flow_start/flow_events/flow_stop (ungated; flow_start soft-fails without hookmetamethod/getnamecallmethod). start installs, stop stops. events: flow_events(limit?,clear?)+summary digest. summary: clear:false, summary only (steps/counts/recipe). replay: clear:false→toReplayCode replay:{code,steps,skipped,notes}; execute:true runs via executor_execute internal path incl. preflight (block→preflight_blocked, nothing executed).",
     inputSchema: { action: z.enum(["start", "stop", "events", "summary", "replay"]), limit: num, clear: z.boolean().optional(), execute: z.boolean().optional(), timeoutMs: num, client: str, confirm: z.boolean().optional() },
   }, async (a: Args) => {
     const action = typeof a.action === "string" ? a.action : "";
@@ -5534,7 +5777,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("scripts_search_corpus", {
-    description: "Search harvested script sources stored in the server-side ScriptCorpus (.roblox-mcp/corpus VFS; filled by scripts_harvest). Default mode substring uses corpus.searchDetailed (MB-31): one hit per matching line (placeId/path/1-based line/snippet/matches) capped at effectiveLimit (default 20, max 200); the response always carries totalHits, truncated, limitRequested, effectiveLimit, limitClamped, scannedBytes and scanTruncated so a clamp/truncation is never silent, and an empty/whitespace query or missing corpus (or placeId with no stored scripts) is a typed ok:false invalid_argument / no_corpus error in every mode. mode:\"semantic\" runs TF-IDF corpus.searchSemantic and hits carry score/matchedTerms. mode:\"constants\" runs corpus.searchConstants over distinct stored string constants and hits carry score/matchedConstants.",
+    description: "Search server-side ScriptCorpus (.roblox-mcp/corpus VFS; scripts_harvest-filled). substring(def,searchDetailed): 1 hit/matching line (placeId/path/1-based line/snippet/matches), cap effectiveLimit (def 20, max 200); always totalHits,truncated,limitRequested,effectiveLimit,limitClamped,scannedBytes,scanTruncated. Empty query/missing corpus-or-place→invalid_argument/no_corpus (every mode). semantic: TF-IDF searchSemantic, hits{score,matchedTerms}. constants: searchConstants distinct stored strings, hits{score,matchedConstants}.",
     inputSchema: { query: z.string(), placeId: z.union([z.string(), z.number()]).optional(), limit: num, timeoutMs: num, client: str, mode: z.enum(["substring", "semantic", "constants"]).optional() },
   }, async (a: Args) => {
     if (typeof a.query !== "string") return errResult("scripts_search_corpus requires query (string)", "invalid_argument");
@@ -6045,7 +6288,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   }
 
   regTool("saveinstance_retrieve", {
-    description: "Copy a saveinstance export from the executor-side filesystem into the exports VFS (exports/[placeId/]<file>) without modifying the source. Correlation (design §6 R4 / §9.3): pass exportId (preferred — uses the host export record + exact artifact match, correlation:\"exportId\"), or sourcePath (absolute path, correlation:\"explicit-path\"), or legacy sinceMs/nameHint/candidateDirs/executorName newest-mtime search (correlation:\"mtime-window\" + confidence:\"low\"). Streaming binary-safe copy (1 MiB chunks, no utf8 decode); result {ok, storedPath, sourcePath, size, sha256 (over stored bytes), format binary|xml|unknown, complete, correlation, exportId?, confidence?, found?, searchedDirs?}. R5 completeness: binary artifacts need the END chunk + </roblox> trailer, XML artifacts must close with </roblox>, and .partial names are never complete; incomplete artifacts fail typed io/incomplete_artifact unless allowPartial:true (then complete:false). Default maxBytes 268435456 (256 MiB). Optional compression:\"none\"|\"lz4\" (default \"none\", phase 1): \"lz4\" host-recompresses each binary chunk as a raw LZ4 block during the copy (END never compressed; incompressible chunks stored raw; pre-compressed artifacts pass through untouched), and the result gains compression:{mode,chunks,chunksCompressed,chunksStoredRaw,verifyFailures,bytesBefore,bytesAfter} with size/sha256 still over the stored (possibly compressed) bytes.",
+    description: "Copy executor-FS saveinstance export→exports VFS (exports/[placeId/]<file>), source unmodified. By exportId (preferred; record+exact match; correlation:\"exportId\"), sourcePath (absolute; \"explicit-path\"), or legacy sinceMs/nameHint/candidateDirs/executorName newest-mtime (\"mtime-window\",confidence:\"low\"). Binary-safe copy (1MiB chunks). Returns {ok,storedPath,sourcePath,size,sha256(stored bytes),format binary|xml|unknown,complete,correlation,exportId?,confidence?,found?,searchedDirs?}. Complete iff binary END+</roblox> / XML closes </roblox>; .partial never; incomplete→io/incomplete_artifact unless allowPartial:true (complete:false). maxBytes def 268435456. compression \"none\"|\"lz4\" (def none): lz4 raw-blocks binary chunks (END/incompressible raw; pre-compressed passthrough) +compression:{mode,chunks,chunksCompressed,chunksStoredRaw,verifyFailures,bytesBefore,bytesAfter}; size/sha256 over stored bytes.",
     inputSchema: {
       exportId: str, sourcePath: str, allowPartial: z.boolean().optional(), maxBytes: num,
       compression: z.enum(["none", "lz4"]).optional(),
@@ -6189,7 +6432,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     "maxBytes", "maxExtractions", "allowPartial", "writeSidecars", "returnBytes",
   ]);
   regTool("saveinstance_bytecode_extract", {
-    description: "Extract embedded bytecode from a saveinstance binary artifact, host-side only (no client/executor needed; always listed). Args: exactly one of exportId (same record/locate correlation as saveinstance_retrieve), sourcePath (absolute explicit path), or storedPath (path inside the exports VFS, e.g. \"exports/<file>.rbxl\") — no mtime-window guessing. Optional pathFilter (substring on instance path), bytecodeHash (exact \"b:<hex>\"), maxBytes (default 268435456, hard 1073741824), maxExtractions (hard stop on verified uniques, default 100000), allowPartial (default false; incomplete artifacts fail typed io/incomplete_artifact), writeSidecars (default true: one .luac per unique verified hash under exports/bytecode/<stem>/, artifact never modified), returnBytes \"none\"|\"inline\" (default \"none\"; \"inline\" only when total verified bytes <= 8 MiB else typed too_large). Dual-mode walk: uncompressed and LZ4-retrieved files both parse; ZSTD chunks are counted unsupportedZstdChunks and skipped. Unknown keys rejected typed invalid_argument. Returns {ok, correlation, sourcePath, storedPath?, exportId?, size, sha256 (over source bytes), complete, summary{sourcesScanned, placeholdersSeen, plainPlaceholders, embeddedFound, extracted, uniqueBytecode, duplicateInstances, unsupportedVersion, verifyFailed[], unsupportedZstdChunks, pathMismatch}, entries[{path, className, instanceRef, reason, bytecodeHash, md5, bytecodeLen, byteLen, bytecodeSha256, sidecarPath?, bytecodeBase64?}] (first 1000, entriesTruncated when more), bytes? (returnBytes:\"inline\" only)}; corrupt entries (bad base64/length/md5) are listed in summary.verifyFailed and never emitted. XML artifacts fail typed unsupported_format.",
+    description: "Host-only embedded-bytecode extraction from a saveinstance binary (no client/executor; always listed). Exactly one of exportId (as saveinstance_retrieve), sourcePath (absolute), storedPath (exports-VFS path). Optional: pathFilter (substring), bytecodeHash (\"b:<hex>\"), maxBytes (def 268435456, hard 1073741824), maxExtractions (def 100000 verified uniques), allowPartial (def false; incomplete→io/incomplete_artifact), writeSidecars (def true; one .luac per unique verified hash→exports/bytecode/<stem>/; artifact unmodified), returnBytes none|inline (def none; inline only ≤8MiB verified else too_large). Parses uncompressed+LZ4; ZSTD→unsupportedZstdChunks, skipped. Unknown keys→invalid_argument. Returns {ok,correlation,sourcePath,storedPath?,exportId?,size,sha256(source bytes),complete,summary{sourcesScanned,placeholdersSeen,plainPlaceholders,embeddedFound,extracted,uniqueBytecode,duplicateInstances,unsupportedVersion,verifyFailed[],unsupportedZstdChunks,pathMismatch},entries[{path,className,instanceRef,reason,bytecodeHash,md5,bytecodeLen,byteLen,bytecodeSha256,sidecarPath?,bytecodeBase64?}] (first 1000, entriesTruncated),bytes?(inline only)}; corrupt→summary.verifyFailed, never emitted; XML→unsupported_format.",
     inputSchema: {
       exportId: str, sourcePath: str, storedPath: str, pathFilter: str, bytecodeHash: str,
       maxBytes: num, maxExtractions: num, allowPartial: z.boolean().optional(),
@@ -6342,7 +6585,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   // ---------------------------------------------------------------------------
 
   regTool("remote_schema", {
-    description: "Learn per-remote argument schemas from the server-side RemoteShadowStore (RemoteSchemaLearner): per-remote type distribution per argument index, optionality, up to 3 smallest sample values, and low/medium/high confidence (>=3 / >=10 samples). Server-side only; filter by remotePath and/or clientKey. MB-19: remotePath is normalized to the canonical dot form (game.Workspace.X, game://Workspace/X and missing-game forms all match); a remotePath with no observed traffic returns typed ok:false code remote_path_not_found listing the known remote paths instead of a silent empty ok:true. No-arg zero shadow traffic returns typed ok:false code no_traffic; traffic that yields no schemas under filters is ok:true schemas:[] with a caveat. direction filters by event direction (in = client received / FireClient/InvokeClient, out = client sent / FireServer/InvokeServer).",
+    description: "Server-side per-remote arg schemas from RemoteShadowStore: type distribution per arg index, optionality, ≤3 smallest samples, confidence low/medium/high (≥3/≥10 samples). Filters: remotePath, clientKey. remotePath canonical-dot normalized (game.Workspace.X, game://Workspace/X, missing-game all match); unknown→remote_path_not_found+known paths. Zero traffic→no_traffic; filtered-empty→ok:true schemas:[]+caveat. direction: in=received(FireClient/InvokeClient), out=sent(FireServer/InvokeServer).",
     inputSchema: { remotePath: str, client: str, direction: z.enum(["in", "out"]).optional() },
   }, async (a: Args) => {
     try {
@@ -6835,7 +7078,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("tool_search", {
-    description: "Meta-search every registered tool by name/description keywords; returns matches with current enabled state and requirement kind (helps navigate the dynamic surface without listing all tools).",
+    description: "Meta-search registered tools by name/description keywords; hits carry name, description truncated to 200 chars (+… and descriptionTruncated:true when longer), enabled, kind, and params (inputSchema keys), ranked name-hits first. Use instead of listing every tool.",
     inputSchema: { query: z.string(), limit: num },
   }, async (a: Args) => {
     const bad = limitInvalid("tool_search", a.limit);
@@ -6857,7 +7100,20 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       if (terms.length === 0 || score > 0) scored.push({ name, description, enabled: enabledMap.get(name) ?? handles.get(name)?.enabled ?? true, kind: TOOL_REQUIREMENTS[name]?.kind, score });
     }
     scored.sort((x, y) => y.score - x.score || x.name.localeCompare(y.name));
-    const tools = scored.slice(0, limit).map(({ score: _s, ...rest }) => rest);
+    // Hit descriptions are cut to ~200 chars (honest … + descriptionTruncated
+    // marker only when cut) and each hit gains its param names; ranking,
+    // enabled/kind fields and totals are unchanged.
+    const tools = scored.slice(0, limit).map(({ score: _score, name, description, enabled, kind }) => {
+      const cut = description.length > 200;
+      return {
+        name,
+        description: cut ? `${description.slice(0, 200)}…` : description,
+        ...(cut ? { descriptionTruncated: true } : {}),
+        enabled,
+        ...(kind !== undefined ? { kind } : {}),
+        params: toolParams.get(name) ?? [],
+      };
+    });
     return textResult({ ok: true, query, count: tools.length, totalCount: scored.length, totalRegistered: handles.size, truncated: scored.length > tools.length, tools });
   });
 
@@ -7268,7 +7524,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("network_list", {
-    description: "List Network-module remote endpoints via the loader's distinct network_list handler (MB-39; NOT a duplicate of remote_list): items carry {name (logical Network-library name resolved when available), networkName, liveName, remotePath/path, class, method, direction:\"out\", blanked}, plus view:\"network-module\", network alias, byClass counts, blankedResolved, filter and a note explaining remote_list is the raw DataModel view. Paging: pass offset (or numeric cursor); offset/pageSize/hasMore/nextOffset/cursor/pagingNote are mirrored as plain top-level values. tools-side projections fields/summaryOnly/maxChars reshape output without touching the loader payload; truncation is always reported (maxChars truncates on an item boundary, value stays a valid JSON array of whole items); unknown fields are named in caveats/unknownFields.",
+    description: "Loader network_list: Network-module endpoints (≠remote_list raw DataModel view). Items {name(resolved if available),networkName,liveName,remotePath/path,class,method,direction:\"out\",blanked} +view:\"network-module\",network alias,byClass,blankedResolved,filter. offset/numeric-cursor paging; offset/pageSize/hasMore/nextOffset/cursor/pagingNote mirrored top-level. fields/summaryOnly/maxChars projections tools-side only (payload untouched); maxChars item-boundary (valid JSON array), truncation reported; unknown fields→caveats/unknownFields.",
     inputSchema: { filter: str, limit: num, offset: num, cursor: z.union([z.string(), z.number()]).optional(), timeoutMs: num, client: str, fields: z.array(z.string()).optional(), summaryOnly: z.boolean().optional(), maxChars: num },
   }, async (a: Args) => {
     const bad = limitInvalid("network_list", a.limit);
@@ -7348,15 +7604,354 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   });
 
   regTool("upvalues", {
-    description: "Read a function's upvalues via getupvalues/debug.getupvalues (gate). Resolution: registry index (`index`, number or numeric string, as emitted by registry_find), a reg_* handle from registry_table (+ member) or alias/functionHandle, instance path+member/signal (first connected handler), or name[+member]; the function is never called. MB-22: a bare numeric index is accepted in index/handle/alias; error messages distinguish an unknown reg_* handle from a bad-format handle and name the reg_* requirement. Values are serialized with the same depth/cycle caps as registry_table.",
+    description: "Read a function's upvalues via getupvalues/debug.getupvalues (gate). Resolution: registry index (`index`, number or numeric string, as emitted by registry_find), a reg_* handle from registry_table (+ member) or alias/functionHandle, instance path+member/signal (first connected handler), or name[+member]; the function is never called. functionHandle/handle=\"fn_...\" (as minted by connections_of/search_gc/function_protos) resolves that closure directly; functions nested in the serialized upvalue graph carry their own functionHandle. MB-22: a bare numeric index is accepted in index/handle/alias; error messages distinguish an unknown reg_* handle from a bad-format handle and name the reg_* requirement. Values are serialized with the same depth/cycle caps as registry_table. Paging: offset (or numeric cursor) + limit slice the index-sorted list; the loader value carries count/totalCount/truncated/offset/limit/pageCount (limit:0 yields an empty page; a negative limit is a typed loader error).",
     // member/name/signal/index must be declared or the SDK strips them before
     // dispatch (loader resolves handle+member / index / path+signal).
     inputSchema: {
       handle: str, alias: str, functionHandle: str, path: str, remotePath: str, target: str,
       index: z.union([z.string(), z.number()]).optional(),
-      member: str, name: str, signal: str, event: str, depth: num, limit: num, timeoutMs: num, client: str,
+      member: str, name: str, signal: str, event: str, depth: num, limit: num, offset: num, cursor: z.union([z.string(), z.number()]).optional(), timeoutMs: num, client: str,
     },
   }, async (a: Args) => jobTool("upvalues", "upvalues", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  // ---------------------------------------------------------------------------
+  // ai-assistance tools (Waves 1-3 of the ai-assistance plan). Each is a typed
+  // wrapper whose loader job kind is the tool name; REQUIRED mirrors the
+  // handler's own internal capability check.
+  // ---------------------------------------------------------------------------
+  regTool("module_dump", {
+    description: "Require a ModuleScript in the client and serialize its export (loader module_dump job; DataModel only, ungated). require() runs the module's code, so optIn:true is mandatory and enforced before dispatch. timeoutMs bounds the require wait (loader clamps it to 10s; the bridge waits that clamped wait plus 5s grace, floor 30s, so the loader's abandonedThread result returns). Returns the loader result {ok,path,className,value,valueType,abandonedThread,...}.",
+    inputSchema: { path: str, name: str, script: str, target: str, optIn: z.boolean().optional(), timeoutMs: num, client: str },
+  }, async (a: Args) => {
+    if (a.optIn !== true) return errResult("module_dump requires optIn:true - require() executes module code", "invalid_argument");
+    // timeoutMs stays in the payload: the loader reads it as the require wait
+    // (clamped 10s); dispatch adds 5s grace with a 30s floor so the
+    // abandonedThread result returns instead of the bridge timing out first.
+    const payload: Args = { ...a };
+    delete payload.client;
+    return dispatch("module_dump", payload, {
+      gated: true, toolName: "module_dump", required: REQUIRED["module_dump"] ?? [],
+      timeoutMs: typeof a.timeoutMs === "number" ? Math.max(30_000, Math.min(a.timeoutMs, 10_000) + 5_000) : 30_000, client: clientOf(a),
+    });
+  });
+
+  regTool("modules_list", {
+    description: "List ModuleScripts in the client as {name,className,path} (loader modules_list job; DataModel only, ungated, paged). Optional rootPath/path scopes the scan; pass the returned nextCursor back as cursor to continue paging.",
+    inputSchema: { rootPath: str, path: str, limit: num, cursor: z.union([z.string(), z.number()]).optional(), timeoutMs: num, client: str },
+  }, async (a: Args) => {
+    const bad = limitInvalid("modules_list", a.limit);
+    if (bad) return bad;
+    return jobTool("modules_list", "modules_list", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined);
+  });
+
+  regTool("gui_buttons", {
+    description: "Enumerate GuiButton descendants with name/className/path/text/visible (loader gui_buttons job; DataModel only, ungated). Default root is the local PlayerGui; pass path to scan another subtree. Capped by limit (loader default 200) with a truncated flag.",
+    inputSchema: { path: str, limit: num, timeoutMs: num, client: str },
+  }, async (a: Args) => {
+    const bad = limitInvalid("gui_buttons", a.limit);
+    if (bad) return bad;
+    return jobTool("gui_buttons", "gui_buttons", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined);
+  });
+
+  regTool("nil_instances", {
+    description: "List instances outside the DataModel via getnilinstances (gate: getnilinstances; loader nil_instances job). Paged with limit/cursor and an optional className filter; the loader soft-fails with ok:false when getnilinstances is absent.",
+    inputSchema: { className: str, limit: num, cursor: z.union([z.string(), z.number()]).optional(), timeoutMs: num, client: str },
+  }, async (a: Args) => {
+    const bad = limitInvalid("nil_instances", a.limit);
+    if (bad) return bad;
+    return jobTool("nil_instances", "nil_instances", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined);
+  });
+
+  regTool("gethui_tree", {
+    description: "Bounded instance tree of the executor's hidden UI container via gethui (gate: gethui; loader gethui_tree job). root defaults to \"gethui\"; pass root or path to traverse another subtree instead. Same depth/child/node bounds and echo fields as instance_tree.",
+    inputSchema: { root: str, path: str, maxDepth: num, maxChildren: num, maxNodes: num, timeoutMs: num, client: str },
+  }, async (a: Args) => {
+    // The handler forces root="gethui" whenever root is nil and then ignores
+    // path, so a path-only call is mapped onto root instead of dropped.
+    const payload = stripTimeout(a);
+    if (typeof payload.root !== "string" || payload.root.length === 0) {
+      payload.root = typeof a.path === "string" && a.path.length > 0 ? a.path : "gethui";
+    }
+    delete payload.path;
+    return dispatch("gethui_tree", payload, {
+      gated: true, toolName: "gethui_tree", required: REQUIRED["gethui_tree"] ?? [],
+      timeoutMs: typeof a.timeoutMs === "number" ? a.timeoutMs : undefined, client: clientOf(a),
+    });
+  });
+
+  regTool("mouse_move", {
+    description: "Move the mouse to screen pixels x,y (loader mouse_move job; gate VirtualInputManager/mousemoveabs/mousemoverel). relative:true reads x,y as a delta. Resolution order mirrors click: mousemoveabs/mousemoverel first, then VirtualInputManager. Moves the cursor without clicking.",
+    inputSchema: { x: z.number(), y: z.number(), relative: z.boolean().optional(), timeoutMs: num, client: str },
+  }, async (a: Args) => jobTool("mouse_move", "mouse_move", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("mouse_button", {
+    description: "Press, release or click a mouse button (loader mouse_button job; gate VirtualInputManager/mouse1press/mouse2press/mouse1click/mouse2click). button is 1 (left) or 2 (right); action is down|up|click. Invalid values fail typed before dispatch; omitted fields take the loader's default.",
+    inputSchema: { button: z.union([z.number(), z.string()]).optional(), action: str, timeoutMs: num, client: str },
+  }, async (a: Args) => {
+    if (a.action !== undefined && a.action !== "down" && a.action !== "up" && a.action !== "click") {
+      return errResult(`mouse_button: action must be down|up|click (got ${String(a.action)})`, "invalid_argument");
+    }
+    const payload = stripTimeout(a);
+    if (a.button !== undefined) {
+      const b = typeof a.button === "number" ? a.button : Number(a.button);
+      if (!Number.isFinite(b) || (b !== 1 && b !== 2)) {
+        return errResult(`mouse_button: button must be 1 (left) or 2 (right) (got ${String(a.button)})`, "invalid_argument");
+      }
+      // Normalize to numeric so the loader never defaults a string/NaN to left.
+      payload.button = b;
+    }
+    return dispatch("mouse_button", payload, {
+      gated: true, toolName: "mouse_button", required: REQUIRED["mouse_button"] ?? [],
+      timeoutMs: typeof a.timeoutMs === "number" ? a.timeoutMs : undefined, client: clientOf(a),
+    });
+  });
+
+  regTool("players_snapshot", {
+    description: "One-call snapshot of the client's players (loader players_snapshot job; engine APIs only, ungated): name, team, character path, Head/HumanoidRootPart positions, Humanoid health/maxHealth/alive, capped with a truncated flag. Replaces repeated instance_tree crawls when authoring target-selection code.",
+    inputSchema: { timeoutMs: num, client: str },
+  }, async (a: Args) => jobTool("players_snapshot", "players_snapshot", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  // Tagged Vector3 is what the loader's deserializeValue rebuilds; the 1..3
+  // keys keep the same numbers visible to an array-style reader.
+  function vectorTag(v: unknown): Record<string, unknown> | undefined {
+    const p = toVec3(v);
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return undefined;
+    return { __type: "Vector3", x: p.x, y: p.y, z: p.z, 1: p.x, 2: p.y, 3: p.z };
+  }
+  regTool("workspace_raycast", {
+    description: "Raycast the client workspace (loader workspace_raycast job; engine APIs only, ungated). origin and direction accept [x,y,z] or {x,y,z} and travel as the existing Vector3 deserialize tag; ignoreWater and filter ({instances, include/exclude}, passed through verbatim) are optional. Returns the hit instance path, position, normal and material, or hit:false when nothing is struck.",
+    inputSchema: { origin: z.unknown().optional(), direction: z.unknown().optional(), ignoreWater: z.boolean().optional(), filter: z.unknown().optional(), timeoutMs: num, client: str },
+  }, async (a: Args) => {
+    const origin = vectorTag(a.origin);
+    if (!origin) return errResult("workspace_raycast requires origin [x,y,z] (or {x,y,z})", "invalid_argument");
+    const direction = vectorTag(a.direction);
+    if (!direction) return errResult("workspace_raycast requires direction [x,y,z] (or {x,y,z})", "invalid_argument");
+    const payload: Args = { ...stripTimeout(a), origin, direction };
+    return dispatch("workspace_raycast", payload, {
+      gated: true, toolName: "workspace_raycast", required: REQUIRED["workspace_raycast"] ?? [],
+      timeoutMs: typeof a.timeoutMs === "number" ? a.timeoutMs : undefined, client: clientOf(a),
+    });
+  });
+
+  // Function-inspection tools resolve a closure exactly like upvalues (handle /
+  // functionHandle / registry index / path+member / signal / name) and never
+  // call it.
+  const fnResolution = {
+    handle: str, alias: str, functionHandle: str, path: str, remotePath: str, target: str,
+    index: z.union([z.string(), z.number()]).optional(),
+    member: str, name: str, signal: str, event: str, connectionIndex: num, keyName: str,
+    depth: num, limit: num, timeoutMs: num, client: str,
+  };
+  regTool("function_info", {
+    description: "Inspect a function's debug.getinfo fields (source/short_src, linedefined, lastline, nups, nparams, isvararg, what, name) plus its functionHandle (gate: debug.getinfo/getinfo; loader function_info job). Same resolution args as upvalues (handle, functionHandle, index+member, path+member/signal, name); the function is never called.",
+    inputSchema: { ...fnResolution },
+  }, async (a: Args) => jobTool("function_info", "function_info", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("function_constants", {
+    description: "Read a function's constants via debug.getconstants, falling back to an indexed debug.getconstant scan up to a cap (gate: debug.getconstants/debug.getconstant; loader function_constants job). Same resolution args as upvalues; the loader caps count and string length, and the function is never called.",
+    inputSchema: { ...fnResolution },
+  }, async (a: Args) => jobTool("function_constants", "function_constants", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("function_protos", {
+    description: "List a function's child closures via debug.getprotos, each with its own minted functionHandle (gate: debug.getprotos; loader function_protos job). Same resolution args as upvalues; the child handles feed function_info/upvalues/script_decompile{functionHandle}.",
+    inputSchema: { ...fnResolution },
+  }, async (a: Args) => jobTool("function_protos", "function_protos", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("genv_get", {
+    description: "Read getgenv()[key] from the client (gate: getgenv; loader genv_get job). Loader-internal keys (__ROBLOX_MCP_*, spy state, session stop flags, teleport-queue shadow) are refused loader-side with a typed error; values come back through the existing serialize tags with the loader's depth/size caps.",
+    inputSchema: { key: z.string(), timeoutMs: num, client: str },
+  }, async (a: Args) => jobTool("genv_get", "genv_get", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("genv_set", {
+    description: "Write getgenv()[key] = value in the client (gate: getgenv; loader genv_set job). value uses the existing deserialize tags (Vector3/CFrame/Color3/Instance/...); loader-internal __ROBLOX_MCP_* keys and loader state are refused loader-side with a typed error. Use it to seed and read back your own script's config and counters.",
+    inputSchema: { key: z.string(), value: z.unknown().optional(), timeoutMs: num, client: str },
+  }, async (a: Args) => jobTool("genv_set", "genv_set", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("script_session_start", {
+    description: "Start a long-lived client script session (gate: loadstring, like executor_compile; loader script_session_start job). id defaults to a minted session_<seq>; re-using a running id sets its stop flag first and reports replaced:true. Publishes getgenv().__ROBLOX_MCP_SESSIONS[id]={stop=false} before running so the chunk can poll its stop flag; loadstring + task.spawn returns {id, ok} immediately instead of blocking the job on the loop.",
+    inputSchema: { id: str, code: z.string(), timeoutMs: num, client: str },
+  }, async (a: Args) => jobTool("script_session_start", "script_session_start", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("script_session_stop", {
+    description: "Ask a script session to stop by setting its stop flag (loader script_session_stop job; scan-exists - no gate, so a session stays stoppable even if loadstring later disappears). Cooperative: Luau threads cannot be hard-killed, so the chunk must poll its stop flag; the response reports stopRequested and, where coroutine.status(thread) is available, whether the thread is still running.",
+    inputSchema: { id: z.string(), timeoutMs: num, client: str },
+  }, async (a: Args) => jobTool("script_session_stop", "script_session_stop", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("script_session_list", {
+    description: "List script sessions started through script_session_start (loader script_session_list job; scan-exists): id, startedAt, ageMs, running/stopRequested.",
+    inputSchema: { timeoutMs: num, client: str },
+  }, async (a: Args) => jobTool("script_session_list", "script_session_list", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("hook_inventory", {
+    description: "One-glance inventory of MCP-owned hooks (remote_spy __namecall, flow recorder, teleport-queue shadow) plus AI-registered entries from getgenv().__ROBLOX_MCP_HOOKS__ (loader hook_inventory job; engine APIs only, ungated): id, kind, installedAt, active, the spy/flow session state, and a conflict warning when both __namecall hooks are active. Reporting only - no hook is installed or removed.",
+    inputSchema: { timeoutMs: num, client: str },
+  }, async (a: Args) => jobTool("hook_inventory", "hook_inventory", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  // --- Epic2 Audit-A client-job tools (loader HANDLERS verified; job kind
+  // == tool name; REQUIRED mirrors the landed requirements gates). ---
+  regTool("http_request", {
+    description: "HTTP request from the client via loader http_request (gate: request/http_request/syn.request scanned; the loader also falls back to syn.http_request and the bridge polyfill request when present). url required; method defaults GET (uppercased by the loader); optional headers table and body (non-string bodies are stringified loader-side); timeoutMs bounds the bridge wait (validated by the loader when carried in a raw job payload, not forwarded into the executor request options). Returns {ok,status,body,headers,via}; transport failures surface as typed loader errors.",
+    inputSchema: { url: z.string(), method: str, headers: z.unknown().optional(), body: z.unknown().optional(), ...jobArgs },
+  }, async (a: Args) => {
+    if (typeof a.url !== "string" || a.url.trim().length === 0) return errResult("http_request requires url (non-empty string)", "invalid_argument");
+    return jobTool("http_request", "http_request", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined);
+  });
+
+  regTool("firesignal", {
+    description: "Fire a signal via the executor firesignal (gate: firesignal): resolves the instance at path, reads inst[signalName], calls fn(signal, ...args). args is an optional JSON array passed through raw (no deserialize-tag rebuild). Returns {ok,fired:\"firesignal\",path,signalName}; resolution/call failures are typed loader errors.",
+    inputSchema: { path: z.string(), signalName: z.string(), args: z.array(z.unknown()).optional(), ...jobArgs },
+  }, async (a: Args) => jobTool("firesignal", "firesignal", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("replicatesignal", {
+    description: "Replicate a signal via the executor replicatesignal (gate: replicatesignal): resolves the instance at path, reads inst[signalName], calls fn(signal, ...args). args is an optional JSON array passed through raw. Returns {ok,fired:\"replicatesignal\",path,signalName}; failures are typed loader errors.",
+    inputSchema: { path: z.string(), signalName: z.string(), args: z.array(z.unknown()).optional(), ...jobArgs },
+  }, async (a: Args) => jobTool("replicatesignal", "replicatesignal", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("fireclickdetector", {
+    description: "Fire a ClickDetector via the executor fireclickdetector (gate: fireclickdetector): calls fn(detector, distance?, event?) when distance/event are given, falling back loader-side to fn(detector) if that shape fails. Returns {ok,fired:\"fireclickdetector\",path[,distance,event]}.",
+    inputSchema: { path: z.string(), distance: num, event: str, ...jobArgs },
+  }, async (a: Args) => jobTool("fireclickdetector", "fireclickdetector", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("fireproximityprompt", {
+    description: "Fire a ProximityPrompt via the executor fireproximityprompt (gate: fireproximityprompt): calls fn(prompt) on the instance at path. Returns {ok,fired:\"fireproximityprompt\",path}.",
+    inputSchema: { path: z.string(), ...jobArgs },
+  }, async (a: Args) => jobTool("fireproximityprompt", "fireproximityprompt", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("firetouchinterest", {
+    description: "Touch two instances via the executor firetouchinterest (gate: firetouchinterest): fn(part, target, toggle) on partPath/targetPath; omitted toggle means touch-on (true). Returns {ok,fired:\"firetouchinterest\",path,partPath,targetPath,toggle}.",
+    inputSchema: { partPath: z.string(), targetPath: z.string(), toggle: z.boolean().optional(), ...jobArgs },
+  }, async (a: Args) => jobTool("firetouchinterest", "firetouchinterest", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("teleport_queue_write", {
+    description: "Queue Luau code to run on the next teleport via queue_on_teleport (gate: queue_on_teleport scanned; loader also tries queueonteleport/syn.queue_on_teleport aliases). The code runs in the future session, not now. Returns {ok,queued:true,via,codeLength}.",
+    inputSchema: { code: z.string(), ...jobArgs },
+  }, async (a: Args) => jobTool("teleport_queue_write", "teleport_queue_write", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("clipboard_read", {
+    description: "Read the executor clipboard via getclipboard (gate: getclipboard/setclipboard scanned). Returns {ok,text}; a missing/failing getclipboard surfaces as a typed loader error.",
+    inputSchema: { ...jobArgs },
+  }, async (a: Args) => jobTool("clipboard_read", "clipboard_read", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("clipboard_write", {
+    description: "Write the executor clipboard via setclipboard (gate: setclipboard): sets the clipboard to text. Returns {ok,written:true,textLength}; polyfill (false,err) failures surface as typed loader errors.",
+    inputSchema: { text: z.string(), ...jobArgs },
+  }, async (a: Args) => jobTool("clipboard_write", "clipboard_write", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("crypt_op", {
+    description: "Cryptographic transform via loader crypt_op (gate: any of crypt.encrypt/decrypt/hash/base64encode, lz4compress scanned). {op,args}: encrypt{data,key,iv?,mode?} (also returns ciphertext/iv), decrypt{data,key,iv?,mode?}, hash{data,algorithm?}, hmac{key,data,algorithm}, generatekey{}, generatebytes{size}, random{length}, base64encode{data} (inline pure-Luau fallback when no fn resolves), base64decode{data}, lz4compress{data}, lz4decompress{data,size?}. Flat {op,data,...} fields are also accepted by the loader (args win). Returns {ok,op,via,result[,second]}; unknown op is a typed loader error.",
+    inputSchema: {
+      op: z.string(), args: z.unknown().optional(),
+      data: str, text: str, input: str, value: str, key: str, iv: str, mode: str,
+      algorithm: str, algo: str, size: num, length: num, ...jobArgs,
+    },
+  }, async (a: Args) => jobTool("crypt_op", "crypt_op", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("getinstances", {
+    description: "List all instances via the executor getinstances (gate: getinstances scanned; the loader walks DataModel descendants when the executor fn is absent/returns non-table). Paged: limit (loader default 200, clamped 1..500), offset or numeric cursor. Returns {instances/items[{name,class,className,path}],count,totalCount,limit,offset,truncated,source,totalExact[,capped,cap]} — totalCount is exact only when totalExact:true (descendant cap).",
+    inputSchema: { limit: num, offset: num, cursor: z.union([z.string(), z.number()]).optional(), ...jobArgs },
+  }, async (a: Args) => {
+    const bad = limitInvalid("getinstances", a.limit);
+    if (bad) return bad;
+    return jobTool("getinstances", "getinstances", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined);
+  });
+
+  regTool("getloadedmodules", {
+    description: "List loaded ModuleScripts via the executor getloadedmodules (gate: getloadedmodules scanned; loader descendant fallback filters ModuleScript). Paged like getinstances: limit (default 200, clamp 1..500), offset/cursor; returns {instances/items,count,totalCount,limit,offset,truncated,source,totalExact[,capped,cap]}.",
+    inputSchema: { limit: num, offset: num, cursor: z.union([z.string(), z.number()]).optional(), ...jobArgs },
+  }, async (a: Args) => {
+    const bad = limitInvalid("getloadedmodules", a.limit);
+    if (bad) return bad;
+    return jobTool("getloadedmodules", "getloadedmodules", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined);
+  });
+
+  regTool("getrunnablescripts", {
+    description: "List runnable scripts via the executor getrunnablescripts (gate: getrunnablescripts scanned; loader fallback: ModuleScripts plus LocalScripts whose Enabled is not false). Paged like getinstances: limit (default 200, clamp 1..500), offset/cursor; returns {instances/items,count,totalCount,limit,offset,truncated,source,totalExact[,capped,cap]}.",
+    inputSchema: { limit: num, offset: num, cursor: z.union([z.string(), z.number()]).optional(), ...jobArgs },
+  }, async (a: Args) => {
+    const bad = limitInvalid("getrunnablescripts", a.limit);
+    if (bad) return bad;
+    return jobTool("getrunnablescripts", "getrunnablescripts", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined);
+  });
+
+  regTool("compareinstances", {
+    description: "Identity-compare two instances by path via the executor compareinstances (gate: compareinstances scanned; loader falls back to cloneref identity, then plain ==). a/b are instance paths (pathA/pathB aliases accepted). Returns {ok,equal,result,a,b,source} where source is compareinstances|cloneref-identity|identity.",
+    inputSchema: { a: str, b: str, pathA: str, pathB: str, ...jobArgs },
+  }, async (a: Args) => jobTool("compareinstances", "compareinstances", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  regTool("identifyexecutor", {
+    description: "Identify the executor via identifyexecutor/getexecutorname runtime calls (gate: identifyexecutor scanned). Returns {ok,identifyexecutor,getexecutorname,executor[,version]} filled from real runtime calls; when neither fn yields a name the loader value is ok:false with an error (surfaced in value, not fabricated).",
+    inputSchema: { ...jobArgs },
+  }, async (a: Args) => jobTool("identifyexecutor", "identifyexecutor", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
+
+  // --- Epic2 server-side filesystem tools over the bridge /fs VirtualFS
+  // (the same sandbox backing the executor readfile/writefile polyfills;
+  // per-client root when a client is targeted, legacy root otherwise).
+  // Resolution: deps seam (tests) -> bridge per-client resolver (runtime
+  // private, erased at compile time) -> bridge legacy vfs. ---
+  function resolveFileVfs(a: Args): FileVfsLike | null {
+    const isVfsLike = (v: unknown): v is FileVfsLike => v !== null && typeof v === "object"
+      && typeof (v as { readfile?: unknown }).readfile === "function"
+      && typeof (v as { writefile?: unknown }).writefile === "function"
+      && typeof (v as { listfiles?: unknown }).listfiles === "function";
+    const key = effectiveClientKey(a);
+    const wantedKey = key === "default" ? null : key;
+    if (typeof deps.vfsForClient === "function") {
+      try { const v = deps.vfsForClient(wantedKey); if (isVfsLike(v)) return v; } catch { /* fall through */ }
+    }
+    if (isVfsLike(deps.vfs)) return deps.vfs;
+    const bridged = bridge as unknown as { vfsForClient?: unknown; vfs?: unknown };
+    if (typeof bridged.vfsForClient === "function") {
+      try {
+        const v = (bridged.vfsForClient as (k: string | null) => unknown).call(bridge, wantedKey);
+        if (isVfsLike(v)) return v;
+      } catch { /* fall through */ }
+    }
+    return isVfsLike(bridged.vfs) ? bridged.vfs : null;
+  }
+  function fileVfsErrorResult(e: unknown): ToolResult {
+    const code = (e as { code?: unknown } | null)?.code;
+    const msg = e instanceof Error ? e.message : String(e);
+    return textResult({ ok: false, error: msg, code: typeof code === "string" && code ? code : "io" }, true);
+  }
+  function fileVfsOrError(tool: string, a: Args): FileVfsLike | ToolResult {
+    const vfs = resolveFileVfs(a);
+    if (vfs) return vfs;
+    return textResult({ ok: false, error: `${tool}: no VirtualFS available on this bridge (file tools need the bridge /fs sandbox)`, code: "vfs_unavailable" }, true);
+  }
+
+  regTool("file_read", {
+    description: "Read a UTF-8 text file from the executor filesystem sandbox (bridge /fs VirtualFS backing the readfile polyfill; per-client root when client is targeted, legacy root otherwise). Returns {ok,content}. Typed VFS errors pass through with their code (invalid_path/traversal/not_found/too_large/is_dir); contents capped by the VFS (10 MiB default).",
+    inputSchema: { path: z.string(), client: str },
+  }, async (a: Args) => {
+    if (typeof a.path !== "string" || a.path.length === 0) return errResult("file_read requires path (non-empty string)", "invalid_argument");
+    const vfs = fileVfsOrError("file_read", a);
+    if (!("readfile" in vfs)) return vfs;
+    try { return textResult({ ok: true, content: await vfs.readfile(a.path) }); }
+    catch (e) { return fileVfsErrorResult(e); }
+  });
+
+  regTool("file_write", {
+    description: "Write a UTF-8 text file in the executor filesystem sandbox (bridge /fs VirtualFS backing the writefile polyfill; per-client root when client is targeted, legacy root otherwise; missing parent folders are created). Returns {ok:true}. Contents capped by the VFS (10 MiB default); typed VFS errors pass through with their code.",
+    inputSchema: { path: z.string(), content: z.string(), client: str },
+  }, async (a: Args) => {
+    if (typeof a.path !== "string" || a.path.length === 0) return errResult("file_write requires path (non-empty string)", "invalid_argument");
+    if (typeof a.content !== "string") return errResult("file_write requires content (string)", "invalid_argument");
+    const vfs = fileVfsOrError("file_write", a);
+    if (!("readfile" in vfs)) return vfs;
+    try { await vfs.writefile(a.path, a.content); return textResult({ ok: true }); }
+    catch (e) { return fileVfsErrorResult(e); }
+  });
+
+  regTool("file_list", {
+    description: "List files/folders recursively under a folder in the executor filesystem sandbox (bridge /fs VirtualFS backing the listfiles polyfill; default root listing; sorted POSIX relative paths, capped at the VFS list cap - 1000 default). Returns {ok,entries}; typed VFS errors pass through with their code.",
+    inputSchema: { path: str, client: str },
+  }, async (a: Args) => {
+    if (a.path !== undefined && typeof a.path !== "string") return errResult("file_list path must be a string when given", "invalid_argument");
+    const vfs = fileVfsOrError("file_list", a);
+    if (!("readfile" in vfs)) return vfs;
+    try { return textResult({ ok: true, entries: await vfs.listfiles(typeof a.path === "string" ? a.path : "") }); }
+    catch (e) { return fileVfsErrorResult(e); }
+  });
 
   regTool("remote_watch", {
     description: "Thin alias over the persistent WatcherEngine using type remote_activity: action start|events|stop|list. Start accepts intervalMs/client; events accepts id/watcherId (and sinceId/limit); stop accepts id/watcherId; list returns all watchers. This keeps watchers alive across tool calls (background jobs) instead of polling synchronously.",
