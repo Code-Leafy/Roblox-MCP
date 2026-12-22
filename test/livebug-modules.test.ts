@@ -50,9 +50,7 @@ function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-// ---------------------------------------------------------------------------
 // MB-42: apiGuard std-lib receivers
-// ---------------------------------------------------------------------------
 
 test("MB-42 apiGuard: os.* calls are clean, genuine near-misses still warn", async () => {
   const { guardApiUsage } = await load("analyze/apiGuard.ts");
@@ -70,9 +68,7 @@ test("MB-42 apiGuard: os.* calls are clean, genuine near-misses still warn", asy
   assert.deepEqual(guardApiUsage("local humanoid = {}\nhumanoid:TakeDamag(5)"), []);
 });
 
-// ---------------------------------------------------------------------------
 // MB-25: coverage effective vs raw sums
-// ---------------------------------------------------------------------------
 
 test("MB-25 coverage: effective and raw summary counts both sum to the cell count", async () => {
   const cov = await load("analyze/coverage.ts");
@@ -116,9 +112,7 @@ test("MB-25 coverage: effective and raw summary counts both sum to the cell coun
   assert.match(md, /raw/i);
 });
 
-// ---------------------------------------------------------------------------
 // MB-15 / MB-33: roblox_servers + roblox_charts effective-limit echoes
-// ---------------------------------------------------------------------------
 
 test("MB-15 robloxWeb: serversPage echoes requested/effective limits on clamp", async () => {
   const { RobloxWebClient } = await load("host/robloxWeb.ts");
@@ -229,9 +223,7 @@ test("MB-33 robloxWeb: charts default cap, effectiveSort/limit echoes, detail om
   assert.equal(all.length, 20);
 });
 
-// ---------------------------------------------------------------------------
 // MB-29 / MB-31: corpus detailed search (no_corpus, totalHits, clamp)
-// ---------------------------------------------------------------------------
 
 test("MB-29/MB-31 corpus: searchDetailed reports no_corpus, totalHits, truncation and 500->200 clamp", async () => {
   const { ScriptCorpus, CorpusError } = await load("multi/corpus.ts");
@@ -287,9 +279,7 @@ test("MB-29/MB-31 corpus: searchDetailed reports no_corpus, totalHits, truncatio
   }
 });
 
-// ---------------------------------------------------------------------------
 // MB-30: harvest listing truncation disclosure
-// ---------------------------------------------------------------------------
 
 test("MB-30 harvest: summary/manifest report listed, totalCount, listTruncated and cursor", async () => {
   const { harvestScripts } = await load("multi/harvest.ts");
@@ -332,9 +322,7 @@ test("MB-30 harvest: summary/manifest report listed, totalCount, listTruncated a
   assert.equal("listTruncated" in out2.manifest, false);
 });
 
-// ---------------------------------------------------------------------------
 // MB-40: remoteTemplate Instance placeholder
-// ---------------------------------------------------------------------------
 
 test("MB-40 remoteTemplate: Instance args render as __INSTANCE placeholders, never bare nil", async () => {
   const { renderArgsLuau } = await load("analyze/remoteTemplate.ts");
@@ -385,9 +373,7 @@ test("MB-40 remoteTemplate: Instance args render as __INSTANCE placeholders, nev
   );
 });
 
-// ---------------------------------------------------------------------------
 // MB-19 / MB-41 / MB-34: remoteSchema path normalization, direction, shadow truncation
-// ---------------------------------------------------------------------------
 
 test("MB-19 remoteSchema: game:// and bare Workspace paths normalize to one schema", async () => {
   const { RemoteSchemaLearner, normalizeRemotePath, remotePathKey } = await load("multi/remoteSchema.ts");
@@ -503,9 +489,7 @@ test("MB-34 remoteShadow: nested truncated:true marker flips event-level truncat
   assert.equal(recent.events.some((e: any) => e.truncated === true), true);
 });
 
-// ---------------------------------------------------------------------------
 // MB-48: imageDiff 1x1 PNGs
-// ---------------------------------------------------------------------------
 
 test("MB-48 imageDiff: valid 1x1 PNG variants decode and diff without throwing", async () => {
   const { diffPngBase64, pngBase64ToBytes, decodePng } = await load("analyze/imageDiff.ts");
@@ -541,9 +525,7 @@ test("MB-48 imageDiff: valid 1x1 PNG variants decode and diff without throwing",
   assert.equal(typeof cross.changedPixels, "number");
 });
 
-// ---------------------------------------------------------------------------
 // MB-52: jobRegistry startedAt is null until launch
-// ---------------------------------------------------------------------------
 
 test("MB-52 jobRegistry: startedAt null until launch, createdAt distinct, compound marker, cancelOutcome", async () => {
   const { JobRegistry } = await load("multi/jobRegistry.ts");
@@ -609,9 +591,7 @@ test("MB-52 jobRegistry: startedAt null until launch, createdAt distinct, compou
   assert.equal(again.status, "cancelled");
 });
 
-// ---------------------------------------------------------------------------
 // MB-27: bridge clients[].game is populated from session game identity
-// ---------------------------------------------------------------------------
 
 test("MB-27 bridge: clients[].game stays null until game_info reports a place, then carries {placeId,jobId,name}", async () => {
   const { createBridge, extractGameIdentity } = await load("bridge.ts");
@@ -706,9 +686,7 @@ test("MB-27 bridge: clients[].game stays null until game_info reports a place, t
   }
 });
 
-// ---------------------------------------------------------------------------
 // MB-24: referenceGraph local-variable callees
-// ---------------------------------------------------------------------------
 
 test("MB-24 referenceGraph: local-variable callees stay out of the remote ranking + miss caveat", async () => {
   const { buildReferenceGraph, queryRemote, queryScript } = await load("analyze/referenceGraph.ts");

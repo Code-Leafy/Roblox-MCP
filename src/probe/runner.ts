@@ -41,7 +41,6 @@ export interface ProbeRunnerOptions {
   onRunComplete?: (report: ProbeReport) => void;
 }
 
-/** Persisted last-run capture for one client: status map + provenance. */
 export interface PersistedProbeRun {
   scanVersion: string;
   /** probe name -> pass/fail/skipped. */
@@ -50,7 +49,6 @@ export interface PersistedProbeRun {
   deep?: boolean;
 }
 
-/** Flexible seed input: entries array, a ProbeReport-like object, or a name->status map. */
 export type ProbeSeedResults =
   | ProbeResultEntry[]
   | Record<string, ProbeStatus | { status?: unknown; detail?: unknown; tier?: unknown; durationMs?: unknown }>

@@ -188,9 +188,7 @@ function unwrapDeep(v: unknown): unknown {
   return v;
 }
 
-// ---------------------------------------------------------------------------
 // MB-17: snapshot stable {ok,value,shapeVersion} + console_read entry alignment
-// ---------------------------------------------------------------------------
 
 test("MB-17: snapshot_take and snapshot_diff expose stable {ok,value,shapeVersion} alongside flat fields", async (t) => {
   const s = await setup(t);
@@ -250,9 +248,7 @@ test("MB-17: console_read entries align with executor_status.recentLogs fields w
   }
 });
 
-// ---------------------------------------------------------------------------
 // MB-20: game_brief resolves the real place title via robloxWeb placeInfo
-// ---------------------------------------------------------------------------
 
 function fakeProfileStore() {
   const profile = {
@@ -332,9 +328,7 @@ test("MB-20: game_brief place lookup failure returns typed place_lookup_failed f
   assert.ok((f.caveats as string[]).some((c) => c.includes("place_lookup_failed")));
 });
 
-// ---------------------------------------------------------------------------
 // MB-29: scripts_harvest pages decompile chunks + per-script source stats
-// ---------------------------------------------------------------------------
 
 test("MB-29: scripts_harvest pages decompile chunks, stores paged source, and flags prefix-only scripts with a corpus caveat", async (t) => {
   const chunk2 = "B".repeat(6983) + "-- FindMeAtChunk2"; // 7000 chars, marker past offset 8000
@@ -418,9 +412,7 @@ test("MB-29: scripts_harvest pages decompile chunks, stores paged source, and fl
   assert.equal(cleanRes.truncated, false);
 });
 
-// ---------------------------------------------------------------------------
 // Wish 11: remote_template per-call depth/maxArgs controls
-// ---------------------------------------------------------------------------
 
 test("Wish 11: buildRemoteTemplates honours per-call depth/maxArgs; defaults unchanged; options clamp", () => {
   const nested = { a: { b: { c: 1 } } };

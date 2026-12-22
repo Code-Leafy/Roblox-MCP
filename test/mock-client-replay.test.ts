@@ -118,9 +118,7 @@ async function settleWithin(jobPromise: Promise<BridgeJobResult>, ms: number): P
   }
 }
 
-// ---------------------------------------------------------------------------
 // 1. Happy path: submitJob -> long-poll -> /result round-trip per fixture kind.
-// ---------------------------------------------------------------------------
 test("happy path: submitJob -> long-poll -> /result round-trip for execute, instance_tree, remote_fire", { timeout: 15000 }, async () => {
   const handle = await startReplayBridge();
   const client = makeClient(handle.base);
@@ -164,9 +162,7 @@ test("happy path: submitJob -> long-poll -> /result round-trip for execute, inst
   }
 });
 
-// ---------------------------------------------------------------------------
 // 2. Job timeout when the poller receives the job but never answers.
-// ---------------------------------------------------------------------------
 test("job timeout when poller receives the job but never POSTs /result", { timeout: 10000 }, async () => {
   const handle = await startReplayBridge();
   const client = makeClient(handle.base, { autoAnswer: false });
@@ -197,9 +193,7 @@ test("job timeout when poller receives the job but never POSTs /result", { timeo
   }
 });
 
-// ---------------------------------------------------------------------------
 // 3. client_offline after the heartbeat TTL once polling stops.
-// ---------------------------------------------------------------------------
 test("client_offline after heartbeat TTL once polling stops", { timeout: 10000 }, async () => {
   const handle = await startReplayBridge({ offlineAfterMs: 180, sessionTtlMs: 5000 });
   const client = makeClient(handle.base);
@@ -232,10 +226,8 @@ test("client_offline after heartbeat TTL once polling stops", { timeout: 10000 }
   }
 });
 
-// ---------------------------------------------------------------------------
 // 4. Crash/reconnect: poller dies mid-job, reconnects after TTL, pending job
 //    settles (client_offline) instead of hanging; capabilities re-post.
-// ---------------------------------------------------------------------------
 test("crash/reconnect: pending job settles and capabilities re-post after poller restart", { timeout: 15000 }, async () => {
   const SESSION_TTL_MS = 300;
   const handle = await startReplayBridge({ sessionTtlMs: SESSION_TTL_MS, offlineAfterMs: 150 });
@@ -304,9 +296,7 @@ test("crash/reconnect: pending job settles and capabilities re-post after poller
   }
 });
 
-// ---------------------------------------------------------------------------
 // 5. Wrong-token poll -> 401 (ROBLOX_MCP_TOKEN is set for the spawned bridge).
-// ---------------------------------------------------------------------------
 test("wrong-token poll is rejected with 401", { timeout: 10000 }, async () => {
   const handle = await startReplayBridge();
   const client = makeClient(handle.base);
@@ -324,12 +314,10 @@ test("wrong-token poll is rejected with 401", { timeout: 10000 }, async () => {
   }
 });
 
-// ---------------------------------------------------------------------------
 // 6. Origin-bearing poll -> 403.
 //    Depends on the bridge's Origin guard (parallel auth worker). If that
 //    guard has not landed, this fails loudly with the observed status/timeout
 //    rather than weakening the assertion.
-// ---------------------------------------------------------------------------
 test("origin-bearing poll is rejected with 403", { timeout: 10000 }, async () => {
   const handle = await startReplayBridge();
   const client = makeClient(handle.base);

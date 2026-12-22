@@ -207,5 +207,4 @@ export class ClientRateLimiter {
   }
 }
 
-/** Alias for callers that prefer the token-bucket name. */
 export const TokenBucketRateLimiter = ClientRateLimiter;

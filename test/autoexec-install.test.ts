@@ -23,9 +23,7 @@ import {
   LOADER_FILE_NAME,
 } from "../dist/host/autoexecInstall.js";
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 async function tmpDir(): Promise<string> {
   return mkdtemp(path.join(os.tmpdir(), "roblox-autoexec-"));
@@ -33,9 +31,7 @@ async function tmpDir(): Promise<string> {
 
 const HOMEDIR = "C:\\Users\\FakeUser";
 
-// ===========================================================================
 // Honesty invariant
-// ===========================================================================
 
 test("no researched on-disk autoexec paths are shipped", () => {
   assert.equal(Array.isArray(RESEARCHED_AUTOEXEC_TARGETS), true);
@@ -45,9 +41,7 @@ test("no researched on-disk autoexec paths are shipped", () => {
   assert.deepEqual(targets, []);
 });
 
-// ===========================================================================
 // Platform gate
-// ===========================================================================
 
 test("non-win32 platforms raise unsupported_platform", () => {
   for (const platform of ["darwin", "linux", "freebsd"]) {
@@ -64,9 +58,7 @@ test("non-win32 platforms raise unsupported_platform", () => {
   }
 });
 
-// ===========================================================================
 // Env parsing
-// ===========================================================================
 
 test("env override with executor prefix yields targets and existence", async () => {
   const dir = await tmpDir();
@@ -166,9 +158,7 @@ test("existsSync seam is used", () => {
   assert.equal(targets[0]!.exists, true);
 });
 
-// ===========================================================================
 // installAutoexec
-// ===========================================================================
 
 test("install refuses unless confirmed === true and creates nothing", async () => {
   const dir = await tmpDir();

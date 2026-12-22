@@ -241,7 +241,7 @@ export function diffSnapshots(
   const anyChange = added.length + removed.length + changed.length > 0;
 
   const likelyActivity: string[] = [];
-  let confidence: SpyConfidence = "low";
+  let confidence: SpyConfidence;
 
   if (!comparable) {
     if (aHas && !bHas) {

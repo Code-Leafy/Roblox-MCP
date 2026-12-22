@@ -237,9 +237,7 @@ test("corpus: corrupt index is rebuilt from the file listing", async () => {
   }
 });
 
-// ---------------------------------------------------------------------------
 // harvest storeSources hook
-// ---------------------------------------------------------------------------
 
 function makeHarvestDeps(sources: Record<string, string>, overrides?: Partial<HarvestDeps>): HarvestDeps {
   return {
@@ -320,9 +318,7 @@ test("harvest storeSources hook: stores 2 scripts via corpus put; summary additi
   }
 });
 
-// ---------------------------------------------------------------------------
 // Corpus kind tagging: bytecode-disasm fallback vs source
-// ---------------------------------------------------------------------------
 
 const DISASM_TEXT =
   BYTECODE_DISASM_HEADER + "\n" +

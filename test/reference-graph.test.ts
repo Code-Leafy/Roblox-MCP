@@ -19,9 +19,7 @@ import {
   MAX_CALLERS_PER_REMOTE,
 } from "../dist/analyze/referenceGraph.js";
 
-// ===========================================================================
 // extractRemoteCalls
-// ===========================================================================
 
 test("dotted callee: name is last segment, arg types classified", () => {
   const calls = extractRemoteCalls('game.ReplicatedStorage.Remotes.BuyItem:FireServer("Axe", 5)', "ServerScriptService.Shop");
@@ -110,9 +108,7 @@ test("empty / garbage sources never throw", () => {
   assert.doesNotThrow(() => extractRemoteCalls('r:FireServer("unterminated)', "s"));
 });
 
-// ===========================================================================
 // extractRequires
-// ===========================================================================
 
 test("require targets: string, path, assetId, unknown", () => {
   const src = [
@@ -139,9 +135,7 @@ test("require inside a comment is ignored; empty source is empty", () => {
   assert.doesNotThrow(() => extractRequires("require(", "s"));
 });
 
-// ===========================================================================
 // buildReferenceGraph
-// ===========================================================================
 
 test("graph joins schemas by name and keeps deterministic order", () => {
   const graph = buildReferenceGraph({
@@ -261,9 +255,7 @@ test("empty / garbage graph input never throws", () => {
   assert.equal(weird.summary().scripts, 1);
 });
 
-// ===========================================================================
 // classifyArg
-// ===========================================================================
 
 test("classifyArg covers every shallow type", () => {
   assert.equal(classifyArg('"x"'), "string");

@@ -1,9 +1,9 @@
 <p align="center"><img src="assets/readme/top-banner.svg" alt="Roblox-MCP: give your AI hands in a live Roblox game. Claude, Cursor, or VS Code connects to a running Roblox game." width="100%"></p>
 
-<p align="center"><img src="assets/readme/version.svg" alt="release v1.0.3">
+<p align="center"><img src="assets/readme/version.svg" alt="release v1.0.4">
 <img src="assets/readme/tools.svg" alt="177 tools">
 <img src="assets/readme/resources.svg" alt="7 resources + 3 prompts">
-<img src="assets/readme/tests.svg" alt="tests 1458 passing"></p>
+<img src="assets/readme/tests.svg" alt="tests 1468 passing"></p>
 
 <p align="center"><a href="#example">Example</a> · <a href="#quick-start">Quick start</a> · <a href="#what-it-does">What it does</a> · <a href="#works-with-any-executor">Any executor</a> · <a href="#export-to-studio">Export to Studio</a> · <a href="#tools-and-resources">Tools</a> · <a href="docs/TUTORIAL.md">Tutorial</a> · <a href="docs/reference.md">Reference</a></p>
 
@@ -19,7 +19,7 @@ Ask for something real. The AI maps the place, harvests the scripts, reads the c
 
 **You need:** Windows, an MCP client (Claude Desktop, Claude Code, Cursor, or VS Code), and an executor with an HTTP function (`request`, `http_request`, or `syn.request`).
 
-1. **Run `START.bat`.** Download `roblox-mcp-v1.0.3.zip` from [Releases](https://github.com/Code-Leafy/Roblox-MCP/releases), unzip the folder, and run `START.bat`. It installs Node if missing, builds, starts the server, and copies the loader line. Wait for `SERVER RUNNING`.
+1. **Run `START.bat`.** Download `roblox-mcp-v1.0.4.zip` from [Releases](https://github.com/Code-Leafy/Roblox-MCP/releases), unzip the folder, and run `START.bat`. It installs Node if missing, builds, starts the server, and copies the loader line. Wait for `SERVER RUNNING`.
 2. **Connect your MCP client.** Copy `mcp.example.json` into your client's config, keep your other servers, and point `args` at `dist\server.js` inside the unzipped folder. Restart the client.
 3. **Paste the loader in-game.** Open your executor, paste the loader line, and run it once per game session. It only talks to `127.0.0.1:8787`.
 

@@ -264,10 +264,8 @@ test("shape mismatch throws typed RobloxWebError with status/snippet", async () 
   });
 });
 
-// ---------------------------------------------------------------------------
 // Share links: buildShareLink / parseShareLink / resolveJoinInput
 // Formats + verified flags follow research/fix18-research.json .shareLinks.
-// ---------------------------------------------------------------------------
 
 const SHARE_HEX = "0123456789abcdef0123456789abcdef";
 
@@ -438,10 +436,8 @@ test("resolveJoinInput: share links pass through verbatim with researched verifi
   );
 });
 
-// ---------------------------------------------------------------------------
 // Charts (explore-sort-content, verified:true) + assetInfo (economy v2 details,
 // live-verified 2026-12-17; not in research/features-web.json — see robloxWeb.ts header)
-// ---------------------------------------------------------------------------
 
 function chartBody(): unknown {
   return {

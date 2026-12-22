@@ -69,9 +69,7 @@
  * --experimental-strip-types and tsc both accept it.
  */
 
-// ---------------------------------------------------------------------------
 // Constants
-// ---------------------------------------------------------------------------
 
 /** Default max events retained per remotePath (mirrors loader perRemoteCap cap). */
 export const DEFAULT_PER_REMOTE_CAP = 200;
@@ -84,9 +82,7 @@ export const MAX_PERSISTED_SHADOW_EVENTS = 2000;
 /** remoteClass used when the incoming event does not carry one. */
 export const DEFAULT_REMOTE_CLASS = "Unknown";
 
-// ---------------------------------------------------------------------------
 // Public shapes
-// ---------------------------------------------------------------------------
 
 /**
  * Direction convention , used identically by the shadow store, the
@@ -100,7 +96,7 @@ export const DEFAULT_REMOTE_CLASS = "Unknown";
  */
 export type ShadowDirection = "in" | "out";
 
-/** Input aliases accepted by normalizeDirection() (MB-41). */
+/** Input aliases accepted by normalizeDirection(). */
 export type ShadowDirectionInput =
   | ShadowDirection
   | "c2s"
@@ -267,9 +263,7 @@ export interface ShadowStoreStats {
   byClass: Record<string, number>;
 }
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 interface NormalizedEvent {
   remotePath: string;
@@ -396,9 +390,7 @@ function cloneEvent(e: StoredEvent): StoredEvent {
   return copy;
 }
 
-// ---------------------------------------------------------------------------
 // RemoteShadowStore
-// ---------------------------------------------------------------------------
 
 export class RemoteShadowStore {
   private readonly perRemoteCap: number;

@@ -10,9 +10,7 @@ import { RemoteSchemaLearner, typeNameOf, DEFAULT_MAX_REMOTES, MAX_ARG_SLOTS } f
 import type { RemoteSchema, ShadowEventLike, RemoteSchemaStoreLike } from "../dist/multi/remoteSchema.js";
 import { RemoteShadowStore } from "../dist/multi/remoteShadow.js";
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 function fakeStore(events: ShadowEventLike[]): RemoteSchemaStoreLike {
   return {
@@ -44,9 +42,7 @@ function byPath(schemas: RemoteSchema[], path: string): RemoteSchema {
   return hit;
 }
 
-// ===========================================================================
 // Empty / basic shape
-// ===========================================================================
 
 test("empty store learns nothing", () => {
   const learner = learnerFor([]);
@@ -72,9 +68,7 @@ test("zero-arg remote: no args, samples counted, low confidence", () => {
   assert.equal(s.lastSeenSeq, 2);
 });
 
-// ===========================================================================
 // Type distribution + optionality
-// ===========================================================================
 
 test("type names per index from stored args", () => {
   const s = typeNameOf({ __type: "Vector3", X: 1, Y: 2, Z: 3 });
@@ -128,9 +122,7 @@ test("type keys are sorted ascending", () => {
   assert.deepEqual(s.args[0]!.types, { boolean: 1, nil: 1, number: 1, string: 1 });
 });
 
-// ===========================================================================
 // Confidence
-// ===========================================================================
 
 test("confidence thresholds: <3 low, >=3 medium, >=10 high", () => {
   const mk = (n: number) =>
@@ -143,9 +135,7 @@ test("confidence thresholds: <3 low, >=3 medium, >=10 high", () => {
   assert.equal(byPath(learnerFor(mk(25)).learn(), "Rep.Conf").confidence, "high");
 });
 
-// ===========================================================================
 // Sample values
-// ===========================================================================
 
 test("sampleValues keeps at most 3 smallest serialized values", () => {
   const events = seqEvents([
@@ -172,9 +162,7 @@ test("maxSampleValues option is honoured", () => {
   assert.deepEqual(s.args[0]!.sampleValues, [1, 22]);
 });
 
-// ===========================================================================
 // Sequence bounds + class
-// ===========================================================================
 
 test("firstSeenSeq/lastSeenSeq use receivedAtSeq, then id, then arrival order", () => {
   const events: ShadowEventLike[] = [
@@ -200,9 +188,7 @@ test("remoteClass is the most recent non-empty class, Unknown when absent", () =
   assert.equal(bare[0]!.remoteClass, "Unknown");
 });
 
-// ===========================================================================
 // Truncated + malformed events
-// ===========================================================================
 
 test("truncated events are skipped: no sample, no optionality evidence", () => {
   const events: ShadowEventLike[] = [
@@ -251,9 +237,7 @@ test("constructor and argument validation", () => {
   assert.throws(() => new RemoteSchemaLearner({ store: fakeStore([]), maxRemotes: 1.5 }), RangeError);
 });
 
-// ===========================================================================
 // Determinism, filtering, caps
-// ===========================================================================
 
 test("merge is deterministic and order-independent", () => {
   const events = seqEvents([
@@ -326,9 +310,7 @@ test("argument slots beyond MAX_ARG_SLOTS are ignored", () => {
   assert.equal(s.args[s.args.length - 1]!.index, MAX_ARG_SLOTS - 1);
 });
 
-// ===========================================================================
 // Real RemoteShadowStore integration
-// ===========================================================================
 
 test("learns from a real RemoteShadowStore", () => {
   const store = new RemoteShadowStore();

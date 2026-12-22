@@ -96,9 +96,9 @@ export interface HarvestManifest {
   /** Normalized pathPrefix used for this run, when opts.pathPrefix was provided. */
   pathPrefix?: string;
   cursor?: string;
-  /** MB-30: total scripts the listing reported (when the page supplied totalCount) or listed+filtered. */
+  /** total scripts the listing reported (when the page supplied totalCount) or listed+filtered. */
   totalCount?: number;
-  /** MB-30: true when listing was cut short (page cap / maxScripts / abort / budget). */
+  /** true when listing was cut short (page cap / maxScripts / abort / budget). */
   listTruncated?: boolean;
   startedAt?: string;
   updatedAt?: string;
@@ -196,11 +196,11 @@ export interface HarvestSummary {
    * reported a totalCount larger than the selection.
    */
   listed?: number;
-  /** MB-30: total scripts the lister reported, when a page carried totalCount. */
+  /** total scripts the lister reported, when a page carried totalCount. */
   totalCount?: number;
-  /** MB-30: true when the listing loop was cut short (cap/abort/budget/page.truncated) with more pages pending. */
+  /** true when the listing loop was cut short (cap/abort/budget/page.truncated) with more pages pending. */
   listTruncated?: boolean;
-  /** MB-30: cursor to resume listing when listTruncated is true. */
+  /** cursor to resume listing when listTruncated is true. */
   cursor?: string;
 }
 

@@ -6,7 +6,7 @@
 //     method?: "FireServer" | "InvokeServer" | "FireClient" | "InvokeClient",
 //     args?: unknown[] (each arg loader-serialized by serializeValue, depth 1) }
 //
-// serializeValue encodings decoded here (loader.lua:930-1024):
+// serializeValue encodings decoded here (roblox/loader.lua):
 //   nil / boolean / number / string             -> plain Luau literals
 //   plain table (array or object)               -> shallow literal, depth cap 2,
 //                                                  depth overflow and cycles -> nil
@@ -50,9 +50,7 @@ export interface FlowReplayResult {
   notes: string[];
 }
 
-// ---------------------------------------------------------------------------
 // Constants
-// ---------------------------------------------------------------------------
 
 /** Table nesting levels rendered before deeper tables collapse to nil. */
 const MAX_TABLE_DEPTH = 2;
@@ -134,9 +132,7 @@ const KNOWN_SERVICES = new Set<string>([
   "Workspace",
 ]);
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 type NoteSink = (note: string) => void;
 
@@ -392,9 +388,7 @@ function formatSeconds(deltaMs: number): string {
   return String(Math.round(secs * 1000) / 1000);
 }
 
-// ---------------------------------------------------------------------------
 // Public API
-// ---------------------------------------------------------------------------
 
 interface ParsedEvent {
   t: number | null;

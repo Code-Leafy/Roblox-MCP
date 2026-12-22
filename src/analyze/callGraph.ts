@@ -37,9 +37,7 @@
 // Garbage in, empty out: non-string sources, non-array scripts and malformed
 // entries are ignored; nothing in this module throws on weird input.
 
-// ---------------------------------------------------------------------------
 // Public shapes
-// ---------------------------------------------------------------------------
 
 /** One harvested script: its corpus path plus full source text. */
 export interface CallScriptInput {
@@ -103,9 +101,7 @@ export interface BuildCallGraphInput {
   scripts?: CallScriptInput[];
 }
 
-// ---------------------------------------------------------------------------
 // Constants
-// ---------------------------------------------------------------------------
 
 /** Function defs kept per script during extraction. */
 export const MAX_FUNCTION_DEFS_PER_SCRIPT = 200;
@@ -146,9 +142,7 @@ const BARE_ASSIGN_RE = new RegExp(
 );
 const CALL_CHAIN_RE = new RegExp(`${CHAIN}\\s*\\(`, "g");
 
-// ---------------------------------------------------------------------------
 // Small helpers (mirroring referenceGraph)
-// ---------------------------------------------------------------------------
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -275,9 +269,7 @@ function normaliseChain(chain: string): string {
   return chain.replace(/\s+/g, "");
 }
 
-// ---------------------------------------------------------------------------
 // Function-def extraction
-// ---------------------------------------------------------------------------
 
 interface DefMatch {
   name: string;
@@ -360,9 +352,7 @@ export function extractFunctionDefs(source: string, scriptPath: string): Functio
   return defs;
 }
 
-// ---------------------------------------------------------------------------
 // Call extraction
-// ---------------------------------------------------------------------------
 
 /**
  * Extract call sites from one script: bare `NAME(`, `obj:NAME(` and
@@ -419,9 +409,7 @@ export function extractCalls(source: string, scriptPath: string): CallSite[] {
   return calls;
 }
 
-// ---------------------------------------------------------------------------
 // Graph building
-// ---------------------------------------------------------------------------
 
 function compareDefs(a: FunctionDef, b: FunctionDef): number {
   return cmpStr(a.script, b.script) || a.line - b.line || cmpStr(a.name, b.name) || cmpStr(a.kind, b.kind);

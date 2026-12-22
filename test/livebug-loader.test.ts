@@ -29,9 +29,7 @@ function has(block: string, snippet: string, label?: string): void {
   assert.ok(block.includes(snippet), label ?? `expected snippet: ${snippet}`);
 }
 
-// ---------------------------------------------------------------------------
 // Regions
-// ---------------------------------------------------------------------------
 const resolveBlock: string = sliceBetween("local function resolveInstancePath(pathStr)", "local function buildInstanceTree(root");
 const treeBlock: string = sliceBetween("local function buildInstanceTree(root", "local function getDescendantsList(root)");
 const jobTreeBlock: string = sliceBetween("local function jobInstanceTree(payload)", "HANDLERS.instance_tree = jobInstanceTree");
@@ -80,9 +78,7 @@ const sessionListBlock: string = sliceBetween("HANDLERS.script_session_list = fu
 const hookInventoryBlock: string = sliceBetween("HANDLERS.hook_inventory = function(payload)", "-- Poll loop: GET /poll");
 const hookRegistryBlock: string = sliceBetween("LC.hookRegistry = function()", "-- Safe serialized graph for upvalues/registry entries");
 
-// ---------------------------------------------------------------------------
 // MB-05 - filter honoured by remote_list / network_list / script_list
-// ---------------------------------------------------------------------------
 test("MB-05: remote_list/network_list/script_list apply filter and echo it", () => {
   for (const [name, block] of [
     ["remote_list", remoteListBlock],
@@ -104,9 +100,7 @@ test("MB-05: remote_list/network_list/script_list apply filter and echo it", () 
   has(scriptListBlock, "if keep and needle ~= nil", "script_list gates keeping on the filter");
 });
 
-// ---------------------------------------------------------------------------
 // MB-06 - instance_tree maxDepth/maxChildren (+ legacy depth/maxNodes)
-// ---------------------------------------------------------------------------
 test("MB-06: buildInstanceTree caps per-node children and echoes effective bounds", () => {
   has(treeBlock, "local function buildInstanceTree(root, depthOpt, maxNodesOpt, withPropsOpt, maxChildrenOpt)");
   has(treeBlock, "local maxChildren = tonumber(maxChildrenOpt)");
@@ -128,9 +122,7 @@ test("MB-06: jobInstanceTree accepts maxDepth/maxChildren and legacy names", () 
   has(jobTreeBlock, "buildInstanceTree(treeRoot, depth, maxNodes, nil, maxChildren)");
 });
 
-// ---------------------------------------------------------------------------
 // MB-07 - snapshot_take honours root/maxDepth/maxChildren
-// ---------------------------------------------------------------------------
 test("MB-07: snapshot_take resolves root and forwards maxDepth/maxChildren", () => {
   has(snapshotBlock, "payload = payloadTable(payload)");
   has(snapshotBlock, "local rootArg = payload.root");
@@ -142,9 +134,7 @@ test("MB-07: snapshot_take resolves root and forwards maxDepth/maxChildren", () 
   has(snapshotBlock, "tree.root = tree.effectiveRoot");
 });
 
-// ---------------------------------------------------------------------------
 // MB-08 - instance_search maxResults + {value,totalCount,truncated}
-// ---------------------------------------------------------------------------
 test("MB-08: instance_search honours maxResults and returns totals", () => {
   has(searchBlock, 'numField(payload, "maxResults", numField(payload, "limit", 100000))');
   has(searchBlock, "value = out");
@@ -166,9 +156,7 @@ test("MB-08: instance_search honours maxResults and returns totals", () => {
   assert.doesNotMatch(searchBlock, /if #out >= limit then break end/);
 });
 
-// ---------------------------------------------------------------------------
 // MB-09 - registry_table honours limit/depth and reports truncation + hard cap
-// ---------------------------------------------------------------------------
 test("MB-09: registry_table honours limit/depth, discloses the 100-key cap", () => {
   has(registryBlock, 'numField(payload, "limit", 100)');
   has(registryBlock, "local hardCap = 100");
@@ -181,9 +169,7 @@ test("MB-09: registry_table honours limit/depth, discloses the 100-key cap", () 
   has(registryBlock, "for i = 1, math.min(totalKeys, effectiveLimit) do");
 });
 
-// ---------------------------------------------------------------------------
 // MB-10 - GetService root resolution in resolveInstancePath
-// ---------------------------------------------------------------------------
 test("MB-10: resolveInstancePath resolves top-level services with GetService", () => {
   has(resolveBlock, "if cur == GAME then");
   has(resolveBlock, 'local getSvc = safeIndex(GAME, "GetService")');
@@ -194,9 +180,7 @@ test("MB-10: resolveInstancePath resolves top-level services with GetService", (
   has(resolveBlock, "local kids = readonlyChildren(cur)");
 });
 
-// ---------------------------------------------------------------------------
 // MB-11 - console_read since = monotonic seq cursor
-// ---------------------------------------------------------------------------
 test("MB-11: console_read treats since as a seq cursor (number or ISO timestamp)", () => {
   has(consoleBlock, "local sinceRaw = payload.since");
   has(consoleBlock, "local n = tonumber(sinceRaw)");
@@ -211,9 +195,7 @@ test("MB-11: console_read treats since as a seq cursor (number or ISO timestamp)
   assert.doesNotMatch(consoleBlock, /if limit < 0 then limit = 0 end/);
 });
 
-// ---------------------------------------------------------------------------
 // MB-13 - limit <= 0 policy: 0 = empty page, negative = typed error
-// ---------------------------------------------------------------------------
 test("MB-13: touched handlers reject negative limits and keep 0 as an empty page", () => {
   for (const [name, block] of [
     ["remote_list", remoteListBlock],
@@ -228,9 +210,7 @@ test("MB-13: touched handlers reject negative limits and keep 0 as an empty page
   }
 });
 
-// ---------------------------------------------------------------------------
 // MB-14 - unknown fields warn instead of vanishing
-// ---------------------------------------------------------------------------
 test("MB-14: script_list names unknown projection fields in caveats", () => {
   has(scriptListBlock, "type(payload.fields) == \"table\"");
   has(scriptListBlock, "local known = { name = true, class = true, path = true }");
@@ -239,9 +219,7 @@ test("MB-14: script_list names unknown projection fields in caveats", () => {
   has(scriptListBlock, "caveats = caveats");
 });
 
-// ---------------------------------------------------------------------------
 // MB-18 - decompile failure text is never returned as source
-// ---------------------------------------------------------------------------
 test("MB-18: decompile guard catches '-- decompile failed (HTTP 400):' and keeps bytecode fallback", () => {
   has(decompileBlock, "local firstLine = string.match(t, \"^[^\\n]*\")");
   has(decompileBlock, "local hasDecompile = string.find(firstLine, \"decompile\", 1, true) ~= nil");
@@ -255,9 +233,7 @@ test("MB-18: decompile guard catches '-- decompile failed (HTTP 400):' and keeps
   assert.doesNotMatch(decompileBlock, /source = tostringSafe\(src\)/);
 });
 
-// ---------------------------------------------------------------------------
 // MB-19 - game. and game:// path forms accepted
-// ---------------------------------------------------------------------------
 test("MB-19: resolveInstancePath normalizes game:// and game:/ spellings", () => {
   has(resolveBlock, 'string.sub(trimmed, 1, 7) == "game://"');
   has(resolveBlock, 'string.gsub(string.sub(trimmed, 8), "/+", ".")');
@@ -266,9 +242,7 @@ test("MB-19: resolveInstancePath normalizes game:// and game:/ spellings", () =>
   has(resolveBlock, 'if trimmed == "" or trimmed == "game." then return GAME end');
 });
 
-// ---------------------------------------------------------------------------
 // MB-22 - upvalues accepts index/reg handles with distinct errors
-// ---------------------------------------------------------------------------
 test("MB-22: upvalues accepts index and distinguishes wrong-format from unknown", () => {
   has(upvaluesBlock, "local hasIndex = payload.index ~= nil");
   has(upvaluesBlock, "if hasHandle or hasIndex then");
@@ -282,9 +256,7 @@ test("MB-22: upvalues accepts index and distinguishes wrong-format from unknown"
   has(upvaluesBlock, "missing capability: getupvalues");
 });
 
-// ---------------------------------------------------------------------------
 // MB-23 - network_fire errors are prefixed network_fire:
-// ---------------------------------------------------------------------------
 test("MB-23: network_fire wraps remote_fire and re-prefixes errors", () => {
   has(networkFireBlock, "local ok, res = pcall(HANDLERS.remote_fire, payload)");
   has(networkFireBlock, 'msg = string.gsub(msg, "^remote_fire:%s*", "")');
@@ -292,9 +264,7 @@ test("MB-23: network_fire wraps remote_fire and re-prefixes errors", () => {
   assert.doesNotMatch(src, /HANDLERS\.network_fire = HANDLERS\.remote_fire/);
 });
 
-// ---------------------------------------------------------------------------
 // MB-34 / MB-41 - shadow entries propagate truncation and direction
-// ---------------------------------------------------------------------------
 test("MB-34: nested arg truncation flips the event-level truncated flag", () => {
   has(shadowPushBlock, "entry.truncatedReason = truncReason");
   // The deep scan lives in shadowSerializeArgs (immediately above the push).
@@ -318,9 +288,7 @@ test("MB-41: direction convention matches A1 modules (FireServer=out, OnClientEv
   has(networkListBlock, 'direction = "out",');
 });
 
-// ---------------------------------------------------------------------------
 // MB-37 - wait_for accepts predicate/path/condition and actually polls
-// ---------------------------------------------------------------------------
 test("MB-37: wait_for accepts predicate/path/condition shapes and polls", () => {
   has(waitBlock, "local pathArg = payload.path");
   has(waitBlock, "if codeArg == nil then codeArg = payload.predicate end");
@@ -338,9 +306,7 @@ test("MB-37: wait_for accepts predicate/path/condition shapes and polls", () => 
   assert.doesNotMatch(waitBlock, /missing payload field: code \(predicate string expected\)/);
 });
 
-// ---------------------------------------------------------------------------
 // MB-38 - spy state is consistent across start/poll/events
-// ---------------------------------------------------------------------------
 test("MB-38: remote_spy_poll reports the same hook state as start/events", () => {
   has(spyPollBlock, "local spy = getRemoteSpy()");
   has(spyPollBlock, "local hooks = false");
@@ -359,9 +325,7 @@ test("MB-38: remote_spy_poll reports the same hook state as start/events", () =>
   has(spyEventsBlock, "mode = spy.mode");
 });
 
-// ---------------------------------------------------------------------------
 // MB-39 - network_list is a distinct Network-module view
-// ---------------------------------------------------------------------------
 test("MB-39: network_list is distinct from remote_list (no byte-identical alias)", () => {
   assert.doesNotMatch(src, /HANDLERS\.network_list = HANDLERS\.remote_list/);
   has(networkListBlock, 'view = "network-module"');
@@ -372,9 +336,7 @@ test("MB-39: network_list is distinct from remote_list (no byte-identical alias)
   has(networkListBlock, "remote_list is the raw DataModel view");
 });
 
-// ---------------------------------------------------------------------------
 // MB-43 - click moves the cursor, clamps coords, reports the GUI hit test
-// ---------------------------------------------------------------------------
 test("MB-43: click honours coordinates and makes a PlayerGui/centre miss diagnosable", () => {
   has(clickBlock, "local reqX, reqY = x, y");
   has(clickBlock, "clamped = clamped");
@@ -389,9 +351,7 @@ test("MB-43: click honours coordinates and makes a PlayerGui/centre miss diagnos
   has(clickBlock, "click rate-limited: retry after");
 });
 
-// ---------------------------------------------------------------------------
 // MB-45 - live camera read exposed additively in game_info
-// ---------------------------------------------------------------------------
 test("MB-45: game_info exposes viewport/fov/CFrame/position/axes for world_to_screen", () => {
   has(gameInfoBlock, "cameraInfo.cframe = serializeValue(cf, 1, {})");
   has(gameInfoBlock, "cameraInfo.position = serializeValue(pos, 1, {})");
@@ -403,9 +363,7 @@ test("MB-45: game_info exposes viewport/fov/CFrame/position/axes for world_to_sc
   has(gameInfoBlock, "cameraInfo.fovY = fov");
 });
 
-// ---------------------------------------------------------------------------
 // MB-47 - type_text verifies focus and refuses when unfocused
-// ---------------------------------------------------------------------------
 test("MB-47: type_text refuses without a focused TextBox and reports verification", () => {
   has(typeBlock, 'local uis = getService("UserInputService")');
   has(typeBlock, "uis:GetFocusedTextBox()");
@@ -420,9 +378,7 @@ test("MB-47: type_text refuses without a focused TextBox and reports verificatio
   assert.ok((typeBlock.match(/return finish\(/g) ?? []).length >= 4, "all typed/clipboard paths use finish()");
 });
 
-// ---------------------------------------------------------------------------
 // MB-49 - drawing_list sees foreign Drawing objects or declares its scope
-// ---------------------------------------------------------------------------
 test("MB-49: drawing_list probes the Drawing cache/getgc and reports its scope", () => {
   has(drawingBlock, 'local scope = "tool"');
   has(drawingBlock, 'scope = "tool+drawing-cache"');
@@ -435,9 +391,7 @@ test("MB-49: drawing_list probes the Drawing cache/getgc and reports its scope",
   has(drawingBlock, "scope=tool: only Drawing objects created through this loader are enumerable");
 });
 
-// ---------------------------------------------------------------------------
 // MB-51 - ui_text root filter and executor CoreGui exclusion
-// ---------------------------------------------------------------------------
 test("MB-51: ui_text defaults to PlayerGui, gates CoreGui, excludes LoaderGate", () => {
   has(uiBlock, 'local wantPlayerGui, wantCoreGui = true, payload.includeCoreGui == true');
   has(uiBlock, "local rootsArg = payload.roots");
@@ -450,9 +404,7 @@ test("MB-51: ui_text defaults to PlayerGui, gates CoreGui, excludes LoaderGate",
   has(uiBlock, "if wantCoreGui and isFunctionValue(gethuiFn) then");
 });
 
-// ---------------------------------------------------------------------------
 // MB-36a - instance_find snapshot cache (paging never re-scans)
-// ---------------------------------------------------------------------------
 test("MB-36a: instance_find pages a bounded, keyed snapshot cache with TTL + refresh", () => {
   // Bounded cache constants: 30s TTL, hard cap 4 snapshots.
   assert.match(src, /local INSTANCE_FIND_CACHE_TTL_MS = 30000/);
@@ -494,9 +446,7 @@ test("MB-36a: snapshot cache expires on TTL and evicts LRU at the cap", () => {
   has(cacheHelperBlock, "entry.snapshotId = \"snap-\" .. tostring(cache.seq)");
 });
 
-// ---------------------------------------------------------------------------
 // MB-36b - script_provenance warm cache
-// ---------------------------------------------------------------------------
 test("MB-36b: script_provenance caches the script inventory for a short TTL", () => {
   has(src, "local SCRIPT_INVENTORY_TTL_MS = 30000");
   has(src, "local SCRIPT_INVENTORY_CACHE = newSnapshotCache(1)");
@@ -514,9 +464,7 @@ test("MB-36b: script_provenance caches the script inventory for a short TTL", ()
   assert.ok(refreshIdx < getIdx, "cache read is guarded by the refresh bypass");
 });
 
-// ---------------------------------------------------------------------------
 // Wish 4 - deterministic ordering + offset/cursor pagination
-// ---------------------------------------------------------------------------
 test("wish 4: list ordering is deterministic (path, then name, then class)", () => {
   has(pagingHelperBlock, "local function entrySortPath(e)");
   has(pagingHelperBlock, "if type(e.remotePath) == \"string\" then return e.remotePath end");
@@ -570,9 +518,7 @@ test("wish 4: remote_list/network_list/script_list expose offset, nextOffset, to
   has(scriptListBlock, "totalCount = filteredTotal");
 });
 
-// ---------------------------------------------------------------------------
 // Safety: existing guards untouched by this wave
-// ---------------------------------------------------------------------------
 test("guards preserved: protocol 14, bridge token placeholder, auth header", () => {
   assert.match(src, /local PROTOCOL_VERSION = "14"/);
   assert.match(src, /local BRIDGE_TOKEN = "__ROBLOX_MCP_BRIDGE_TOKEN__"/);
@@ -581,12 +527,10 @@ test("guards preserved: protocol 14, bridge token placeholder, auth header", () 
   assert.match(src, /headers\["x-roblox-mcp-token"\] = BRIDGE_TOKEN/);
 });
 
-// ---------------------------------------------------------------------------
 // Luau register budget: the loader is evaluated as ONE chunk and Luau caps
 // active locals at 200 per function. A live injection failed to compile at
 // 221 top-level locals; self-contained sections are closure-wrapped so their
 // declarations are not active in the main chunk. Guard the budget statically.
-// ---------------------------------------------------------------------------
 test("register budget: main-chunk top-level locals stay under Luau's 200 cap", () => {
   // Strip one-shot closure bodies (`(function() ... end)()` at column 0);
   // their locals belong to the closure, not the main chunk.

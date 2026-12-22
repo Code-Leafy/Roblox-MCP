@@ -103,7 +103,7 @@ function tokenize(text: string): { tokens: Tok[]; errors: string[] } {
     // Comments: -- line or --[==[ block ]==]
     if (ch === "-" && text[i + 1] === "-") {
       const start = i, startLine = line;
-      let bodyStart = i + 2;
+      const bodyStart = i + 2;
       let level = -1;
       if (text[bodyStart] === "[") {
         let j = bodyStart + 1, eq = 0;
@@ -116,7 +116,6 @@ function tokenize(text: string): { tokens: Tok[]; errors: string[] } {
         const closeIdx = text.indexOf(close, openEnd);
         if (closeIdx === -1) {
           errors.push(`unterminated long comment at line ${startLine}`);
-          i = n;
           advanceNewlines(start, n);
           tokens.push({ kind: "comment", value: text.slice(start, n), raw: text.slice(start, n), line: startLine, endLine: line, start, end: n });
           break;
@@ -147,7 +146,6 @@ function tokenize(text: string): { tokens: Tok[]; errors: string[] } {
           errors.push(`unterminated long string at line ${startLine}`);
           advanceNewlines(start, n);
           tokens.push({ kind: "string", value: text.slice(contentStart, n), raw: text.slice(start, n), line: startLine, endLine: line, start, end: n });
-          i = n;
           break;
         }
         const end = closeIdx + close.length;
@@ -415,31 +413,13 @@ function cleanRoom(source: string, opts?: BeautifyOptions): BeautifyResult {
   }
 }
 
-// ---- opt-in decompiler-artifact cleanup (sourced rules only) ----
+// Opt-in decompiler-artifact cleanup (sourced rules only).
 //
-// Sourced from (artifactPatterns, executorDecompile
-// cleanupRules, recommendations.cleanupRules) and
-// - "Strip known sentinel strings ('[Source Not Accessible]', '[bytecode]',
-//   '-- decompiled by ...' headers) before any further text processing"
-//   (Community wrapper pipelines / BetterDecompiler entry).
-// - "Strip leading provenance comment blocks before line-based analysis"
-//   and evidence headers are "metadata, not code" (PumbaaDev/jte entries).
-//
-// Deliberately NOT implemented (research gates them on non-textual info, so a
-// deterministic text pass cannot prove them safe/unambiguous):
-// - `__pc` state-machine recovery: "never regex-patch individual state
-//   transitions" — needs CFG/relooper over bytecode rows.
-// - `_ENV`/`getfenv` collapse: only "when _ENV is never reassigned and never
-//   captured" — capture/reassignment across closures is not provable from text.
-// - Vararg tightening: only when proto isvararg==0 — not present in source text.
-// - Tailcall CALL+RETURN fusion: needs open-result (B=0) bytecode arity; the
-//   text form `local t = f(); return t` truncates multret differently.
-// - Constant-folding residue / number reformatting: "never re-fold" arithmetic.
-// - Placeholder-local renaming (l_0/v0/...): handled only by the separate
-//   opt-in rename pass below, never by cleanup.
-// Ordinary strings and comments are never altered: sentinel lines inside any
-// string/comment token span are protected, and only leading sourced header
-// comment lines are removed. Malformed input passes through unchanged.
+// Deliberately NOT implemented: __pc state-machine recovery, _ENV/getfenv
+// collapse, vararg tightening, tailcall CALL+RETURN fusion, constant folding -
+// each needs CFG/bytecode context that deterministic text alone cannot prove
+// safe. Strings and comments are never altered; malformed input passes
+// through unchanged.
 export function cleanupDecompiled(source: string): CleanupResult {
   try {
     if (typeof source !== "string") {
@@ -536,19 +516,13 @@ export function cleanupDecompiled(source: string): CleanupResult {
   }
 }
 
-// ---- opt-in heuristic rename application ----
+// Opt-in heuristic rename application.
 //
-// Applies outlineLuau(source).renames (heuristic:true suggestions) token-level,
-// ONLY when the name has exactly one binding site that is a local declaration
-// (local var / local function / parameter / for variable). Any ambiguity skips
-// the whole rename: multiple binding sites (shadowing/redeclaration), a global
-// function binding, references before the binding, field-access (`a.b`, `a:b`),
-// method/type (`:`-prefixed), label (`::x`), or table-constructor key positions
-// (outline's own safety skips, re-checked here), >20 occurrences, or a target
-// name already present as any identifier token in the text (collision).
-// outlineLuau already uniquifies suggestions against all identifiers; the
-// target-collision check is repeated on the final text regardless.
-// No comments are injected: the mapping is returned only, source stays clean.
+// A rename is applied only for a single local binding with no shadowing,
+// pre-binding reference, field/method/label/key use, >20 occurrences, or
+// target-name collision; any ambiguity skips it. Outline already uniquifies
+// suggestions; collision is re-checked on the final text. The mapping is
+// returned, never injected as comments.
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function collectBindingSites(tokens: Tok[]): Map<string, { idx: number; kind: string }[]> {
@@ -800,6 +774,8 @@ function runStylua(bin: string, input: string, opts?: BeautifyOptions): Promise<
     const args = ["-", "--syntax", "luau", "--no-editorconfig"];
     if (opts?.configPath) { args.length = 0; args.push("-", "--syntax", "luau", "--config-path", opts.configPath); }
     let settled = false;
+    // Assigned once below, but `finish` reads it before that: a const would TDZ.
+    // eslint-disable-next-line prefer-const
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (v: { ok: true; output: string } | { ok: false; reason: "nonzero" | "timeout" | "output-guard" | "spawn-error"; detail: string }): void => {
       if (settled) return;
@@ -871,7 +847,7 @@ export async function beautifyLuau(source: string, opts?: BeautifyOptions): Prom
   let fallbackReason: BeautifyResult["fallbackReason"] = null;
   const warnings: string[] = [];
   if (opts?.allowStylua !== false && original.length > 0 && original.length <= MAX_CHARS) {
-    let bin: string | null = null;
+    let bin: string | null;
     try { bin = resolveStylua(opts); } catch { bin = null; }
     if (bin) {
       try {

@@ -132,9 +132,7 @@ function block(startMarker: string, endMarker: string): string {
   return loaderSrc.slice(start, end);
 }
 
-// ---------------------------------------------------------------------------
 // Loader static contract
-// ---------------------------------------------------------------------------
 
 test("loader discover: all 7 handlers registered before dispatchJob", () => {
   for (const kind of ["services_list", "modules_list", "module_dump", "tags_attributes", "gui_buttons", "nil_instances", "script_bytecode"]) {
@@ -191,9 +189,7 @@ test("loader discover: modules/tags/gui handlers bounded and read-only shaped", 
   assert.match(block("HANDLERS.gui_buttons = function", "HANDLERS.nil_instances = function"), /PlayerGui unavailable/);
 });
 
-// ---------------------------------------------------------------------------
 // Requirements
-// ---------------------------------------------------------------------------
 
 test("requirements: game_profile server-side always listed; analyze/bytecode gated", () => {
   const noClient = { platform: "win32", clientPresent: false };
@@ -210,9 +206,7 @@ test("requirements: game_profile server-side always listed; analyze/bytecode gat
   assert.equal(evaluateTool(TOOL_REQUIREMENTS.bytecode_constants as never, noCaps).enabled, false);
 });
 
-// ---------------------------------------------------------------------------
 // Tools
-// ---------------------------------------------------------------------------
 
 test("script_analyze: source arg bypasses client; path goes via decompile job", async () => {
   const s = await setup();

@@ -54,9 +54,7 @@ const EXISTING_KINDS: string[] = [
 
 const NEW_KINDS: string[] = ["game_info", "teleport_to_place", "server_hop", "remote_spy_poll"];
 
-// ---------------------------------------------------------------------------
 // loader.lua static checks
-// ---------------------------------------------------------------------------
 
 test("loader jobs static: the 4 new HANDLERS are registered", () => {
   for (const kind of NEW_KINDS) {
@@ -178,9 +176,7 @@ test("loader jobs static: remote_spy_poll samples signatures and never requires 
   assert.match(src, /cl == "RemoteEvent" or cl == "UnreliableRemoteEvent" or cl == "RemoteFunction"/);
 });
 
-// ---------------------------------------------------------------------------
 // spyFallback.ts unit tests
-// ---------------------------------------------------------------------------
 
 const BASE_A: SpySample = {
   t: 0,

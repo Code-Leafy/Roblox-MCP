@@ -29,7 +29,6 @@ import type { CapabilityReport } from "./bridge.js";
 import { polyfillFor } from "./host/polyfillCatalog.js";
 import registryJson from "../capabilities.json" with { type: "json" };
 
-/** One normalized registry entry (shape of each item in capabilities.json). */
 export interface CanonicalApi {
   canonical: string;
   aliases: string[];
@@ -42,7 +41,6 @@ export interface CanonicalApi {
   sources: string[];
 }
 
-/** Shape of capabilities.json. */
 export interface RegistryFile {
   _generated?: string;
   generated_from: string;
@@ -111,7 +109,6 @@ export function loadRegistry(json: unknown): CanonicalApi[] {
   });
 }
 
-/** Default registry, loaded from the generated capabilities.json. */
 export const DEFAULT_REGISTRY: CanonicalApi[] = loadRegistry(registryJson);
 
 /**
@@ -301,7 +298,6 @@ export function explainMissing(
   const resolution: CapabilityResolution = isResolution(source)
     ? source
     : resolveCapabilities(source as CapabilityReport);
-  // report.executor ?? clientKey ?? resolution executor ?? "connected executor"
   const executorName =
     usableName(report?.executor) ??
     usableName(options.clientKey ?? null) ??

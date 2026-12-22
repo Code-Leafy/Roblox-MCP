@@ -48,9 +48,7 @@ const bookmarkGotoBlock: string = sliceBetween("HANDLERS.bookmark_goto = functio
 const bookmarkDeleteBlock: string = sliceBetween("HANDLERS.bookmark_delete = function", "-- Poll loop: GET /poll");
 const hookRegion: string = sliceBetween("FLOW_BM.makeHook = function(store)", "HANDLERS.flow_start = function");
 
-// ---------------------------------------------------------------------------
 // Registration + ordering
-// ---------------------------------------------------------------------------
 
 test("loader flow/bookmark static: all 7 HANDLERS are registered as functions", () => {
   for (const kind of FLOW_BOOKMARK_KINDS) {
@@ -78,9 +76,7 @@ test("loader flow/bookmark static: section is additive inside instance_destroy .
   }
 });
 
-// ---------------------------------------------------------------------------
 // flow_start: hook install + soft failure
-// ---------------------------------------------------------------------------
 
 test("loader flow/bookmark static: flow_start resets __ROBLOX_MCP_FLOW__ and references hookmetamethod/getnamecallmethod/__namecall", () => {
   assert.match(src, /KEY = "__ROBLOX_MCP_FLOW__"/);
@@ -132,9 +128,7 @@ test("loader flow/bookmark static: flow buffer cap is 1000, drops oldest entries
   assert.match(hookRegion, /while #entries > FLOW_BM.CAP do\s*\n\s*table\.remove\(entries, 1\)\s*\n\s*end/);
 });
 
-// ---------------------------------------------------------------------------
 // flow_events / flow_stop
-// ---------------------------------------------------------------------------
 
 test("loader flow/bookmark static: flow_events slices by limit, clears on clear == true, reports recording", () => {
   assert.match(region, /DEF_LIMIT = 100/);
@@ -164,9 +158,7 @@ test("loader flow/bookmark static: remote_spy_stop mirrors flow restore attempt 
   assert.match(spyStop, /remains as a pass-through/);
 });
 
-// ---------------------------------------------------------------------------
 // Bookmarks
-// ---------------------------------------------------------------------------
 
 test("loader flow/bookmark static: bookmark store key + save uses HRP CFrame GetComponents (12 numbers) + epoch at", () => {
   assert.match(region, /BM_KEY = "__ROBLOX_MCP_BOOKMARKS__"/);

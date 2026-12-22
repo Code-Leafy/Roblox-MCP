@@ -6,7 +6,7 @@ loader inside your Roblox executor talks to the server over loopback only.
 
 ## 1. Prerequisites
 
-- **Node.js 20 or newer** (22 LTS recommended — `.nvmrc` pins it).
+- **Node.js 22 or newer** (`.nvmrc` pins 22).
 - **An MCP client** — Claude Desktop/Code, Cursor, VS Code, or any client
   that supports local stdio MCP servers. Brand new to all of this? Start
   with the [beginner Tutorial](TUTORIAL.md) instead — it assumes nothing.

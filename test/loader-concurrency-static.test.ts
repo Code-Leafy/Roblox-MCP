@@ -37,9 +37,7 @@ const pollBlock: string = section("local function pollLoop()", "-- Bootstrap");
 const shutdownBlock: string = section("HANDLERS.shutdown = function(", "-- Game info / teleport");
 const appendBlock: string = section("local function appendConsole(level, ...)", "postLogEntry = function(entry)");
 
-// ---------------------------------------------------------------------------
 // Dispatcher stays thin + thread per job
-// ---------------------------------------------------------------------------
 
 test("loader concurrency: poll loop only parses, enqueues and re-polls - never runs a handler", () => {
   // The dispatcher thread re-polls from the same loop body.
@@ -80,9 +78,7 @@ test("loader concurrency: every job runs on its own spawned thread (task.spawn p
   assert.ok(fwdIdx >= 0 && fwdIdx < pumpIdx, "runJobThread is forward-declared before pumpQueue");
 });
 
-// ---------------------------------------------------------------------------
 // Bounded concurrency: semaphore MAX_INFLIGHT = 4, FIFO overflow
-// ---------------------------------------------------------------------------
 
 test("loader concurrency: semaphore cap is exactly 4 and enforced before every spawn", () => {
   assert.match(concurrencyBlock, /local MAX_INFLIGHT = 4\n/);
@@ -135,9 +131,7 @@ test("loader concurrency: overflow queue is a FIFO with a head index (no O(n) ta
   assert.match(concurrencyBlock, /FIFO/);
 });
 
-// ---------------------------------------------------------------------------
 // Result delivery from the worker thread
-// ---------------------------------------------------------------------------
 
 test("loader concurrency: worker POSTs its own /result exactly once with the captured client_key", () => {
   // Result shape carries client_key (spec 4) plus the preserved ok/logs/value|error.
@@ -185,9 +179,7 @@ test("loader concurrency: logs are job-scoped from the dispatch seq stamped into
   assert.match(src, /local CONSOLE_CAP = 500/);
 });
 
-// ---------------------------------------------------------------------------
 // Shutdown / takeover
-// ---------------------------------------------------------------------------
 
 test("loader concurrency: shutdown is prioritized, drops queued jobs without posting, and drains in-flight work", () => {
   assert.match(shutdownBlock, /STATE\.active = false/);
@@ -232,9 +224,7 @@ test("loader concurrency: reload takeover still deactivates the old instance and
   assert.match(takeoverBlock, /cannot be preempted/);
 });
 
-// ---------------------------------------------------------------------------
 // Preserved hardening contract (client_key, empty-Headers, handlers)
-// ---------------------------------------------------------------------------
 
 test("loader concurrency: preserved hardening - client_key poll URL, empty-Headers guard, all handlers", () => {
   assert.match(src, /local POLL_URL = BRIDGE_BASE \.\. "\/poll\?client_key=" \.\. CLIENT_KEY_ENC/);

@@ -138,7 +138,7 @@ export interface Page<T> {
   totalCount: number;
   truncated: boolean;
   nextCursor: string | null;
-  /** Additive: true when the supplied items list is shorter than `totalCount`. */
+  /** True when the supplied items list is shorter than `totalCount`. */
   upstreamTruncated: boolean;
   offset: number;
   limit: number;

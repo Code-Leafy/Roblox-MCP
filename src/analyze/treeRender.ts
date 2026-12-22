@@ -429,7 +429,6 @@ function renderTreeInner(
   // ---------------- normalize (never throws on bad nodes; skips them)
   let totalNodesSeen = 0;
   const byPath = new Map<string, NormNode>();
-  let rootNorm: NormNode | null = null;
   let rootRawPath: string | undefined;
   let rootCursorR = "";
 
@@ -586,7 +585,7 @@ function renderTreeInner(
     return node;
   };
 
-  rootNorm = normalize(tree, "", "", 0, null, true, new Set(), 0, null);
+  const rootNorm = normalize(tree, "", "", 0, null, true, new Set(), 0, null);
   if (!rootNorm) {
     return {
       output: "",

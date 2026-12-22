@@ -33,9 +33,7 @@ const flowRegion: string = sliceBetween("local FLOW_BM = {", "UI text extraction
 // closure-wrapped with their own top-level locals (see heap-static).
 const heapRegion: string = sliceBetween("-- Heap string harvest", "-- AI-assistance jobs: players_snapshot");
 
-// ---------------------------------------------------------------------------
 // script_decompile: offset/limit chunking
-// ---------------------------------------------------------------------------
 
 test("loader decompile static: offset default 0, limit default 8000 clamped <=20000 then serialized-string cap", () => {
   assert.match(decompileBlock, /local limit = numField\(payload, "limit", 8000\)/);
@@ -100,9 +98,7 @@ test("loader decompile static: the 20000000-char cap lives in dispatchJob's seri
   assert.match(decompileBlock, /serializeValue\(\),\s*\n\s*-- which caps every string at SERIALIZE_STRING_LIMIT \(20000000\)/);
 });
 
-// ---------------------------------------------------------------------------
 // instance_tree: payload.root + payload.path root resolution
-// ---------------------------------------------------------------------------
 
 test("loader tree static: jobInstanceTree honors payload.root and payload.path, defaulting to game", () => {
   assert.match(treeBlock, /local rootArg = payload\.root/);
@@ -137,9 +133,7 @@ test("loader tree static: instance_tree and gethui_tree registrations preserved"
   assert.match(alias, /jobInstanceTree\(payload\)/);
 });
 
-// ---------------------------------------------------------------------------
 // Register discipline: zero new top-level locals (Luau 200-register cap)
-// ---------------------------------------------------------------------------
 
 test("loader decompile/tree static: new regions add no top-level locals; FLOW_BM usage + heap discipline pinned", () => {
   const treeBody: string = treeBlock.slice(treeBlock.indexOf("\n") + 1);

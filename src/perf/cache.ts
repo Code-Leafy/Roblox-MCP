@@ -33,7 +33,7 @@
 import { createHash } from "node:crypto";
 import type { Registry } from "./metrics.js";
 
-/** Pinned stats shape (research/max-gaps.json pinnedContracts.cacheStats.fields). */
+/** Pinned stats shape: { hits, misses, entries }. */
 export interface CacheStats {
   hits: number;
   misses: number;
@@ -174,7 +174,6 @@ export class ResultCache<T = unknown> {
     return true;
   }
 
-  /** Remove a key. Returns true when an entry was present (expired or live). */
   delete(key: string): boolean {
     return this.entries.delete(key);
   }

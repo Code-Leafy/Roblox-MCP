@@ -182,11 +182,10 @@ function parseIpv6(host: string): number[] | null {
   let h = host;
   // Embedded IPv4 tail -> two groups.
   const v4tail = /(\d+\.\d+\.\d+\.\d+)$/.exec(h);
-  let v4groups: number[] = [];
   if (v4tail) {
     const v4 = parseIpv4(v4tail[1]);
     if (!v4) return null;
-    v4groups = [(v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]];
+    const v4groups = [(v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]];
     h = h.slice(0, h.length - v4tail[1].length);
     // Drop the single separator colon before the v4 tail, then append the
     // two hex groups: "::ffff:127.0.0.1" -> "::ffff:7f00:1",

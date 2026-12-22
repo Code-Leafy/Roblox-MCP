@@ -57,9 +57,7 @@ async function writeRawProfile(dir: string, placeId: string, extra: Record<strin
   await writeFile(path.join(dir, `${placeId}.json`), JSON.stringify(profile), "utf8");
 }
 
-// ---------------------------------------------------------------------------
 // Append-on-change + hashing
-// ---------------------------------------------------------------------------
 
 test("history: changing ingest appends entry with counts summary + sha256 hash; identical ingest appends nothing", async () => {
   const { store } = await tmpStore();
@@ -182,9 +180,7 @@ test("history: pre-existing profile without a history field gets a first entry o
   assert.deepEqual(p.inventories.remotes, ["NEXT", "RAW"]);
 });
 
-// ---------------------------------------------------------------------------
 // diffHistory
-// ---------------------------------------------------------------------------
 
 test("diffHistory: default compares previous -> newest with count deltas and string added/removed", async () => {
   const { store } = await tmpStore();
@@ -318,9 +314,7 @@ test("diffHistory: added list is capped at HISTORY_DIFF_CAP with truncated flag;
   assert.equal(d.truncated["scripts"], false);
 });
 
-// ---------------------------------------------------------------------------
 // Corrupt history tolerance
-// ---------------------------------------------------------------------------
 
 test("history: corrupt history entries are dropped without failing the profile or losing inventories", async () => {
   const { store, dir } = await tmpStore();

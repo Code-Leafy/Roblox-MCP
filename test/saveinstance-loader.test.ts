@@ -34,17 +34,13 @@ function has(block: string, snippet: string, label?: string): void {
   assert.ok(block.includes(snippet), label ?? `expected snippet: ${snippet}`);
 }
 
-// ---------------------------------------------------------------------------
 // Regions
-// ---------------------------------------------------------------------------
 const serializerBlock: string = sliceBetween("local siBuffer = nil", "-- telemetry:");
 const dbBlock: string = sliceBetween("-- GENERATED from rojo-rbx/rbx-dom@", "local siMergedCache");
 const handlerBlock: string = sliceBetween("HANDLERS.saveinstance_export = function(payload)", "HANDLERS.saveinstance_export_chunk = function(payload)");
 const chunkBlock: string = sliceBetween("HANDLERS.saveinstance_export_chunk = function(payload)", "-- telemetry:");
 
-// ---------------------------------------------------------------------------
 // Closure wrap + register budget (mirrors the livebug-loader guard)
-// ---------------------------------------------------------------------------
 test("serializer is closure-wrapped; main-chunk locals stay under the 200 cap", () => {
   const wrapIdx: number = mustIdx("\n(function()\nlocal siBuffer = nil");
   assert.ok(wrapIdx > 0);
@@ -57,17 +53,13 @@ test("serializer is closure-wrapped; main-chunk locals stay under the 200 cap", 
   );
 });
 
-// ---------------------------------------------------------------------------
 // No protocol bump (D10)
-// ---------------------------------------------------------------------------
 test("protocol stays 14 (no wire bump)", () => {
   assert.match(src, /local PROTOCOL_VERSION = "14"/);
   assert.ok(!src.includes('PROTOCOL_VERSION = "15"'));
 });
 
-// ---------------------------------------------------------------------------
 // Generated property DB (D2): provenance, size gate, alias patches
-// ---------------------------------------------------------------------------
 test("generated DB chunk carries provenance and fits the 80 KiB gate", () => {
   has(dbBlock, "GENERATED from rojo-rbx/rbx-dom@9b2a1d286a23f997e2f106b66132842b02408275");
   has(dbBlock, "database.json + patches/*.yml (MIT, The Rojo Developers)");
@@ -106,9 +98,7 @@ test("DB tier spot checks + frozen alias patches", () => {
   has(dbBlock, '{"Source","01"}', "Script Source row");
 });
 
-// ---------------------------------------------------------------------------
 // Binary writer (D1): header, chunks, SSTR deviation, INST/PROP/PRNT/END
-// ---------------------------------------------------------------------------
 // Urgent live-fix: END name padding (3-char "END" made a 15-byte header,
 // shifting both length fields: Studio read compressed size 0x09000000).
 test("END chunk framing: 4-byte zero-padded name, comp=0, uncomp=9, </roblox> payload", () => {
@@ -189,9 +179,7 @@ test("PROP invariant: pcall reads, class-default/type-zero substitution, count a
   has(serializerBlock, 'round2OptionalFn("gethiddenproperty")', "hidden reads scan-gated via gethiddenproperty");
 });
 
-// ---------------------------------------------------------------------------
 // Caps + typed taxonomy (D8, section 5.7)
-// ---------------------------------------------------------------------------
 test("caps defaults and hard clamps are the frozen values", () => {
   has(serializerBlock, "SI_DEFAULT_MAX_INSTANCES = 200000");
   has(serializerBlock, "SI_DEFAULT_MAX_BYTES = 268435456");
@@ -249,9 +237,7 @@ test("five-code typed taxonomy present on the export paths", () => {
   has(serializerBlock, '"export_in_progress"', "concurrency guard reason");
 });
 
-// ---------------------------------------------------------------------------
 // Fallback chain (D4): builtin -> scan-gated arg-free executor -> typed fail
-// ---------------------------------------------------------------------------
 test("executor fallback is scan-gated, arg-free, and caps never fall through", () => {
   has(serializerBlock, 'resolveName("saveinstance")', "executor detection via resolveName");
   has(serializerBlock, "pcall(saveFn)", "executor called arg-free");
@@ -266,9 +252,7 @@ test("executor fallback is scan-gated, arg-free, and caps never fall through", (
   assert.ok(unavailableBranch >= 0, "fallthrough guarded by serializer_unavailable");
 });
 
-// ---------------------------------------------------------------------------
 // Scripts (D5): scan-proven decompile only, honest placeholders, no egress
-// ---------------------------------------------------------------------------
 test("script policy: decompile race + cache, placeholders, bytecode opt-in off by default", () => {
   has(serializerBlock, 'resolveName("decompile")', "decompile scan-gated");
   has(serializerBlock, "perScriptTimeoutMs", "per-script timeout");
@@ -331,9 +315,7 @@ test("no remote decompiler egress anywhere in the serializer section", () => {
   assert.ok(!serializerBlock.includes("HttpPost"), "no HttpPost egress");
 });
 
-// ---------------------------------------------------------------------------
 // Transport (D6/D7, section 5): FS slices primary, chunk fallback, /log
-// ---------------------------------------------------------------------------
 test("FS-slice transport writes DIRECTLY to final .rbxl/.rbxm path (user fix)", () => {
   has(serializerBlock, 'resolveName("writefile")', "writefile scan-gated");
   has(serializerBlock, 'resolveName("appendfile")', "appendfile scan-gated");
@@ -355,9 +337,7 @@ test("progress rides existing /log as structured saveinstance_progress", () => {
   has(serializerBlock, "bytesWritten", "progress bytesWritten");
 });
 
-// ---------------------------------------------------------------------------
 // XML diagnostic mode (section 1.2)
-// ---------------------------------------------------------------------------
 test("XML mode emits roblox/Item shape with RBX referents", () => {
   has(serializerBlock, '<roblox version="4">', "xml root");
   has(serializerBlock, 'referent="RBX', "xml Item referent scheme");
@@ -365,9 +345,7 @@ test("XML mode emits roblox/Item shape with RBX referents", () => {
   has(serializerBlock, '"xml"', "xml format branch");
 });
 
-// ---------------------------------------------------------------------------
 // B1 fidelity wave (A1 Content 0x22, A2 AttributesSerialize, A3 Terrain)
-// ---------------------------------------------------------------------------
 // Reference encoders below mirror the Lua encoders operation-for-operation
 // and are asserted against the PUBLISHED hex vectors in the A-docs, so a
 // wrong vector (or a wrong mental model of the layout) fails here. The Lua
@@ -636,7 +614,6 @@ test("stall fix: raced dedupe key, orphan cap, budget floor, heartbeat column", 
   assert.ok(!serializerBlock.includes("math.max(25, allocMs)"), "old 25ms starvation floor removed");
 });
 
-// ---------------------------------------------------------------------------
 // Fidelity2 B1 (A3 frozen design): UniqueId omission, SSTR real MD5,
 // Terrain regression pin, readability (no beautify on stored artifact)
 //
@@ -645,7 +622,6 @@ test("stall fix: raced dedupe key, orphan cap, budget floor, heartbeat column", 
 // is the siZeroForType zero form; hex-stripped all-'0' is zero; anything
 // else, incl. unparseable non-empty, is non-zero -> emits). The Lua
 // formula is substring-pinned below, so model counts tie to the loader.
-// ---------------------------------------------------------------------------
 function refUniqueIdIsZero(v: string): boolean {
   if (v === "") return true;
   const hex: string = v.replace(/[^0-9a-fA-F]/g, "").toLowerCase();
@@ -764,13 +740,11 @@ test("B1 dedupe/budget: hash key, bounded cache, streamed emission preserved", (
   has(serializerBlock, "siSinkEmit(ctx, siStrBytes(tostringSafe(values[vi])))", "per-value streamed spool (no retaining all sources)");
 });
 
-// ---------------------------------------------------------------------------
 // Bytecode recovery B1 (A1 §6 knobs, A2 embed contract, A3 §§1-2 frozen):
 // drain-wait orphan gate with separate pools + cache-before-gate pipeline,
 // split timeout reasons + envelope counters + duration histogram, negative
 // cache, attempt estimator, post-enumeration rescale, retry ladder with
 // bytecode-overload breaker, and roblox-mcp-bc-b64/v1 embed-on-failure.
-// ---------------------------------------------------------------------------
 const captureBlock: string = sliceBetween("local function siCaptureScript(inst, className, ctx)", "-- GENERATED from rojo-rbx/rbx-dom@");
 
 test("B1 pipeline order: key -> dedupe -> negative -> template -> budget -> drain -> estimator -> ladder", () => {

@@ -43,7 +43,6 @@ export const STATIC_DESTRUCTIVE_TOOLS: ReadonlySet<string> = new Set([
   "profile_prune",
 ]);
 
-/** All tools whose worst-case behaviour is destructive. */
 export const DESTRUCTIVE_TOOLS: ReadonlySet<string> = new Set([
   ...STATIC_DESTRUCTIVE_TOOLS,
   "autoexec_install",
@@ -189,7 +188,7 @@ export function requiresConditionalConfirmation(tool: string, args: Record<strin
   return false;
 }
 
-/** Additive warnings attached to mutating/destructive result bodies. */
+/** Warnings attached to mutating/destructive result bodies. */
 export function confirmationWarnings(tier: ConfirmationTier, tool: string): string[] {
   if (tier === "destructive") {
     return [`destructive tool "${tool}": requires explicit confirm:true before dispatch; side effects may be irreversible`];

@@ -1,13 +1,11 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Single-instance SHIM mode.
 //
-// Historically a duplicate `dist/server.js` spawn (one per MCP host session)
-// took over the bridge port ("newest spawn wins"), killing the previous
-// instance mid-call and breaking every other agent. When the primary bridge
-// advertises MCP Streamable HTTP at POST /mcp (`/health` carries
-// `mcpHttp: true`), duplicates instead become a SHIM: a stdio MCP server whose
-// tools are pass-throughs to the primary's /mcp endpoint. No port is bound,
-// no process is killed, and the primary keeps serving every session it had.
+// Duplicate spawns must not seize the bridge port: when the primary bridge
+// advertises MCP Streamable HTTP at POST /mcp (`mcpHttp: true` on /health),
+// a duplicate becomes a SHIM - a stdio MCP server whose tools pass through
+// to the primary's /mcp endpoint. No port is bound, no process is killed,
+// and the primary keeps serving every session it had.
 //
 // Wire shape (frozen contract):
 //   - tool list: names / descriptions / inputSchemas copied VERBATIM from the
@@ -22,12 +20,10 @@
 //   - token: ROBLOX_MCP_TOKEN env else the persisted <state dir>/bridge-token
 //     (same resolution as probeExistingInstance in bridge.ts).
 //
-// Why the low-level `Server` (and not `McpServer.registerTool`): SDK 1.32.2
-// `registerTool` only accepts a Zod schema or raw shape and *regenerates* the
-// JSON schema in tools/list from it — it throws on a plain JSON Schema object
-// ("inputSchema must be a Zod schema or raw shape"). Verbatim passthrough of
-// the primary's inputSchemas therefore requires the protocol-level request
-// handlers below (the same handlers McpServer itself installs).
+// Why the low-level `Server`: SDK `registerTool` only accepts a Zod schema or
+// raw shape and regenerates JSON Schema from it, rejecting a plain JSON Schema
+// object. Verbatim passthrough of the primary's inputSchemas needs the
+// protocol-level request handlers below (the ones McpServer installs).
 //
 // Known v1 limitation: a static snapshot would miss tools the primary adds or
 // removes later (dynamic tool wiring). The 30s re-list poll closes that gap for
@@ -152,7 +148,7 @@ export async function runShimMode(opts: ShimModeOptions): Promise<void> {
   // Fresh Client per (re)connect: SDK Protocol.connect() is once-only, and a
   // dead primary leaves the old client unusable.
   const newClient = async (): Promise<Client> => {
-    const c = new Client({ name: "roblox-mcp-shim", version: "1.0.3" }, { capabilities: {} });
+    const c = new Client({ name: "roblox-mcp-shim", version: "1.0.4" }, { capabilities: {} });
     const transport = new StreamableHTTPClientTransport(url, {
       requestInit: token ? { headers: { [TOKEN_HEADER]: token } } : {},
     });
@@ -193,7 +189,7 @@ export async function runShimMode(opts: ShimModeOptions): Promise<void> {
   let refreshFailed = false;
 
   const server = new Server(
-    { name: "roblox-mcp-shim", version: "1.0.3" },
+    { name: "roblox-mcp-shim", version: "1.0.4" },
     { capabilities: { tools: { listChanged: true } } },
   );
 

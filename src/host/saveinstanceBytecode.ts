@@ -37,9 +37,7 @@ export const MAX_DISPLAY_ENTRIES = 1000;
 const SCRIPT_CLASSES = new Set(["ModuleScript", "LocalScript"]);
 const MAX_PATH_DEPTH = 64;
 
-// ---------------------------------------------------------------------------
 // Placeholder parser (pure, unit-testable without files)
-// ---------------------------------------------------------------------------
 
 export interface EmbeddedHeader {
   reason?: string;
@@ -153,9 +151,7 @@ export function parseEmbeddedBytecode(source: string): ParsedEmbedded {
   return { kind: "embedded", header, bytes, bytecodeBase64: joined };
 }
 
-// ---------------------------------------------------------------------------
 // RBXL walk
-// ---------------------------------------------------------------------------
 
 export interface ExtractFsDeps {
   stat(filePath: string): Promise<SaveinstanceFsStat>;
@@ -352,7 +348,6 @@ export async function extractSaveinstanceBytecode(
 
   const fileHash = createHash("sha256");
   let sawEnd = false;
-  let complete = false;
 
   const reader = new SequentialChunkReader(deps.createReadStream(realSource, { highWaterMark: 1024 * 1024 }));
   const fileHeader = await reader.readExact(32);
@@ -487,7 +482,7 @@ export async function extractSaveinstanceBytecode(
       throw err;
     }
   }
-  complete = sawEnd && pos === st.size;
+  const complete = sawEnd && pos === st.size;
   if (!complete && !allowPartial) {
     throw new SaveinstanceRetrieveError("io", "artifact is incomplete (no final END chunk at EOF); pass allowPartial:true to extract anyway", { reason: "incomplete_artifact" });
   }

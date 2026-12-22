@@ -5,35 +5,17 @@
 // per-place write queue. Validation uses zod (a direct dependency).
 //
 // Retention / prune
-// -----------------
-// prune({maxProfiles?, maxAgeMs?, nowFn?}) removes profiles oldest-updatedAt
-// first until both caps hold, returning {removed, kept}:
-//  - maxProfiles (prune default 50, DEFAULT_PRUNE_MAX_PROFILES): keep at most
-//    this many profile files in the directory.
-//  - maxAgeMs (prune default 90 days, DEFAULT_PRUNE_MAX_AGE_MS): drop profiles
-//    whose updatedAt is older than now - maxAgeMs (strict >). 0 DISABLES age
-//    eviction (otherwise 0 would wipe the store).
-//  - nowFn defaults to Date.now; inject it to test age eviction.
-//  - A file that cannot be parsed (corrupt JSON / schema) is tolerated, never
-//    an error: it has unknown age, so age eviction keeps it, while count
-//    eviction sorts it as the oldest (it is removed first when over the count
-//    cap). Only `*.json` files with a valid placeId-shaped name are candidates;
-//    anything else in the directory is never touched.
-//  - unlink failures are recorded in lastErrors and the file counts as kept.
-//  - prune is serialized with itself; before unlinking, each removal is
-//    re-checked inside that place's ingest queue against the raw bytes read
-//    at selection time, so a concurrent ingest rewrite is never deleted
-//    (skipped removals count as kept). Ingest's opportunistic prune holds
-//    its own place queue and re-checks that place inline.
-// Construction options maxProfiles (default 1000, unchanged) and maxAgeMs
-// (default 90 days) are applied opportunistically at the end of every ingest,
-// so normal use keeps the directory bounded without an explicit prune call.
-// prune({}) uses ITS OWN defaults (50 / 90d) rather than the constructor
-// values; pass {maxProfiles: store.maxProfiles, maxAgeMs: store.maxAgeMs} to
-// apply exactly the configured policy.
+// prune({maxProfiles?, maxAgeMs?, nowFn?}) removes oldest-updatedAt first
+// until both caps hold: maxProfiles (prune default 50) and maxAgeMs (prune
+// default 90d, strict >; 0 disables age eviction). Constructor defaults
+// (1000 / 90d) are applied opportunistically after every ingest; prune({})
+// uses its own defaults, so pass the store's values to apply the configured
+// policy. Corrupt files are tolerated: kept by age eviction, removed first by
+// count eviction. Each removal is re-checked under the place's ingest queue
+// against the bytes read at selection, so a concurrent rewrite is never
+// deleted.
 //
-// History / versions (additive)
-// -----------------------------
+// History / versions
 // Every ingest that CHANGES the merged inventories appends one history entry
 // `{ at, summary, hash, values? }` and persists it in the same atomic write:
 //  - `hash` is sha256 over a stable stringify (sorted keys) of `inventories`.
@@ -788,8 +770,7 @@ export class GameProfileStore {
       if (!f.endsWith(".json")) continue;
       const id = f.slice(0, -".json".length);
       if (!/^[A-Za-z0-9_-]+$/.test(id)) continue;
-      let raw: string | null = null;
-      try { raw = await readFile(this.fileFor(id), "utf8"); } catch { raw = null; }
+      const raw = await readFile(this.fileFor(id), "utf8").catch(() => null);
       entries.push({ file: f, placeId: id, updatedAt: updatedAtOf(raw), raw });
     }
 
@@ -824,9 +805,8 @@ export class GameProfileStore {
     // ingest's opportunistic prune holds its own place queue, so for that
     // place the re-check runs inline (heldPlaceId) instead of deadlocking.
     const removeIfUnchanged = async (e: Entry): Promise<boolean> => {
-      let current: string | null = null;
-      try { current = await readFile(this.fileFor(e.placeId), "utf8"); } catch { return false; }
-      if (current !== e.raw) return false; // rewritten concurrently: keep
+      const current = await readFile(this.fileFor(e.placeId), "utf8").catch(() => null);
+      if (current === null || current !== e.raw) return false; // rewritten concurrently: keep
       try {
         await unlink(path.join(this.dir, e.file));
         return true;

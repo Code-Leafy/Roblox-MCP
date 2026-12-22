@@ -409,7 +409,7 @@ export function queryExplorer(tree: unknown, query?: ExplorerQuery): ExplorerQue
   const sort: ExplorerSort = q.sort ?? { by: "path", dir: "asc" };
   const dirSign = sort.dir === "desc" ? -1 : 1;
   rows.sort((x, y) => {
-    let primary = 0;
+    let primary: number;
     if (sort.by === "path") {
       primary = codeUnitCompare(x.entry.path, y.entry.path);
     } else if (sort.by === "name") {
@@ -483,7 +483,6 @@ export function groupCountsByService(items: readonly Groupable[]): Record<string
   return groupCounts(items, "service");
 }
 
-/** Alias helper: count by service/first path segment. */
 export function byService(items: readonly Groupable[]): Record<string, number> {
   return groupCounts(items, "service");
 }

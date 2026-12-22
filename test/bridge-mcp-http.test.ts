@@ -108,9 +108,7 @@ async function stopAll(bridge: BridgeLike, server: McpServer | null, root?: stri
   if (root) { try { rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ } }
 }
 
-// ---------------------------------------------------------------------------
 // 1. Happy path: initialize (stateful session id) -> tools/list -> tools/call
-// ---------------------------------------------------------------------------
 
 test("/mcp: initialize -> session id header; tools/list has echo; tools/call round-trips; second session independent; /health mcpHttp", { timeout: 20000 }, async () => {
   const { bridge, server, base, root } = await startBridge(true);
@@ -161,9 +159,7 @@ test("/mcp: initialize -> session id header; tools/list has echo; tools/call rou
   } finally { await stopAll(bridge, server, root); }
 });
 
-// ---------------------------------------------------------------------------
 // 2. Token guard on /mcp (no loader-bootstrap exception)
-// ---------------------------------------------------------------------------
 
 test("/mcp: no token -> 401; wrong token -> 401", { timeout: 15000 }, async () => {
   const { bridge, server, base, root } = await startBridge(true);
@@ -186,9 +182,7 @@ test("/mcp: no token -> 401; wrong token -> 401", { timeout: 15000 }, async () =
   } finally { await stopAll(bridge, server, root); }
 });
 
-// ---------------------------------------------------------------------------
 // 3. Origin guard precedes auth on /mcp (403 even with valid token; and 403-not-401 without)
-// ---------------------------------------------------------------------------
 
 test("/mcp: Origin header with valid token -> 403 browser_origin_rejected (before auth)", { timeout: 15000 }, async () => {
   const { bridge, server, root } = await startBridge(true);
@@ -215,9 +209,7 @@ test("/mcp: Origin header with valid token -> 403 browser_origin_rejected (befor
   } finally { await stopAll(bridge, server, root); }
 });
 
-// ---------------------------------------------------------------------------
 // 4. Without setMcpServer: /mcp -> 404 (after guards) and no mcpHttp in /health
-// ---------------------------------------------------------------------------
 
 test("/mcp without setMcpServer -> 404; /health has no mcpHttp:true", { timeout: 15000 }, async () => {
   const { bridge, server, base, root } = await startBridge(false);
@@ -239,11 +231,9 @@ test("/mcp without setMcpServer -> 404; /health has no mcpHttp:true", { timeout:
   } finally { await stopAll(bridge, server, root); }
 });
 
-// ---------------------------------------------------------------------------
 // 5. Production shape: server already connected to another transport (stdio
 //    stand-in). HTTP initialize/tools/call must answer over HTTP and must
 //    not leak responses onto the primary transport.
-// ---------------------------------------------------------------------------
 
 test("/mcp with server already connected elsewhere (stdio stand-in): HTTP round-trips, primary transport untouched", { timeout: 20000 }, async () => {
   const root: string = mkdtempSync(join(tmpdir(), "roblox-mcp-http-"));

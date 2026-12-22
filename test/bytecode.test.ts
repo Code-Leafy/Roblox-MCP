@@ -10,9 +10,7 @@ import assert from "node:assert/strict";
 import { parseBytecode, disassembleBytecode } from "../dist/analyze/bytecode.js";
 import { luauOpcodeName, LUAU_OPCODE_COUNT } from "../dist/analyze/bytecode.js";
 
-// ---------------------------------------------------------------------------
 // Fixture writers
-// ---------------------------------------------------------------------------
 
 class W {
   private bytes: number[] = [];
@@ -206,9 +204,7 @@ function buildBlob(spec: BlobSpec): Uint8Array {
   return w.toBytes();
 }
 
-// ---------------------------------------------------------------------------
 // Main fixture: v14, one proto with mixed constants + sections
-// ---------------------------------------------------------------------------
 
 const MAIN_STRINGS = ["foo", "bar", "foo", "baz"]; // "foo" duplicated
 
@@ -294,9 +290,7 @@ function twoProtoFixture(): Uint8Array {
   });
 }
 
-// ---------------------------------------------------------------------------
 // Tests
-// ---------------------------------------------------------------------------
 
 test("main fixture: header, deduped strings, proto fields, constants, histogram", () => {
   const res = parseBytecode(mainFixture());
@@ -794,9 +788,7 @@ test("mainFunctionIndex and trailing bytes handling", () => {
   assert.ok(r2.warnings.some((w) => /trailing byte/.test(w)));
 });
 
-// ---------------------------------------------------------------------------
 // Disassembly v2 (disassembleBytecode) - additive export over the same parser
-// ---------------------------------------------------------------------------
 
 // v14 proto with: LOADK(D=const), GETIMPORT(D=const+AUX iid), GETGLOBAL+AUX,
 // MOVE (no AUX), GETGLOBAL with out-of-range AUX (unresolvable), an unknown
@@ -943,10 +935,8 @@ test("disassembleBytecode: never throws on malformed input; unknown opcode handl
   assert.ok(zeroProtos.warnings.some((w) => /omitted \(maxProtos=0\)/.test(w)));
 });
 
-// ---------------------------------------------------------------------------
 // Disassembly v2.1: jump targets, basic blocks, import chains, fold previews,
 // evidence header (all additive to the v2 rows above)
-// ---------------------------------------------------------------------------
 
 // Word builders for AD (16-bit D), ABC and E (24-bit) instruction shapes.
 const insnABC = (op: number, a: number, b: number, c: number): number =>

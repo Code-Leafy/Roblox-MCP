@@ -30,7 +30,6 @@ export function wrapUntrusted<T>(data: T, publisher: string, source: UntrustedSo
   return { trusted: false, source, publisher: typeof publisher === "string" && publisher.length > 0 ? publisher : "unknown", data };
 }
 
-/** Alias: make an envelope. */
 export const makeEnvelope = wrapUntrusted;
 
 /** Wrap a single string when it is a plain string; leave everything else untouched. */

@@ -22,9 +22,7 @@ import {
 } from "../dist/analyze/imageDiff.js";
 import type { ImageDiffErrorCode } from "../dist/analyze/imageDiff.js";
 
-// ---------------------------------------------------------------------------
 // In-test PNG encoder
-// ---------------------------------------------------------------------------
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -162,9 +160,7 @@ function expectCode(fn: () => unknown, code: ImageDiffErrorCode): void {
   assert.equal((caught as ImageDiffError).code, code);
 }
 
-// ===========================================================================
 // Decode
-// ===========================================================================
 
 test("decode: gray, RGB, RGBA, palette expand to RGBA8", () => {
   const gray = decodePng(encodePng({ width: 2, height: 1, colorType: 0, pixels: new Uint8Array([0, 200]) }));
@@ -280,9 +276,7 @@ test("decode errors are typed: signature, truncation, interlace, bit depth, colo
   assert.equal(MAX_DIMENSION, 16384);
 });
 
-// ===========================================================================
 // Diff results
-// ===========================================================================
 
 test("identical images: zero changed, zero mean delta, null bbox", () => {
   const png = encodePng({ width: 4, height: 3, colorType: 6, pixels: new Uint8Array(4 * 3 * 4).fill(120) });

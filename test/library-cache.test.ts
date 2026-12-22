@@ -19,9 +19,7 @@ import { ResultCache, cacheKeyFor, CacheKeyError } from "../dist/perf/cache.js";
 import { Registry } from "../dist/perf/metrics.js";
 import { VirtualFS } from "../dist/host/vfs.js";
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 function tempDir(): Promise<string> {
   return mkdtemp(path.join(tmpdir(), "rblx-lib-"));
@@ -77,9 +75,7 @@ function hasCode(expected: string) {
   return (e: unknown): boolean => e instanceof ScriptLibraryError && e.code === expected;
 }
 
-// ===========================================================================
 // ResultCache
-// ===========================================================================
 
 test("cache: pinned stats shape, hit/miss accounting, delete/clear", () => {
   const c = new ResultCache<string>({ now: () => 1000 });
@@ -284,9 +280,7 @@ test("cache: cross-client isolation with the tools.ts decompile key construction
   assert.deepEqual(cache.stats(), { hits: 3, misses: 1, entries: 2 });
 });
 
-// ===========================================================================
 // ScriptLibrary: CRUD + persistence
-// ===========================================================================
 
 test("library: save/list/get/remove round-trip persists across instances", async (t) => {
   const dir = await tempDir();
@@ -421,9 +415,7 @@ test("library: name validation rejects traversal/reserved/invalid names, oversiz
   await assert.rejects(() => lib.save("opt", "return 1", { autoRun: "yes" as unknown as boolean }), hasCode("invalid_arg"));
 });
 
-// ===========================================================================
 // ScriptLibrary: run / broadcast
-// ===========================================================================
 
 test("library: run targeted forwards execute job with clientKey and preserves errors", async (t) => {
   const dir = await tempDir();
@@ -555,9 +547,7 @@ test("library: broadcast uses submitJobMulti and returns per-target results/erro
   await assert.rejects(() => noMulti.run("greet", { broadcast: true }), hasCode("broadcast_unsupported"));
 });
 
-// ===========================================================================
 // ScriptLibrary: autoexec
-// ===========================================================================
 
 test("library: autoexec env gate off (default) queues nothing and reports skipped", async (t) => {
   const dir = await tempDir();
@@ -699,9 +689,7 @@ test("library: runAutoexecFor executes drained jobs targeted at the client and s
   await assert.rejects(() => lib.runAutoexecFor("Solara#1", { timeoutMs: -1 }), hasCode("invalid_arg"));
 });
 
-// ===========================================================================
 // ScriptLibrary: corrupt-store recovery
-// ===========================================================================
 
 test("library: corrupt index.json is detected, starts empty with typed warning, and is repaired by save", async (t) => {
   const dir = await tempDir();

@@ -311,9 +311,7 @@ export class UndoLedger {
     this.persist();
   }
 
-  // -------------------------------------------------------------------------
   // Internals
-  // -------------------------------------------------------------------------
 
   private evict(): void {
     if (this.entries.length > this.capacity) {

@@ -66,10 +66,8 @@
 import { createHash } from "node:crypto";
 import { VirtualFS, isVfsError } from "../host/vfs.js";
 
-// ---------------------------------------------------------------------------
 // Bridge surface (structural, so a fake bridge works in tests and the real
 // src/bridge.ts Bridge class satisfies it; see the compile-time check below)
-// ---------------------------------------------------------------------------
 
 /** JobResult subset ScriptLibrary reads (matches bridge.ts JobResult). */
 export interface LibraryJobResult {
@@ -105,9 +103,7 @@ type _RealBridgeAssignable = import("../bridge.js").Bridge extends LibraryBridge
 const _realBridgeCheck: _RealBridgeAssignable = true;
 void _realBridgeCheck;
 
-// ---------------------------------------------------------------------------
 // Constants + errors
-// ---------------------------------------------------------------------------
 
 export const DEFAULT_STORE_DIR = ".roblox-mcp/library";
 /** Hard cap on one script's source size in UTF-8 bytes (256 KiB). */
@@ -158,9 +154,7 @@ export interface StoreWarning {
   entry?: string;
 }
 
-// ---------------------------------------------------------------------------
 // Public shapes
-// ---------------------------------------------------------------------------
 
 export interface ScriptLibraryOptions {
   bridge: LibraryBridge;
@@ -280,9 +274,7 @@ export interface AutoexecRunResult {
   skipped?: "autorun_disabled";
 }
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 interface IndexEntry {
   name: string;
@@ -394,9 +386,7 @@ function validateRunOptions(opts: ScriptRunOptions | undefined): { clientKey: st
   };
 }
 
-// ---------------------------------------------------------------------------
 // ScriptLibrary
-// ---------------------------------------------------------------------------
 
 export class ScriptLibrary {
   private readonly bridge: LibraryBridge;

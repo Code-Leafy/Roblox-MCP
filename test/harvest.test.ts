@@ -257,12 +257,10 @@ test("getBytecode flows into analyze when provided", async () => {
   assert.deepEqual(state.analyzed, [{ source: "-- source for a.lua", bytecode: "bc:a.lua" }]);
 });
 
-// ---------------------------------------------------------------------------
 // Bytecode fallback fixture: hand-built minimal v14 Luau blob.
 // strings: ["game","Workspace","needleConstant"]
 // constants: 0=STRING(2) "needleConstant", 1=NUMBER 3.5, 2=IMPORT game.Workspace
 // code: LOADK A=1 D=0 ; GETIMPORT A=0 D=2 (+AUX iid) ; RETURN
-// ---------------------------------------------------------------------------
 
 class W {
   private bytes: number[] = [];

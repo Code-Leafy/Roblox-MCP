@@ -19,8 +19,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      # Test suite uses --experimental-strip-types (Node 22+); the built
-      # server itself runs on Node 20+ (see "engines" in package.json).
+      # Test suite uses --experimental-strip-types; engines requires Node 22+.
       matrix:
         node: [22, 24]
     steps:
@@ -35,4 +34,4 @@ jobs:
       - run: npm run build
       # Tests mock host exec — no live Roblox client is needed.
       # The symlink test self-skips on platforms where symlinks are restricted.
-      - run: npm test
+      - run: npm run test:coverage

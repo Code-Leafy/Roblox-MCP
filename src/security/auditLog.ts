@@ -133,5 +133,4 @@ export async function readAuditTail(limit: number = AUDIT_TAIL_DEFAULT, dir?: st
   }
 }
 
-/** Alias: tailAudit. */
 export const tailAudit = readAuditTail;

@@ -42,9 +42,7 @@ const stopBlock: string = sliceBetween("HANDLERS.shadow_stop = function", "HANDL
 const eventsBlock: string = sliceBetween("HANDLERS.shadow_events = function", "HANDLERS.bindable_listen = function");
 const bindableBlock: string = sliceBetween("HANDLERS.bindable_listen = function", "-- Scripts ---");
 
-// ---------------------------------------------------------------------------
 // Registration
-// ---------------------------------------------------------------------------
 
 test("loader shadow static: the 4 shadow HANDLERS are registered as functions", () => {
   for (const kind of SHADOW_KINDS) {
@@ -73,9 +71,7 @@ test("loader shadow static: prior remote handlers are preserved alongside the sh
   assert.ok(remoteEventsIdx < shadowIdx && shadowIdx < scriptListIdx, "shadow section is additive after remote_events, before script_list");
 });
 
-// ---------------------------------------------------------------------------
 // remote_list (PRESENT fix preserved) + shadow scan classes
-// ---------------------------------------------------------------------------
 
 test("loader shadow static: remote_list keeps UnreliableRemoteEvent (prior PRESENT fix preserved)", () => {
   const m = /HANDLERS\.remote_list\s*=\s*function\s*\(/.exec(src);
@@ -107,9 +103,7 @@ test("loader shadow static: shadow_start scans RemoteEvent AND UnreliableRemoteE
   assert.match(startBlock, /totalDescendants = totalDescendants/);
 });
 
-// ---------------------------------------------------------------------------
 // shadow_start
-// ---------------------------------------------------------------------------
 
 test("loader shadow static: shadow_start payload defaults, cap, and response shape", () => {
   assert.match(startBlock, /shadowClampInt\(payload\.maxRemotes, SHADOW_MAX_REMOTES_DEFAULT, 1, SHADOW_MAX_REMOTES_CAP\)/);
@@ -133,9 +127,7 @@ test("loader shadow static: shadow_start is idempotent per path via STATE.shadow
   assert.match(shadowRegion, /if STATE\.shadowConnections\[path\] ~= nil then return false end[\s\S]{0,1600}inst\.OnClientEvent:Connect\(handler\)/);
 });
 
-// ---------------------------------------------------------------------------
 // Hook-free additive mechanism
-// ---------------------------------------------------------------------------
 
 test("loader shadow static: shadow tap uses additive OnClientEvent:Connect (no takeover)", () => {
   assert.match(shadowRegion, /local ok, conn = pcall\(function\(\) return inst\.OnClientEvent:Connect\(handler\) end\)/);
@@ -161,9 +153,7 @@ test("loader shadow static: NO OnClientInvoke / OnInvoke assignment anywhere (si
   assert.match(bindableBlock, /cl == "BindableEvent" or cl == "BindableFunction"/);
 });
 
-// ---------------------------------------------------------------------------
 // Callback guard, isolation, entry shape, ring caps
-// ---------------------------------------------------------------------------
 
 test("loader shadow static: callbacks check STATE.active at entry and disconnect themselves when inactive", () => {
   // Remote callback guard.
@@ -221,9 +211,7 @@ test("loader shadow static: args serialized through existing serializer, 16KB ca
   assert.equal(src.indexOf("local function serializeValue"), -1, "serializeValue is still the single local serializer (assigned, not redefined)");
 });
 
-// ---------------------------------------------------------------------------
 // shadow_stop / cleanup
-// ---------------------------------------------------------------------------
 
 test("loader shadow static: shadow_stop disconnects every tap, clears the map, is idempotent", () => {
   assert.match(stopBlock, /local disconnected = shadowDisconnectMap\(STATE\.shadowConnections\)/);
@@ -265,9 +253,7 @@ test("loader shadow static: reload takeover disconnects old shadow taps and adop
   assert.match(src, /shadowActive = false,\s*\n\s*shadowConnections = \{\},\s*\n\s*shadowBuffer = \{\},\s*\n\s*shadowSeq = 0,\s*\n\s*shadowDropped = 0,\s*\n\s*bindableActive = false,\s*\n\s*bindableConnections = \{\},/);
 });
 
-// ---------------------------------------------------------------------------
 // shadow_events paging
-// ---------------------------------------------------------------------------
 
 test("loader shadow static: shadow_events pages by seq cursor and supports clearAfterRead", () => {
   assert.match(eventsBlock, /shadowClampInt\(payload\.limit, SHADOW_EVENTS_LIMIT_DEFAULT, 1, SHADOW_EVENTS_LIMIT_CAP\)/);
@@ -285,9 +271,7 @@ test("loader shadow static: shadow_events pages by seq cursor and supports clear
   }
 });
 
-// ---------------------------------------------------------------------------
 // bindable_listen
-// ---------------------------------------------------------------------------
 
 test("loader shadow static: bindable_listen actions start/stop/events with validation", () => {
   assert.match(bindableBlock, /local action = strField\(payload, "action", "events"\)/);

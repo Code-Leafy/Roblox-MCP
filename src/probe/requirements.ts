@@ -4,15 +4,12 @@
  *
  * Source of truth for capability requirements is REQUIRED in src/tools.ts,
  * mirrored verbatim as REQUIRED_FOR_TOOL in src/capabilities.ts (the 8 gated
- * tools). probe names use probe ids
- * (src/probe/probes.ts was absent when this registry was written; align to
- * its gates[] naming when that lands if the ids differ).
+ * tools). Probe ids match gates[] in src/probe/probes.ts.
  *
- * Startup semantics ( startupDesign, verified against
- * src/tools.ts): pessimistic pre-connect listing = 37 always-listed tools +
- * 8 capability-gated tools on win32. The 8 gated tools are the client-job
- * tools carrying capabilities/probes below; the other client-job tools carry
- * `alwaysListed: true` so they stay listed as the discoverable next step
+ * Startup semantics: pessimistic pre-connect listing - ungated tools are
+ * listed, capability-gated tools hidden until a scan satisfies them. The 8
+ * gated tools are the client-job tools carrying capabilities/probes below;
+ * the other client-job tools carry `alwaysListed: true` so they stay listed
  * (executor_capabilities is the scan trigger) and their call-time gate()
  * still produces the actionable no-scan/no-client error. Host tools are
  * listed on win32 only. This context is the authoritative client's view
@@ -39,14 +36,10 @@
  * setclipboard is tier B available via the bridge /clipboard route, but a
  * clipboard write is not a capture, so screenshot never routes via it.
  *
- * Scan-derived semantics (fix18): ctx.scanReport may carry the NEW
- * 121-name scan independently of ctx.present. Presence in that scan
- * satisfies a group natively, and — only when scanReport is explicitly
- * supplied and req.polyfillOk is true — polyfillCatalog availabilityFor()
- * classifying an alternative as "polyfill"/"bridge" (or "native") also
- * satisfies it. Without scanReport, the legacy ctx.present +
- * ctx.polyfillAvailable rules above are unchanged. Probe-fail (and
- * required-probe-pass) overrides still win over scan presence.
+ * Scan-derived semantics: ctx.scanReport may carry the scan independently of
+ * ctx.present. Presence there satisfies a group natively; polyfill
+ * satisfaction additionally requires an explicit scanReport and
+ * req.polyfillOk. Probe-fail and required-probe-pass overrides still win.
  *
  * Screenshot routing: `screenshot` is server-side (always listed).
  * At call time the handler is executor-first: a scan showing a real
@@ -92,7 +85,7 @@ export interface ToolRequirement {
   capabilities?: string[][];
   /** True when a tier A/B (or C standard-api) polyfill may satisfy a group. */
   polyfillOk?: boolean;
-  /** Probe ids (research/auto-tools.json) that must not have failed. */
+  /** Probe ids that must not have failed. */
   probes?: string[];
   /**
    * Probe ids that must have explicitly PASSED (skipped/not-run/fail all
@@ -101,17 +94,11 @@ export interface ToolRequirement {
    * retained so evaluateTool's stricter branch stays available.
    */
   requireProbePass?: string[];
-  /**
-   * Ungated client-job tools stay listed at all times (research: 37
-   * always-listed). Only meaningful for kind "client-job" with no
-   * capabilities/probes; gated tools must leave this unset/false.
-   */
+  /** Ungated client-job tools stay listed at all times. Only meaningful for
+   * kind "client-job" with no capabilities/probes; gated tools leave it unset. */
   alwaysListed?: boolean;
-  /**
-   * Additive safety classification (read-only | mutating | destructive) used
-   * by the tools.ts confirmation/audit layer; filled from
-   * src/security/confirmation.ts tierForTool below.
-   */
+  /** Safety classification (read-only | mutating | destructive) for the
+   * tools.ts confirmation/audit layer, from tierForTool below. */
   tier?: ConfirmationTier;
 }
 
@@ -120,12 +107,8 @@ export interface EvaluateToolContext {
   clientPresent: boolean;
   /** Authoritative client's present map (name -> typeof), or null if unscanned. */
   present?: Record<string, string> | null;
-  /**
-   * NEW 121-name scan report, either a flat present map or
-   * { present: {...} }. When supplied, its presence satisfies capability
-   * groups natively and (with polyfillOk) its polyfillCatalog
-   * availabilityFor() polyfill/bridge classifications satisfy them too.
-   */
+  /** Scan report (flat present map or { present }); with polyfillOk its
+   * polyfill/bridge classifications may also satisfy groups. */
   scanReport?: Record<string, string> | { present: Record<string, string> } | null;
   probeResults?: Record<string, "pass" | "fail" | "skipped"> | null;
   polyfillAvailable?: (name: string) => boolean;
@@ -134,14 +117,14 @@ export interface EvaluateToolContext {
 export interface ToolEvaluation {
   enabled: boolean;
   reasons: string[];
-  /** Additive structured explanation; `reasons` strings remain canonical. */
+  /** Structured explanation; `reasons` strings remain canonical. */
   codes: RequirementReasonCode[];
 }
 
 const HOOKS: string[][] = [["hookmetamethod", "hookfunction"]];
 const INPUT_PROBES = ["probe.input_wrappers_presence", "probe.virtualinputmanager_service"];
 
-/** 64 tools from src/tools.ts + 2 meta + 15 fix18 wiring tools + instance_undo/host_close_roblox/world_to_screen/tool_search (85) + 10 FIX-8 wiring tools (remote_fire, watch tools, job tools, scripts_search_corpus, saveinstance_retrieve) = 95 + 17 round2 tools (remote_schema, game_dump, autoexec_install, screenshot_diff, profile_prune, fpscap/thread/actors/metatable/hidden/signal/teleport-queue/provenance/status-pill loader jobs) = 112 + bytecode_disasm (DECOMPILE) = 113 + 4 round3 tools (roblox_charts, asset_info, executor_compat, host_video_capture) = 117 + client_alias (server-side) = 118 + executor_compile/reference_graph/game_brief = 121 + flow_recorder/bookmark/api_lookup = 124 + ui_text/dead_remotes = 126 + remote_template/heap_strings/registry_find = 129 total + 10 FIX-15 wiring tools = 139 total + saveinstance_bytecode_extract (server-side) = 140 total + 19 ai-assistance tools (screen_to_world server-side; module_dump/modules_list/gui_buttons/nil_instances/gethui_tree typed over existing loader handlers; mouse_move/mouse_button input; players_snapshot/workspace_raycast introspection; function_info/function_constants/function_protos closure inspection; genv_get/genv_set getgenv access; script_session_start/stop/list session runner; hook_inventory) = 159 total + 18 Epic2 tools (http_request client-job; file_read/file_write/file_list server-side host VFS; firesignal/fireclickdetector/fireproximityprompt/firetouchinterest/replicatesignal client-job; teleport_queue_write client-job; clipboard_write/clipboard_read client-job; crypt_op client-job; getinstances/getloadedmodules/getrunnablescripts client-job; compareinstances/identifyexecutor client-job) = 177 total. */
+/** Per-tool requirements; every registered tool must have an entry (test-enforced). */
 export const TOOL_REQUIREMENTS: Record<string, ToolRequirement> = {
   // --- Meta / status (always listed, exempt from every gate) ---
   executor_selftest: { tool: "executor_selftest", kind: "meta" },

@@ -103,9 +103,7 @@ const LIST_FIXTURE: Record<string, unknown> = {
 
 const PNG_B64: string = "iVBORw0KGgoAAAANSUhEUg==";
 
-// ---------------------------------------------------------------------------
 // Quoting + encoded transport
-// ---------------------------------------------------------------------------
 
 test("psQuote: single-quoted PS literal with '' escaping only; injection stays literal", () => {
   assert.equal(win.psQuote("plain"), "'plain'");
@@ -133,9 +131,7 @@ test("encode/decode round-trip + powershell args use -EncodedCommand", () => {
   assert.ok(win.decodePowerShellCommand(args[5]).includes("exit 1"), "wrapper turns terminating errors into exit 1");
 });
 
-// ---------------------------------------------------------------------------
 // listRoblox
-// ---------------------------------------------------------------------------
 
 test("listRoblox: command construction + fixture parsing (fg, helper-window filtering, null exePath)", async () => {
   const mock = makeExec([jsonReply(LIST_FIXTURE)]);
@@ -191,9 +187,7 @@ test("parseRobloxListing: tolerates single-object ConvertTo-Json shapes, picks t
   assert.equal(parsed2[0].exePath, null);
 });
 
-// ---------------------------------------------------------------------------
 // launchUri
-// ---------------------------------------------------------------------------
 
 test("launchUri: rejects non-Roblox schemes and control chars WITHOUT spawning anything", async () => {
   const mock = makeExec([jsonReply({ ok: true, launched: true })]);
@@ -241,9 +235,7 @@ test("launchUri: accepts opaque roblox:// and roblox-player: URIs, quoting injec
   assert.equal(countOf(injScript, "Start-Process"), 1, "single launch statement, payload not injected as commands");
 });
 
-// ---------------------------------------------------------------------------
 // focus
-// ---------------------------------------------------------------------------
 
 test("focus: AttachThreadInput script, foreground verification, FOCUS_FAILED mapping", async () => {
   const focusedReply: MockReply = jsonReply({ ok: true, hwnd: 1377726, foregroundHwnd: 1377726, focused: true, setForegroundReturned: true });
@@ -282,9 +274,7 @@ test("focus: AttachThreadInput script, foreground verification, FOCUS_FAILED map
   assert.equal(noExec.calls.length, 0);
 });
 
-// ---------------------------------------------------------------------------
 // restart
-// ---------------------------------------------------------------------------
 
 test("restart: graceful CloseMainWindow + bounded WaitForExit + relaunch same exePath; refuses unknown exePath", async () => {
   const okReply: MockReply = jsonReply({
@@ -331,9 +321,7 @@ test("restart: graceful CloseMainWindow + bounded WaitForExit + relaunch same ex
   assert.equal(noPid.calls.length, 0);
 });
 
-// ---------------------------------------------------------------------------
 // SendInput: single human-paced action per call
-// ---------------------------------------------------------------------------
 
 test("sendClick: SendInput C# builders, absolute+virtualdesk mapping, one call, no loops", async () => {
   const mock = makeExec([jsonReply({ ok: true, code: "", sent: 3, expected: 3, nx: 18209, ny: 32798, lastError: 0, settleMs: win.INPUT_SETTLE_MS })]);
@@ -437,9 +425,7 @@ test("sendKey + sendType: single SendInput batch, injected text stays quoted", a
   assert.equal(noExec.calls.length, 0);
 });
 
-// ---------------------------------------------------------------------------
 // screenshot
-// ---------------------------------------------------------------------------
 
 test("captureWindow: PrintWindow flag 2 ONLY, BitBlt fallback gated on false return, parser round-trip", async () => {
   const reply: MockReply = jsonReply({
@@ -547,9 +533,7 @@ test("captureAllRoblox: lists clients then captures each window handle", async (
   assert.ok(mock.scriptAt(1).includes("[HostCapWin32]::PrintWindow($hwnd, $hdc, [uint32]2)"), "second call captures flag 2");
 });
 
-// ---------------------------------------------------------------------------
 // Error mapping + boundaries
-// ---------------------------------------------------------------------------
 
 test("error mapping: timeout, exit 124, nonzero exit, garbage stdout, spawn failure, custom powershellPath", async () => {
   // Runner timeout rejection passes through as PS_TIMEOUT.
@@ -606,9 +590,7 @@ test("boundary: exports are single-action only — no bulk/macro/loop APIs", () 
   assert.equal(win.INPUT_SETTLE_MS, 60, "built-in settle delay documented as 60ms");
 });
 
-// ---------------------------------------------------------------------------
 // host_close_roblox (graceful only — never force-kills)
-// ---------------------------------------------------------------------------
 
 test("host_close_roblox: CloseMainWindow + bounded 5s wait, no Stop-Process/-Force in close path", async () => {
   const okReply: MockReply = jsonReply({ ok: true, pid: 29620, closedMainWindow: true, exited: true, waitMs: 5000 });
@@ -656,9 +638,7 @@ test("host_close_roblox: CloseMainWindow + bounded 5s wait, no Stop-Process/-For
   assert.equal(win.closeRoblox, win.host_close_roblox);
 });
 
-// ---------------------------------------------------------------------------
 // DWM skip + minimized restore-retry capture
-// ---------------------------------------------------------------------------
 
 test("DWM skip verdict: CAPTURE_METHOD pins printwindow; no DWM capture path in script", () => {
   assert.equal(shot.CAPTURE_METHOD, "printwindow");
@@ -700,9 +680,7 @@ test("captureWindow minimized: iconic tracked, restore gated on IsIconic, blank+
   assert.equal(blankOnly.calls.length, 1, "no retry when window was not iconic");
 });
 
-// ---------------------------------------------------------------------------
 // Win32-only: non-win32 platforms raise unsupported_platform, never exec
-// ---------------------------------------------------------------------------
 
 function plainOpts(exec: unknown, platform: string): { exec: never; platform: string } {
   return { exec: exec as never, platform };
@@ -754,9 +732,7 @@ test("resolveHostPlatform: opts.platform override wins, default is process.platf
   assert.equal(win.resolveHostPlatform(), process.platform);
 });
 
-// ---------------------------------------------------------------------------
 // captureVideo (bounded PrintWindow frame loop, NDJSON, capped)
-// ---------------------------------------------------------------------------
 
 function ndjsonReply(lines: Array<Record<string, unknown>>): MockReply {
   return { stdout: lines.map((l: Record<string, unknown>) => JSON.stringify(l)).join("\n") + "\n", stderr: "", exitCode: 0 };
@@ -886,9 +862,7 @@ test("captureVideo: existing captureWindow blank-frame guard and BitBlt fallback
   assert.equal(shot.CAPTURE_METHOD, "printwindow");
 });
 
-// ---------------------------------------------------------------------------
 // MB-44: screenshot geometry (windowRect/clientRect/virtualScreen/viewportOffset)
-// ---------------------------------------------------------------------------
 
 test("MB-44: parseScreenshotResult derives viewportOffset insets + source/virtual geometry; clientRectOk=false withholds rects", async () => {
   const geometry: Record<string, unknown> = {
@@ -946,9 +920,7 @@ test("MB-44: parseScreenshotResult derives viewportOffset insets + source/virtua
   assert.equal(bare.sourceWidth, undefined);
 });
 
-// ---------------------------------------------------------------------------
 // MB-46: host key/type share the foreground gate; deliveryVerified is never true
-// ---------------------------------------------------------------------------
 
 test("MB-46: sendKey/sendType refuse NOT_FOREGROUND pre-SendInput and never claim verified delivery", async () => {
   const notForeground: Record<string, unknown> = {

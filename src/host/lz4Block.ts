@@ -141,9 +141,7 @@ export function lz4BlockDecode(src: Buffer | Uint8Array, expectedSize?: number):
   return expectedSize !== undefined ? out : out.subarray(0, op);
 }
 
-// ---------------------------------------------------------------------------
 // Encoder: deterministic single-candidate hash-table matcher ("fast" class).
-// ---------------------------------------------------------------------------
 
 const HASH_LOG = 14; // 16384 slots
 const HASH_MASK = (1 << HASH_LOG) - 1;

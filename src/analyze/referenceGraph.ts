@@ -27,9 +27,7 @@
 // schema entries are ignored; nothing in this module throws on weird input.
 // Erasable TypeScript only (no enums / namespaces / parameter properties).
 
-// ---------------------------------------------------------------------------
 // Public shapes
-// ---------------------------------------------------------------------------
 
 /** One harvested script: its corpus path plus full source text. */
 export interface RefScriptInput {
@@ -62,7 +60,7 @@ export interface RemoteCallSite {
    * remotes (`loaded:FireServer()` etc.).
    */
   localCallee?: boolean;
-  /** "low" for local-variable callees (MB-24); absent/"normal" otherwise. */
+  /** "low" for local-variable callees; absent/"normal" otherwise. */
   confidence?: "low" | "normal";
 }
 
@@ -145,9 +143,7 @@ export interface BuildReferenceGraphInput {
   maxCallersPerRemote?: number;
 }
 
-// ---------------------------------------------------------------------------
 // Constants
-// ---------------------------------------------------------------------------
 
 /** Calls kept per script during extraction. */
 export const MAX_CALLS_PER_SCRIPT = 500;
@@ -160,9 +156,7 @@ const REMOTE_METHODS: readonly RemoteMethod[] = ["FireServer", "InvokeServer", "
 const CALL_RE = /:\s*(FireServer|InvokeServer|FireClient|InvokeClient)\s*\(/g;
 const REQUIRE_RE = /\brequire\s*\(/g;
 
-// ---------------------------------------------------------------------------
 // Small helpers
-// ---------------------------------------------------------------------------
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -397,9 +391,7 @@ function stringLiteralValue(raw: string): string | null {
   return null;
 }
 
-// ---------------------------------------------------------------------------
 // Extraction
-// ---------------------------------------------------------------------------
 
 /**
  * Extract remote call sites from one script source. Never throws: a
@@ -494,9 +486,7 @@ export function extractRequires(source: string, scriptPath: string): RequireEdge
   return edges;
 }
 
-// ---------------------------------------------------------------------------
 // Graph building
-// ---------------------------------------------------------------------------
 
 function compareCalls(a: RemoteCallSite, b: RemoteCallSite): number {
   return cmpStr(a.script, b.script) || a.line - b.line || cmpStr(a.method, b.method) || cmpStr(a.callee, b.callee);
@@ -528,9 +518,7 @@ function readSchemaArgTypes(schema: RemoteSchemaLike): string[] | null {
   return out;
 }
 
-// ---------------------------------------------------------------------------
 // local-variable callee detection
-// ---------------------------------------------------------------------------
 
 /** RHS markers that mean a `local x = ...` still likely holds a real remote. */
 const REMOTEISH_RHS_RE = /remote|WaitForChild|ReplicatedStorage|ReplicatedFirst|FindFirstChild|GetService/i;
@@ -708,9 +696,7 @@ export function buildReferenceGraph(input?: BuildReferenceGraphInput): Reference
   return graph;
 }
 
-// ---------------------------------------------------------------------------
 // Query helpers
-// ---------------------------------------------------------------------------
 
 /** Call sites for an exact remote name, sorted; [] when absent. */
 export function queryRemote(graph: ReferenceGraph, name: string): RemoteCallSite[] {
