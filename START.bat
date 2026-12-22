@@ -34,7 +34,7 @@ echo.
 echo %LIME%STEP 0 - CHECKING NODE.JS%RESET%
 call :CheckNode
 if not errorlevel 1 goto NodeReady
-echo %RED%Node.js v20 or newer was not found.%RESET%
+echo %RED%Node.js v22 or newer was not found.%RESET%
 echo Trying fix 1 of 3: refreshing PATH from the registry and checking again.
 call :RefreshPath
 call :CheckNode
@@ -60,7 +60,7 @@ call :RefreshPath
 call :CheckNode
 if not errorlevel 1 goto NodeReady
 echo.
-echo %RED%Could not find or install Node.js v20 or newer.%RESET%
+echo %RED%Could not find or install Node.js v22 or newer.%RESET%
 echo Tried: refreshing PATH from the registry; winget install OpenJS.NodeJS.LTS; direct LTS MSI download from nodejs.org.
 echo Install Node.js LTS manually from https://nodejs.org then run START.bat again.
 pause
@@ -135,7 +135,7 @@ for /F "tokens=1 delims=." %%m in ("%NODE_NOV%") do set "NODE_MAJOR=%%m"
 if not defined NODE_MAJOR exit /b 1
 powershell -NoProfile -Command "if ('%NODE_MAJOR%' -match '^[0-9]+$') { exit 0 } else { exit 1 }"
 if errorlevel 1 exit /b 1
-if %NODE_MAJOR% lss 20 exit /b 1
+if %NODE_MAJOR% lss 22 exit /b 1
 exit /b 0
 
 :RefreshPath

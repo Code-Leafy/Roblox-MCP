@@ -13,7 +13,7 @@ npm run build
 npm test
 ```
 
-Requires Node.js 20+ (developed and CI-tested on Node 22, Windows). Host-side
+Requires Node.js 22+ (developed and CI-tested on Node 22 and 24, Windows). Host-side
 tools are Windows-only; the test suite mocks host execution, so no live Roblox
 client is needed to run tests.
 
