@@ -45,9 +45,7 @@ function seq(values: unknown[]): Handler {
   };
 }
 
-// ---------------------------------------------------------------------------
 // JobRegistry
-// ---------------------------------------------------------------------------
 
 test("jobRegistry: start -> done stores result; status is a copy; list newest-first", async () => {
   const fake = fakeBridge(() => ({ ok: true, value: { answer: 42 } }));
@@ -161,9 +159,7 @@ test("jobRegistry: invalid kind / missing submitter throw typed errors", () => {
   assert.throws(() => new JobRegistry({ submitJob: async () => ({ ok: true }), maxStored: 0 }), (e: unknown) => e instanceof JobRegistryError);
 });
 
-// ---------------------------------------------------------------------------
 // WatcherEngine
-// ---------------------------------------------------------------------------
 
 test("watchers: property_change emits once per real change, not on repeats", async (t) => {
   const fake = fakeBridge(seq([10, 10, 20, 20, 30]));

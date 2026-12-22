@@ -74,9 +74,7 @@ async function postJson(base: string, path: string, body: unknown): Promise<Resp
   });
 }
 
-// ---------------------------------------------------------------------------
 // parseLoaderVersion units
-// ---------------------------------------------------------------------------
 
 test("parseLoaderVersion: valid anchor, suffixes preserved, first duplicate wins", () => {
   assert.equal(parseLoaderVersion('local LOADER_VERSION = "1.0.1" -- ROBLOX_MCP_LOADER_VERSION'), "1.0.1");
@@ -107,9 +105,7 @@ test("header name constants exported with the frozen spellings", () => {
   assert.equal(BRIDGE_PROTOCOL_VERSION, "14");
 });
 
-// ---------------------------------------------------------------------------
 // Header fixtures over HTTP
-// ---------------------------------------------------------------------------
 
 test("GET /loader.lua carries both version headers equal to anchor + package.json", { timeout: 15000 }, async () => {
   const vfs: string = tempVfsRoot();

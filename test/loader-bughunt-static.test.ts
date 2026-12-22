@@ -35,9 +35,7 @@ function loaderDeserializeTags(): string[] {
   return [...m![1].matchAll(/"([^"]+)"/g)].map((x: RegExpMatchArray) => x[1] as string);
 }
 
-// ---------------------------------------------------------------------------
 // 1. Status pill orphan on takeover
-// ---------------------------------------------------------------------------
 
 test("bughunt 1: takeover destroys the previous loader's status pill ScreenGui (no orphan)", () => {
   const takeover: string = section("local PREV_STATE = nil", "-- Shared loader state");
@@ -53,9 +51,7 @@ test("bughunt 1: takeover destroys the previous loader's status pill ScreenGui (
   assert.match(takeover, /if prevPill ~= nil then\s*\n\s*pcall\(function\(\) prevPill:Destroy\(\) end\)/, "nil-safe, pcall Destroy");
 });
 
-// ---------------------------------------------------------------------------
 // 2. Shadow seq/buffer adoption after takeover
-// ---------------------------------------------------------------------------
 
 test("bughunt 2: shadow takeover adopts buffer + seq and recomputes seq from buffer max", () => {
   const adoption: string = section(
@@ -84,9 +80,7 @@ test("bughunt 2: shadow takeover adopts buffer + seq and recomputes seq from buf
   assert.ok(incIdx >= 0 && useIdx > incIdx, "entry seq is the incremented cursor");
 });
 
-// ---------------------------------------------------------------------------
 // 3. deserializeValue tag coverage / CFrame / Enum / arg-index errors
-// ---------------------------------------------------------------------------
 
 test("bughunt 3: deserializeValue lists every wire tag and validates CFrame/Enum edges", () => {
   const listed: string[] = loaderDeserializeTags();
@@ -113,9 +107,7 @@ test("bughunt 3: deserializeValue lists every wire tag and validates CFrame/Enum
   assert.match(fire, /remote_fire: arg\[" \.\. tostring\(i\) \.\. "\]: " \.\. tostringSafe\(dv\)/);
 });
 
-// ---------------------------------------------------------------------------
 // 4. Self-update one-shot flag + case-insensitive header lookup
-// ---------------------------------------------------------------------------
 
 test("bughunt 4: selfupdate flag is one-shot before fetch; protocol header lookup is case-insensitive", () => {
   const helper: string = section("local function headerGet(headers, name)", "local function httpPostJson");
@@ -145,9 +137,7 @@ test("bughunt 4: selfupdate flag is one-shot before fetch; protocol header looku
   assert.match(poll, /loader self-update failed \(will not retry this session\)/);
 });
 
-// ---------------------------------------------------------------------------
 // 5. CLIENT_KEY seed entropy + suffix consistency with bridge sanitize
-// ---------------------------------------------------------------------------
 
 test("bughunt 5: CLIENT_KEY rand4 seed mixes sub-ms clock + prior RNG; #NNNN matches bridge sanitize", () => {
   const block: string = section('local CLIENT_KEY = "unknown"', "local function urlEncode(s)");
@@ -176,9 +166,7 @@ test("bughunt 5: CLIENT_KEY rand4 seed mixes sub-ms clock + prior RNG; #NNNN mat
   assert.match(bridgeSrc, /const base = key\.split\("#"\)\[0\] \|\| key/, "session base name splits on '#'");
 });
 
-// ---------------------------------------------------------------------------
 // 6. Telemetry fallback order + honest nulls
-// ---------------------------------------------------------------------------
 
 test("bughunt 6: telemetry source order (fps, ping/LocalPlayer, memory) + honest unavailable", () => {
   const block: string = section("HANDLERS.telemetry = function", "-- Instance mutation:");
@@ -217,9 +205,7 @@ test("bughunt 6: telemetry source order (fps, ping/LocalPlayer, memory) + honest
   assert.match(block, /out\.sources\.memoryKb = memSrc/);
 });
 
-// ---------------------------------------------------------------------------
 // 7. ReflectionService GetPropertiesOfClass shape variance
-// ---------------------------------------------------------------------------
 
 test("bughunt 7: ReflectionService property lists accept strings, descriptor tables, and map-keyed shapes", () => {
   const explorer: string = section("local function explorerPropNameFromEntry", "-- [explorer:instance_properties]");
@@ -244,9 +230,7 @@ test("bughunt 7: ReflectionService property lists accept strings, descriptor tab
   assert.match(payloadFn, /explorerPropNameFromEntry\(list\[keys\[i\]\]\)/);
 });
 
-// ---------------------------------------------------------------------------
 // 8. Drawing props + instance_set_properties deserialize tagged values
-// ---------------------------------------------------------------------------
 
 test("bughunt 8: Drawing props and instance writes deserialize tagged values through deserializeValue", () => {
   const apply: string = section("local function drawingApplyProps", "HANDLERS.drawing_create = function");

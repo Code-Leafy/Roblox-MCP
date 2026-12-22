@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 // Static Luau script outline. Pure token-stream analysis: no eval, no
 // execution, comments/strings ignored through the lexer, capped output.
-// Rules O1-O8 and rename heuristics R1-R8 follow
 // Renames are suggestions only: applied is always false, originals retained.
 export const DEFAULT_MAX_CHARS = 2_000_000;
 export const OUTLINE_CAPS = {
@@ -160,7 +159,7 @@ function tokenize(text: string): Tok[] {
 
     // Comments
     if (ch === "-" && text[i + 1] === "-") {
-      let bodyStart = i + 2;
+      const bodyStart = i + 2;
       let level = -1;
       if (text[bodyStart] === "[") {
         let j = bodyStart + 1, eq = 0;
@@ -506,7 +505,7 @@ function parseTableMembers(toks: Tok[], openIdx: number, cap: number, warnings: 
     const tk = toks[k] as Tok;
     if (tk.kind === "punct" && tk.value === "}") return { members, closeIdx: k };
     if (tk.kind === "punct" && (tk.value === "," || tk.value === ";")) { k++; continue; }
-    let keyName: string | null = null;
+    let keyName: string | null;
     let keyLine = tk.line;
     // key forms
     if (tk.kind === "ident" && !KEYWORDS.has(tk.value) && isPunct(toks[k + 1], "=")) {

@@ -19,7 +19,7 @@
  *                         GET apis.roblox.com/explore-api/v1/get-sort-content?sortId=..&sessionId=..
  *                         (research explore-sort-content, verified:true; no pagination, ~30-100 games)
  *   - asset/product info  GET economy.roblox.com/v2/assets/{assetId}/details
- * (NOT in ; verified live 2026-12-17 by
+ * (not in the research catalog; verified live 2026-12-17 by
  *                          unauthenticated plain GET: HTTP 200 {AssetId,Name,AssetTypeId,
  *                          Creator:{Id,Name,CreatorType,HasVerifiedBadge},PriceInRobux,...}
  *                          for asset 1818 "Crossroads" and 1026492; PriceInRobux:null when
@@ -120,13 +120,12 @@ export interface ServersPage {
   servers: ServerEntry[];
   previousPageCursor: string | null;
   nextPageCursor: string | null;
-  /** MB-15: limit passed by the caller (null when omitted). */
+  /** limit passed by the caller (null when omitted). */
   limitRequested?: number | null;
-  /** MB-15: limit actually sent to the Roblox servers API (10..100). */
+  /** limit actually sent to the Roblox servers API (10..100). */
   effectiveLimit?: number;
-  /** MB-15: true when limitRequested was outside 10..100 (or non-finite) and got clamped. */
+  /** true when limitRequested was outside 10..100 (or non-finite) and got clamped. */
   limitClamped?: boolean;
-  /** MB-15: true when no limit was requested and the default (10) was applied. */
   limitDefaulted?: boolean;
 }
 
@@ -179,12 +178,12 @@ export interface ChartEntry {
   detail?: Record<string, unknown>;
 }
 
-/** MB-33: default cap for charts when the caller does not pass `limit`. */
+/** default cap for charts when the caller does not pass `limit`. */
 export const DEFAULT_CHARTS_LIMIT = 20;
-/** MB-33: hard cap on charts rows returned per call. */
+/** hard cap on charts rows returned per call. */
 export const MAX_CHARTS_LIMIT = 100;
 
-/** MB-33: paginated/echoed chart page. */
+/** paginated/echoed chart page. */
 export interface ChartsPage {
   charts: ChartEntry[];
   /** Rows returned by the upstream sort before the limit was applied. */
@@ -324,7 +323,7 @@ function shapeError(what: string, detail: string, status?: number, body?: string
   });
 }
 
-/** Param-edge audit: non-finite coercion result -> fallback (NaN limits previously reached URLs / slice(0,NaN)). */
+/** Non-finite coercion -> undefined, so callers fall back instead of propagating NaN into URLs or slices. */
 function finiteCoerced(v: unknown): number | undefined {
   const n = Number(v);
   return Number.isFinite(n) ? n : undefined;
@@ -415,8 +414,8 @@ export class RobloxWebClient {
     const o: RobloxWebOptions = opts ?? {};
     this.fetchFn = o.fetchFn ?? ((input: string, init?: Record<string, unknown>) =>
       (globalThis.fetch as (u: string, i?: Record<string, unknown>) => Promise<unknown>)(input, init));
-    // Param-edge audit: NaN/Infinity here previously disabled cache/timeout or
-    // made the retry loop run zero/unbounded times — sanitize to defaults.
+    // NaN/Infinity would disable cache/timeout or make the retry loop run
+    // zero/unbounded times - sanitize to defaults.
     const ttlIn = o.cacheTtlMs !== undefined ? finiteCoerced(o.cacheTtlMs) : undefined;
     this.cacheTtlMs = o.cacheTtlMs !== undefined ? Math.max(0, ttlIn ?? DEFAULT_CACHE_TTL_MS) : DEFAULT_CACHE_TTL_MS;
     const srvRaw = o.serversCacheTtlMs !== undefined ? o.serversCacheTtlMs
@@ -512,7 +511,7 @@ export class RobloxWebClient {
       if (ttl > 0) {
         // Store a deep copy so callers cannot mutate the cached entry.
         let stored: unknown = body;
-        try { stored = JSON.parse(JSON.stringify(body)) as unknown; } catch { stored = body; }
+        try { stored = JSON.parse(JSON.stringify(body)) as unknown; } catch { /* not serializable: keep the original */ }
         this.cache.set(url, { expiresAt: this.nowFn() + ttl, value: stored });
       }
       return { body, status };
@@ -616,7 +615,7 @@ export class RobloxWebClient {
     requirePositiveId(placeId, "placeId");
     const sortOrder = normalizeSortOrder(opts?.sortOrder);
     // Roblox servers API rejects limit < 10 (HTTP 400, live-verified) and caps at 100.
-    // Param-edge audit: NaN limit previously produced limit=NaN in the URL.
+    // A NaN limit would land in the URL as limit=NaN.
     const requestedRaw = opts?.limit;
     const limitRequested =
       typeof requestedRaw === "number" && Number.isFinite(requestedRaw) ? Math.floor(requestedRaw) : null;
@@ -767,7 +766,7 @@ export class RobloxWebClient {
     return page.charts;
   }
 
-  /** MB-33: chart rows plus totalCount/truncated/effectiveSort/limit echoes. */
+  /** chart rows plus totalCount/truncated/effectiveSort/limit echoes. */
   async getChartsPage(opts?: { sort?: string; sortId?: string; limit?: number; device?: string; country?: string; sessionId?: string; includeDetail?: boolean }): Promise<ChartsPage> {
     return this.chartsPage(opts?.sort ?? opts?.sortId, opts);
   }
@@ -780,7 +779,7 @@ export class RobloxWebClient {
     return page.charts;
   }
 
-  /** MB-33: full chart page with effective sort/limit echoes and bounded detail. */
+  /** full chart page with effective sort/limit echoes and bounded detail. */
   async chartsPage(sortId?: string, opts?: { limit?: number; device?: string; country?: string; sessionId?: string; includeDetail?: boolean }): Promise<ChartsPage> {
     const sid = typeof sortId === "string" && sortId.trim().length > 0 ? sortId.trim() : "top-trending";
     const sessionId = cleanToken(opts?.sessionId, this.sessionId);
@@ -854,7 +853,7 @@ export class RobloxWebClient {
   /**
    * Public asset/product info for any asset or place id.
    * GET https://economy.roblox.com/v2/assets/{assetId}/details (no auth/cookies ever;
- * see header citation: verified live 2026-12-17, absent from ).
+ * verified live 2026-12-17, see module header).
    * Tolerates PascalCase (live) and camelCase shapes for Creator/price fields.
    */
   async assetInfo(assetId: number): Promise<AssetInfo> {
@@ -958,7 +957,7 @@ export class RobloxWebClient {
     const byJobId = (a: ServerEntry, b: ServerEntry): number => (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0);
 
     const sorted = [...pool].sort((a, b) => {
-      let c = 0;
+      let c: number;
       if (sortBy === "playing" || sortBy === "fullest") {
         c = b.playing - a.playing;
       } else if (sortBy === "empty" || sortBy === "emptiest") {
@@ -1090,7 +1089,7 @@ export function parseDeepLink(uriInput: string): ParsedDeepLink {
   // roblox-player:1+launchmode:play+gameinfo:{ticket}+...+placelauncherurl:{enc}+...
   if (uri.startsWith("roblox-player:")) {
     const m = /placelauncherurl:([^+\s]+)/i.exec(uri);
-    let target = m ? safeDecode(m[1]) : "";
+    const target = m ? safeDecode(m[1]) : "";
     let placeId: number | undefined;
     const qIdx = target.indexOf("?");
     if (qIdx >= 0) placeId = placeIdFromParams(parseParams(target.slice(qIdx + 1)));
@@ -1156,7 +1155,7 @@ export function parseDeepLink(uriInput: string): ParsedDeepLink {
 /* ------------------------------ Share links ------------------------------ */
 //
 // Research basis: `.shareLinks` (7 formats with
-// verified flags from ). Only formats listed there
+// verified flags). Only formats listed there
 // are built/parsed:
 //   private-server-share-link-new        https://www.roblox.com/share?code={code}&type=Server                 verified:true
 //   deeplink-roblox-navigation-share-links  roblox://navigation/share_links?code={code}&type=Server            verified:false (launch unverified)
@@ -1459,7 +1458,7 @@ export function resolveJoinInput(input: JoinInput): JoinResolution {
         notes: `Share link recognized as ${share.format}; passed through verbatim (verified:${share.verified}). ${share.notes}`,
       };
     }
-    let parsed: ParsedDeepLink | null = null;
+    let parsed: ParsedDeepLink | null;
     try {
       parsed = parseDeepLink(uriIn);
     } catch {

@@ -88,8 +88,8 @@ export interface WatcherRestoreSummary {
   stayedStopped: string[];
 }
 
-/** restoreState returns the restored count as a PLAIN number primitive (legacy
- *  strict-equality callers); the additive summary is engine.lastRestoreSummary. */
+/** restoreState returns the restored count as a plain number; the detailed
+ *  summary is engine.lastRestoreSummary. */
 export type WatcherRestoreResult = number;
 
 export interface WatcherEngineOptions {

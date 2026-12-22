@@ -6,7 +6,7 @@
  * silent guesses):
  *  - 8-bit PNGs only. bitDepth != 8 -> ImageDiffError("unsupported_bit_depth").
  *  - colorType 0 (gray), 2 (RGB), 3 (palette, requires PLTE), 4 (gray+alpha,
- *    MB-48), 6 (RGBA). Anything else -> "unsupported_color_type".
+ *    6 (RGBA). Anything else -> "unsupported_color_type".
  *  - Interlaced (Adam7) PNGs -> "unsupported_interlace" (not implemented).
  *  - Every IDAT payload is concatenated and inflated once with node:zlib
  *    inflateSync; a zlib failure is "inflate_failed". A scanline stream that
@@ -45,21 +45,17 @@
 
 import { inflateSync } from "node:zlib";
 
-// ---------------------------------------------------------------------------
 // Constants
-// ---------------------------------------------------------------------------
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 /** Largest accepted single dimension. */
 export const MAX_DIMENSION = 16384;
 /** Largest accepted pixel count (bounds the RGBA buffer at 64 MiB). */
 export const MAX_PIXELS = 16 * 1024 * 1024;
-/** Supported PNG color types (4 = gray+alpha added for MB-48). */
+/** Supported PNG color types. */
 export const SUPPORTED_COLOR_TYPES = [0, 2, 3, 4, 6] as const;
 
-// ---------------------------------------------------------------------------
 // Errors
-// ---------------------------------------------------------------------------
 
 export type ImageDiffErrorCode =
   | "invalid_argument"
@@ -90,9 +86,7 @@ export function isImageDiffError(err: unknown): err is ImageDiffError {
   return err instanceof ImageDiffError;
 }
 
-// ---------------------------------------------------------------------------
 // Public shapes
-// ---------------------------------------------------------------------------
 
 export interface DecodedPng {
   width: number;
@@ -146,9 +140,7 @@ export interface DiffPngOptions {
   threshold?: number;
 }
 
-// ---------------------------------------------------------------------------
 // Byte helpers
-// ---------------------------------------------------------------------------
 
 function toBytes(input: unknown, name: string): Uint8Array {
   if (input instanceof Uint8Array) return input;
@@ -176,9 +168,7 @@ export function pngBase64ToBytes(base64: string): Uint8Array {
   return new Uint8Array(Buffer.from(payload.trim(), "base64"));
 }
 
-// ---------------------------------------------------------------------------
 // Decode
-// ---------------------------------------------------------------------------
 
 function paeth(a: number, b: number, c: number): number {
   const p = a + b - c;
@@ -434,9 +424,7 @@ export function decodePngLazily(input: Uint8Array): DecodedPng {
   return decodePng(input);
 }
 
-// ---------------------------------------------------------------------------
 // Diff
-// ---------------------------------------------------------------------------
 
 function readThreshold(opts: DiffPngOptions | undefined): number {
   const raw = opts?.threshold;

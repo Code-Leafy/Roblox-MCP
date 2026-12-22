@@ -35,9 +35,7 @@ const uiRegion: string = sliceBetween(
 );
 const uiBlock: string = sliceBetween("HANDLERS.ui_text = function", "-- Heap string harvest (heap_strings): gated on getgc.");
 
-// ---------------------------------------------------------------------------
 // Registration + ordering
-// ---------------------------------------------------------------------------
 
 test("loader ui static: HANDLERS.ui_text is registered as a function", () => {
   assert.match(src, /HANDLERS\.ui_text\s*=\s*function\s*\(/, "HANDLERS.ui_text registered as a function");
@@ -60,9 +58,7 @@ test("loader ui static: additive after bookmark_delete, before the poll loop; pr
   }
 });
 
-// ---------------------------------------------------------------------------
 // Zero new top-level locals (200-register cap)
-// ---------------------------------------------------------------------------
 
 test("loader ui static: FLOW_BM consolidation comment present and ui section adds no top-level locals", () => {
   // The register-cap rationale is pinned where FLOW_BM consolidated its locals.
@@ -76,9 +72,7 @@ test("loader ui static: FLOW_BM consolidation comment present and ui section add
   assert.doesNotMatch(uiRegion, /^local /m, "no top-level `local` in the ui_text section");
 });
 
-// ---------------------------------------------------------------------------
 // Roots: PlayerGui + gethui CoreGui
-// ---------------------------------------------------------------------------
 
 test("loader ui static: roots are LocalPlayer.PlayerGui and gethui() CoreGui", () => {
   assert.match(uiBlock, /local players = getService\("Players"\)/);
@@ -97,9 +91,7 @@ test("loader ui static: neither root available throws a missing-capability error
   assert.match(uiBlock, /error\("missing capability: PlayerGui\/gethui \(no UI root available\)", 0\)/);
 });
 
-// ---------------------------------------------------------------------------
 // Text collection
-// ---------------------------------------------------------------------------
 
 test("loader ui static: collects TextLabel/TextButton/TextBox with non-empty trimmed Text", () => {
   assert.match(uiBlock, /inst:IsA\("TextLabel"\) or inst:IsA\("TextButton"\) or inst:IsA\("TextBox"\)/);
@@ -115,9 +107,7 @@ test("loader ui static: entry shape is {path, name, className, text capped at 20
   assert.match(uiBlock, /return instanceName\(inst\)/);
 });
 
-// ---------------------------------------------------------------------------
 // Visibility filtering
-// ---------------------------------------------------------------------------
 
 test("loader ui static: hidden entries skipped unless includeHidden, lenient on read errors", () => {
   assert.match(uiBlock, /local includeHidden = payload\.includeHidden == true/);
@@ -135,9 +125,7 @@ test("loader ui static: hidden entries skipped unless includeHidden, lenient on 
   assert.match(uiBlock, /if not includeHidden then\s*\n\s*if not visibleChain\(inst, root\) then keep = false end\s*\n\s*if keep and zeroAbsoluteSize\(inst\) then keep = false end\s*\n\s*end/);
 });
 
-// ---------------------------------------------------------------------------
 // Limit, truncation, sort, response shape
-// ---------------------------------------------------------------------------
 
 test("loader ui static: limit defaults 500, rejects negative typed, clamps at 200000, truncates after sorting by path", () => {
   // The ui handler rejects negative limits typed and allows 0; its old

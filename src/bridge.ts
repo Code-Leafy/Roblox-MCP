@@ -238,7 +238,7 @@ export const TOKEN_HEADER = "x-roblox-mcp-token";
 /** Placeholder in the on-disk roblox/loader.lua, substituted only in the copy served by GET /loader.lua. */
 export const TOKEN_PLACEHOLDER = "__ROBLOX_MCP_BRIDGE_TOKEN__";
 
-/** Additive handshake features (protocol stays "14"; see docs/protocol-changelog.md). */
+/** Additive handshake features; see docs/protocol-changelog.md. */
 export const BRIDGE_FEATURES: readonly string[] = [
   "per-session-token",
   "host-origin-validation",
@@ -649,7 +649,7 @@ interface Session {
   protocolStale: boolean;
   /** One-shot guard for the stale-protocol debug warning. */
   protocolWarned: boolean;
-  /** MB-27: last game identity learned for this session (game_info results / capability extras). */
+  /** Last game identity learned for this session (game_info results / capability extras). */
   game: { placeId: string | null; jobId: string | null; name: string | null } | null;
 }
 
@@ -849,10 +849,8 @@ export class Bridge {
     this.vfsRoot = vfsDir;
     // Legacy (no client key) root lives in a subdir whose name ("#legacy")
     // sanitizeClientKey can never produce ('#' is replaced with '_'), so a
-    // keyless request can never read/write a per-client namespace through
-    // the parent root (previously: path "Solara_1234/x" via the legacy root
-    // bled into that client's sandbox). Files previously written at the
-    // vfsRoot itself are orphaned by this move (not deleted).
+    // keyless request can never reach a per-client namespace through the
+    // parent root. Files at the old root are orphaned by this move, not deleted.
     this.vfs = new VirtualFS(resolve(vfsDir, "#legacy"));
   }
 
@@ -863,9 +861,8 @@ export class Bridge {
 
   /** Active bridge token (env/option override if supplied, else this process's generated token). Local-process accessor. */
   getBridgeToken(): string | undefined { return this.token; }
-  /** Alias for getBridgeToken(). */
   bridgeToken(): string | undefined { return this.token; }
-  /** Additive handshake fields for /health and /capabilities (protocol stays "14"). */
+  /** Additive handshake fields for /health and /capabilities. */
   handshakeFields(): { authMode: string; features: string[]; changelog: typeof PROTOCOL_CHANGELOG } {
     return {
       authMode: this.token ? "token" : "none",
@@ -1021,23 +1018,14 @@ export class Bridge {
    * Attach (or replace/clear with null) the primary McpServer served as MCP
    * Streamable HTTP at POST /mcp on this bridge's own HTTP server.
    *
-   * SDK 1.32.2 notes: Protocol.connect() is once-only per server instance, so
-   * the bridge cannot connect() a fresh StreamableHTTPServerTransport per
-   * session. Mode is decided lazily at the first /mcp session:
-   *  - server not yet connected to any transport -> bridge.connect()s one
-   *    internal router transport and multiplexes every HTTP session through
-   *    it (stateful transports, routes keyed by JSON-RPC id);
-   *  - server already connected (the production case: stdio, connected by
-   *    server.ts) -> each HTTP transport dispatches into the protocol's
-   *    existing onmessage closure with the protocol's current transport
-   *    temporarily swapped to the HTTP transport for the synchronous
-   *    dispatch, so initialize/request responses are captured to the HTTP
-   *    session (SDK _onrequest captures _transport at entry). Server-wide
-   *    notifications emitted outside a request still go to the primary
-   *    (stdio) transport.
-   * Call before /mcp traffic; calling again closes live HTTP session
-   * transports (and, only in router mode, disconnects the old server).
-   * BridgeOptions.mcpServer is an additive alias for this method.
+   * SDK 1.32.2 connect() is once-only per server instance: before any
+   * transport exists the bridge connects one internal router transport and
+   * multiplexes HTTP sessions through it; once stdio owns the transport
+   * (production) each HTTP transport dispatches into the existing onmessage
+   * closure with the transport swapped for the synchronous dispatch, so
+   * responses land in the HTTP session while server-wide notifications still
+   * go to stdio. Call before /mcp traffic; calling again closes live HTTP
+   * session transports. BridgeOptions.mcpServer is an additive alias.
    */
   setMcpServer(server: McpServer | null | undefined): void {
     const prev = this.mcpServer;

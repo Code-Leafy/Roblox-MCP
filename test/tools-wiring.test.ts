@@ -2623,9 +2623,7 @@ test("safety: tier metadata + warnings additive; conditional destructive tools r
   assert.equal(s.calls.length, beforeRefused, "refused destructive calls dispatch nothing");
 });
 
-// ---------------------------------------------------------------------------
 // Tier-A / Tier-BC validation tests (A-P1, A-P2, A-P3, A-E1, A-M1, A-L1, A-L6)
-// ---------------------------------------------------------------------------
 
 test("tier-A A-P1: game_explorer_report surfaces partial status + coverage/tree/property caveats", async (t) => {
   const s = await setup(t);
@@ -2796,10 +2794,8 @@ test("tier-A A-L6: telemetry passes loader per-field source body through; api_lo
   assert.equal(s.calls.length, before + 1, "api_lookup dispatches no jobs");
 });
 
-// ---------------------------------------------------------------------------
 // Empty-semantics consistency (remote_shadow_query, scripts_search_corpus,
 // dead_remotes, remote_schema) — validated against sibling typed no-data codes
-// ---------------------------------------------------------------------------
 
 test("tier-A empty-semantics 1: remote_shadow_query on empty store is typed no_traffic; filter miss on non-empty store stays ok:true count:0", async (t) => {
   const s = await setup(t);

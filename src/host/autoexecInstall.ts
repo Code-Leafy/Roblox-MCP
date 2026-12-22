@@ -53,9 +53,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-// ---------------------------------------------------------------------------
 // Constants
-// ---------------------------------------------------------------------------
 
 /** Fixed autoexec file name written by installAutoexec(). */
 export const LOADER_FILE_NAME = "roblox-mcp-loader.lua";
@@ -65,15 +63,13 @@ export const AUTOEXEC_DIRS_ENV = "ROBLOX_MCP_AUTOEXEC_DIRS";
 export const AUTOEXEC_DIR_ENV = "ROBLOX_MCP_AUTOEXEC_DIR";
 
 /**
- * Autoexec targets sourced from ` Empty by design: no research file
+ * Autoexec targets sourced from research. Empty by design: no research file
  * documents an on-disk autoexec path for Solara or Frost (see module header).
  * Entries here would need a citation before being added.
  */
 export const RESEARCHED_AUTOEXEC_TARGETS: ReadonlyArray<{ executor: AutoexecExecutor; dir: string }> = [];
 
-// ---------------------------------------------------------------------------
 // Errors
-// ---------------------------------------------------------------------------
 
 export type AutoexecErrorCode =
   | "unsupported_platform"
@@ -97,9 +93,7 @@ export function isAutoexecError(err: unknown): err is AutoexecError {
   return err instanceof AutoexecError;
 }
 
-// ---------------------------------------------------------------------------
 // Public shapes
-// ---------------------------------------------------------------------------
 
 export type AutoexecExecutor = "solara" | "frost";
 export type AutoexecTargetSource = "researched" | "env";
@@ -166,9 +160,7 @@ export interface InstallAutoexecResult {
   backupCreated: boolean;
 }
 
-// ---------------------------------------------------------------------------
 // Env parsing
-// ---------------------------------------------------------------------------
 
 function expandPathVars(raw: string, env: Record<string, string | undefined>, homeDir: string): string {
   let out = raw.trim();
@@ -253,9 +245,7 @@ export function parseAutoexecDirEnv(
   return { targets, ignored };
 }
 
-// ---------------------------------------------------------------------------
 // Detection
-// ---------------------------------------------------------------------------
 
 /**
  * Candidate autoexec directories for this host. win32 only; returns
@@ -294,9 +284,7 @@ export function detectAutoexecTargets(opts: DetectAutoexecOptions = {}): Autoexe
   return out;
 }
 
-// ---------------------------------------------------------------------------
 // Install
-// ---------------------------------------------------------------------------
 
 /** Build a backup path that does not exist yet: `<file>.bak-<ts>[-n]`. */
 async function nextBackupPath(file: string, ts: number): Promise<string> {
@@ -352,12 +340,8 @@ export async function installAutoexec(opts: InstallAutoexecOptions): Promise<Ins
     throw new AutoexecError("io", `io: cannot create ${dir}: ${e instanceof Error ? e.message : String(e)}`, { dir });
   }
 
-  let existing: string | null = null;
-  try {
-    existing = await readFile(file, "utf8");
-  } catch {
-    existing = null; // missing file is the normal first-install path
-  }
+  // missing file is the normal first-install path
+  const existing = await readFile(file, "utf8").catch(() => null);
   if (existing === source) {
     return { path: file, bytes, created: false, backupCreated: false };
   }

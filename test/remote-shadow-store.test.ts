@@ -20,17 +20,13 @@ import type {
   TruncatedArgsMarker,
 } from "../dist/multi/remoteShadow.js";
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 function ids(events: StoredEvent[]): number[] {
   return events.map((e) => e.id);
 }
 
-// ===========================================================================
 // Empty store + shape
-// ===========================================================================
 
 test("shadow store: empty store queries return [] and zeroed stats", () => {
   const store = new RemoteShadowStore();
@@ -51,9 +47,7 @@ test("shadow store: empty store queries return [] and zeroed stats", () => {
   assert.deepEqual(store.stats(), { total: 0, dropped: 0, truncated: 0, byRemote: {}, byClass: {} });
 });
 
-// ===========================================================================
 // record: normalization + ids
-// ===========================================================================
 
 test("shadow store: record normalizes the loader entry shape and assigns deterministic ids", () => {
   const store = new RemoteShadowStore();
@@ -195,9 +189,7 @@ test("shadow store: ids are deterministic (same input -> same ids in a fresh sto
   assert.deepEqual(ids(b.snapshot()), [1, 2, 3, 4, 5]);
 });
 
-// ===========================================================================
 // query filters
-// ===========================================================================
 
 test("shadow store: query filters by remotePath, className, clientKey, sinceId (exclusive) and limit", () => {
   const store = new RemoteShadowStore({ perRemoteCap: 100, globalCap: 100 });
@@ -282,9 +274,7 @@ test("shadow store: query filters by remotePath, className, clientKey, sinceId (
   assert.equal(store.query({ remotePath: "HACKED" }).length, 0);
 });
 
-// ===========================================================================
 // ring eviction
-// ===========================================================================
 
 test("shadow store: per-remote ring eviction keeps the newest perRemoteCap events", () => {
   const store = new RemoteShadowStore({ perRemoteCap: 3, globalCap: 100 });
@@ -394,9 +384,7 @@ test("shadow store: global cap evicts the oldest events overall and keeps per-re
   assert.equal(wide.query({ remotePath: "R", limit: 1 })[0].id, 6);
 });
 
-// ===========================================================================
 // args truncation
-// ===========================================================================
 
 test("shadow store: oversize args become a bounded truncated marker and flag/count", () => {
   const store = new RemoteShadowStore({ maxArgBytes: 64, perRemoteCap: 100, globalCap: 100 });
@@ -507,9 +495,7 @@ test("shadow store: default maxArgBytes (16 KiB) truncates oversize args", () =>
   assert.equal(store.stats().total, 2);
 });
 
-// ===========================================================================
 // stats
-// ===========================================================================
 
 test("shadow store: stats aggregates byRemote/byClass and keeps dropped/truncated cumulative across clear", () => {
   const store = new RemoteShadowStore({ perRemoteCap: 5, globalCap: 100, maxArgBytes: 32 });
@@ -560,9 +546,7 @@ test("shadow store: stats aggregates byRemote/byClass and keeps dropped/truncate
   assert.deepEqual(evicting.stats(), { total: 0, dropped: 1, truncated: 1, byRemote: {}, byClass: {} });
 });
 
-// ===========================================================================
 // clear + snapshot
-// ===========================================================================
 
 test("shadow store: clear(remotePath) removes one remote, clear() empties all, ids are never reused", () => {
   const store = new RemoteShadowStore();
@@ -679,9 +663,7 @@ test("shadow store: restore into same caps round-trips retained count and stats"
   assert.deepEqual(b.stats(), a.stats());
 });
 
-// ===========================================================================
 // options
-// ===========================================================================
 
 test("shadow store: option defaults and validation", () => {
   assert.equal(DEFAULT_PER_REMOTE_CAP, 200);

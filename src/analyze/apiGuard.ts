@@ -61,12 +61,10 @@ const BUILTIN_NAMES = new Set([
 ]);
 
 /**
- * Luau standard-library receivers . Members called on these are Luau
- * stdlib surface, not Roblox API: `os.exit(0)`, `os.date("*t")`, `string.split`,
- * `table.clone`, `task.wait` etc. must never emit a near-miss typo warning
- * (previously `os.date` warned "'date' looks like 'Rate'"). The match is on the
- * receiver's final identifier segment only, so `foo.date(...)` on a non-stdlib
- * receiver still warns - genuine near-misses are preserved.
+ * Luau standard-library receivers: members called on these are stdlib
+ * surface, never a near-miss typo warning. The match is on the receiver's
+ * final identifier segment only, so `foo.date(...)` on a non-stdlib receiver
+ * still warns - genuine near-misses are preserved.
  */
 const LUAU_STD_LIBS = new Set([
   "os", "string", "table", "math", "utf8", "coroutine", "bit32", "buffer",

@@ -14,9 +14,7 @@ import {
   MAX_CALL_SITES_PER_SCRIPT,
 } from "../dist/analyze/callGraph.js";
 
-// ===========================================================================
 // extractFunctionDefs
-// ===========================================================================
 
 test("local function def", () => {
   const defs = extractFunctionDefs("local function helper(x)\n  return x\nend", "s.a");
@@ -77,9 +75,7 @@ test("def cap is 200 per script", () => {
   assert.equal(defs[defs.length - 1]!.name, `f${MAX_FUNCTION_DEFS_PER_SCRIPT - 1}`);
 });
 
-// ===========================================================================
 // extractCalls
-// ===========================================================================
 
 test("bare, colon and dotted calls; receiver recorded", () => {
   const src = "helper(1)\nshop:Buy(2)\nshop.Sell(3)\nutil.deep.Haggle(4)";
@@ -154,9 +150,7 @@ test("call cap is 300 per script", () => {
   assert.equal(calls[calls.length - 1]!.callee, `fn${MAX_CALL_SITES_PER_SCRIPT - 1}`);
 });
 
-// ===========================================================================
 // buildCallGraph
-// ===========================================================================
 
 test("cross-script caller found by queryFunction; defs grouped by name", () => {
   const graph = buildCallGraph({

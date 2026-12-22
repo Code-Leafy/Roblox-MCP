@@ -105,9 +105,7 @@
       stdlib already provides them, so nothing is added or overridden.
 ]]
 
-----------------------------------------------------------------------
 -- Safe helpers (pcall everywhere; this chunk must never hard-crash)
-----------------------------------------------------------------------
 
 local function safeIndex(t, key)
   if t == nil then return nil end
@@ -139,10 +137,8 @@ local function trimString(s)
   return a
 end
 
-----------------------------------------------------------------------
 -- Environment resolution: getgenv() -> shared -> _G -> {}
 -- (pcall-safe each; mirrors roblox/loader.lua conventions)
-----------------------------------------------------------------------
 
 local function resolveEnvTable()
   local ok, env = pcall(function()
@@ -215,9 +211,7 @@ local BIT32_MISSING_REASON = "bit32 library unavailable; skipped pure bit32 impl
 local TABLE_LIB = table
 local DEBUG_LIB = debug
 
-----------------------------------------------------------------------
 -- Tracking: installed / skipped (reasons)
-----------------------------------------------------------------------
 
 local INSTALLED = {}
 do
@@ -360,9 +354,7 @@ local function resolveOr(name, fallback)
   return fallback
 end
 
-----------------------------------------------------------------------
 -- Base64 (pure bit32; strict standard alphabet + '=' padding)
-----------------------------------------------------------------------
 
 local B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
@@ -474,9 +466,7 @@ local function base64DecodeImpl(input)
   return table.concat(out)
 end
 
-----------------------------------------------------------------------
 -- LZ4 raw block format (no frame header/size prefix; pure arithmetic)
-----------------------------------------------------------------------
 
 local LZ4_MINMATCH = 4
 local LZ4_LASTLITERALS = 5
@@ -642,9 +632,7 @@ local function lz4DecompressImpl(input, maxOutput)
   return table.concat(bytes)
 end
 
-----------------------------------------------------------------------
 -- crypt.hash: fnv1a + djb2 ONLY (md5/sha are NOT faked)
-----------------------------------------------------------------------
 
 local HASH_HEX = "0123456789ABCDEF"
 
@@ -723,9 +711,7 @@ local function cryptHashImpl(arg1, arg2)
   return HASH_ALGOS[algo](data)
 end
 
-----------------------------------------------------------------------
 -- crypt.generatebytes / crypt.generatekey (base64 random bytes; NOT CSPRNG)
-----------------------------------------------------------------------
 
 local RNG = nil
 do
@@ -763,9 +749,7 @@ local function cryptGenerateKeyImpl()
   return cryptGenerateBytesImpl(32)
 end
 
-----------------------------------------------------------------------
 -- Virtual rconsole family (in-memory logical console; no OS window)
-----------------------------------------------------------------------
 
 local CONSOLE = {
   active = false,
@@ -813,9 +797,7 @@ local function rconsoleSetTitleImpl(title)
   return nil
 end
 
-----------------------------------------------------------------------
 -- Closure kind via debug.info(f, "s") == "[C]" (Luau RFC)
-----------------------------------------------------------------------
 
 local function closureSource(f)
   if type(f) ~= "function" then return nil end
@@ -839,9 +821,7 @@ local function islclosureImpl(f)
   return src ~= "[C]"
 end
 
-----------------------------------------------------------------------
 -- identifyexecutor stub (configurable via GENv.__ROBLOX_MCP_EXECUTOR_NAME__)
-----------------------------------------------------------------------
 
 local function identifyExecutorImpl()
   local name = safeIndex(GENv, "__ROBLOX_MCP_EXECUTOR_NAME__")
@@ -851,9 +831,7 @@ local function identifyExecutorImpl()
   return name, version
 end
 
-----------------------------------------------------------------------
 -- getrenv capture (best-effort game env; requires env split for legacy check)
-----------------------------------------------------------------------
 
 local GAME_ENV = nil
 if type(getfenv) == "function" then
@@ -865,9 +843,7 @@ if type(getfenv) == "function" then
   end
 end
 
-----------------------------------------------------------------------
 -- DataModel enumeration approximations (tier C; pcall-wrapped, capped)
-----------------------------------------------------------------------
 
 local MAX_SCRIPT_RESULTS = 10000
 local MAX_INSTANCE_RESULTS = 50000
@@ -931,9 +907,7 @@ local function getInstancesImpl()
   return out
 end
 
-----------------------------------------------------------------------
 -- isrbxactive approximation (UserInputService focus events)
-----------------------------------------------------------------------
 
 local RBX_ACTIVE = { focused = false, connected = false }
 do
@@ -957,9 +931,7 @@ local function isrbxactiveImpl()
   return RBX_ACTIVE.focused == true
 end
 
-----------------------------------------------------------------------
 -- VirtualInputManager wrappers (tier C input; honest call-time pcall)
-----------------------------------------------------------------------
 
 local VIM_CACHE = nil
 
@@ -1099,9 +1071,7 @@ local function keyClickImpl(key)
   return keyEvent(false, key)
 end
 
-----------------------------------------------------------------------
 -- Namespace shells: Drawing (A shell + Fonts), WebSocket (A shell only)
-----------------------------------------------------------------------
 
 local DRAWING_FONTS = { UI = 0, System = 1, Plex = 2, Monospace = 3 }
 
@@ -1109,14 +1079,12 @@ local function drawingNewUnavailable(...)
   error("Drawing.new: native Drawing renderer unavailable in pure-Luau polyfill (tier D; no fake renderer)", 0)
 end
 
-----------------------------------------------------------------------
 -- Clipboard via host bridge (tier B): setclipboard/getclipboard + aliases.
 -- Standalone polyfill pack has no loader http helper, so it resolves the
 -- executor HTTP globals (request/http_request/syn.request/syn.http_request)
 -- DIRECTLY at CALL time and POSTs/GETs <bridge>/clipboard. Bridge URL is
 -- GENv.__ROBLOX_MCP_BRIDGE_URL__ when the loader sets it, else the default.
 -- Headers is OMITTED entirely when empty (empty-table JSON bug guard).
-----------------------------------------------------------------------
 
 local function clipboardBridgeUrl()
   local url = safeIndex(GENv, "__ROBLOX_MCP_BRIDGE_URL__")
@@ -1249,7 +1217,6 @@ local function getclipboardImpl()
   return text
 end
 
-----------------------------------------------------------------------
 -- Bridge filesystem (tier B via /fs/*) + HTTP proxy (tier B via
 -- /proxy/http). Same transport as clipboard above: executor HTTP globals
 -- resolved at call time, bridge token header, empty-Headers omission, and
@@ -1261,7 +1228,6 @@ end
 -- -> {ok}; /fs/remove {path, recursive?} -> {ok}; POST /proxy/http
 -- {url, method, headers?, body?} -> {ok, StatusCode, Status, Body,
 -- Headers, Success}. Failures throw like the native executor functions.
-----------------------------------------------------------------------
 
 -- Decode one JSON string starting at body[startPos] == '"'. Returns the
 -- decoded string and the index just past the closing quote, or nil.
@@ -1483,9 +1449,7 @@ end
 -- transport traffic must never route through /proxy/http to loopback.
 pcall(function() GENv.__ROBLOX_MCP_BRIDGE_REQUEST__ = bridgeRequestImpl end)
 
-----------------------------------------------------------------------
 -- Install: tier A (pure Luau) -- each guard explicit, each body pcall-isolated
-----------------------------------------------------------------------
 
 tryInstall("getgenv", function()
   if type(getValue("getgenv")) == "nil" then
@@ -1777,9 +1741,7 @@ tryInstall("WebSocket", function()
   end
 end)
 
-----------------------------------------------------------------------
 -- Install: tier C (standard Roblox API approximations)
-----------------------------------------------------------------------
 
 tryInstall("getscripts", function()
   if type(getValue("getscripts")) == "nil" then
@@ -2028,10 +1990,8 @@ tryInstall("syn.request", function()
   end
 end)
 
-----------------------------------------------------------------------
 -- Record skipped bridge-tier (B) and impossible (D) items with reasons
 -- when they are not natively present. Nothing here is stubbed/faked.
-----------------------------------------------------------------------
 
 -- Filesystem (readfile/writefile/appendfile/listfiles/isfile/isfolder/
 -- makefolder/delfile/delfolder) and request are bridge-backed via /fs/*
@@ -2078,9 +2038,7 @@ for i = 1, #TIER_D_SKIPPED do
   end
 end
 
-----------------------------------------------------------------------
 -- Finalize: expose tracking tables on GENv and return installed table.
-----------------------------------------------------------------------
 
 pcall(function() GENv.__ROBLOX_MCP_POLYFILLS__ = INSTALLED end)
 pcall(function() GENv.__ROBLOX_MCP_POLYFILLS_SKIPPED__ = SKIPPED end)

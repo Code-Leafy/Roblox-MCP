@@ -69,9 +69,7 @@ function findClient(status: StatusLike, key: string): EntryLike {
   return found as EntryLike;
 }
 
-// ---------------------------------------------------------------------------
 // Protocol version header
-// ---------------------------------------------------------------------------
 
 test("BRIDGE_PROTOCOL_VERSION is the string \"3\"", () => {
   assert.equal(BRIDGE_PROTOCOL_VERSION, "14");
@@ -165,9 +163,7 @@ test("inbound protocol mismatch: stale flag in status, warn-once, requests still
   } finally { await bridge.stop(); rmSync(root, { recursive: true, force: true }); }
 });
 
-// ---------------------------------------------------------------------------
 // Per-client /fs namespace
-// ---------------------------------------------------------------------------
 
 test("/fs per-client isolation: A invisible to B and to the legacy root; header or query key both work", { timeout: 20000 }, async () => {
   const root: string = tempVfsRoot();
@@ -227,9 +223,7 @@ test("/fs per-client isolation: A invisible to B and to the legacy root; header 
   } finally { await bridge.stop(); rmSync(root, { recursive: true, force: true }); }
 });
 
-// ---------------------------------------------------------------------------
 // Log export / restore seam
-// ---------------------------------------------------------------------------
 
 test("exportLogs/restoreLogs: capped in-memory snapshot round-trip, no file I/O", { timeout: 15000 }, async () => {
   const root: string = tempVfsRoot();

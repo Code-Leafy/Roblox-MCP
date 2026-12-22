@@ -7,7 +7,6 @@
 // is a separate explicit step (`retrieveSaveinstanceExport`).
 //
 // Candidate directories
-// ---------------------
 // Research documents the executor-side folder
 // NAMES only, never OS install paths:
 //   - Frost: Workspace / AutoExecute folders (mcp-tools.json L40, L42, L55, L75)
@@ -155,9 +154,9 @@ function isInside(child: string, root: string): boolean {
 }
 
 const KNOWN_EXECUTOR_FOLDERS: Record<string, string[]> = {
- // Folder names documented in (Frost L40-L75).
+ // Folder names documented in mcp-tools.json (Frost L40-L75).
   frost: ["Workspace", "workspace", "AutoExecute", "autoexec", "saveinstance"],
- // Folder names documented in (Solara L89-L111).
+ // Folder names documented in mcp-tools.json (Solara L89-L111).
   solara: ["workspace", "scripts", "autoexec", "saveinstance"],
 };
 
@@ -366,9 +365,7 @@ export async function locateSaveinstanceExport(opts: LocateOptions = {}): Promis
   return { found, searchedDirs };
 }
 
-// ---------------------------------------------------------------------------
 // Retrieval: copy one located export into the MCP-side VFS (source untouched)
-// ---------------------------------------------------------------------------
 //
 // Design §6 R1–R5:
 //  - R1: binary-safe VFS surface (`writeBuffer` / `appendBuffer` with Buffers,
@@ -614,13 +611,11 @@ function pushTail(tail: Buffer, chunk: Buffer, max: number): Buffer {
   return combined.byteLength <= max ? combined : Buffer.from(combined.subarray(combined.byteLength - max));
 }
 
-// ---------------------------------------------------------------------------
 // LZ4 chunk recompression (fidelity2-lz4-design §4): pre-walk validation,
 // then a chunk-aligned copy from the source — the stored copy is only
 // replaced (temp + rename, or in-memory pieces) after every chunk has been
 // encoded and decode-verified, so a mid-way failure leaves any previously
 // stored artifact at the destination intact.
-// ---------------------------------------------------------------------------
 
 /** Sequential exact-size reader over a createReadStream async iterable.
  * Exported (visibility-only, A3 §3.1) for the bytecode extractor walker. */
@@ -946,7 +941,7 @@ async function compressedCopyToVfs(
 
   if (useRename) {
     if (typeof vfsDest.statFile === "function") {
-      let storedSt: { size: number; isFile: boolean } | null = null;
+      let storedSt: { size: number; isFile: boolean } | null;
       try {
         storedSt = await vfsDest.statFile(tempPath);
       } catch {
@@ -989,7 +984,7 @@ async function compressedCopyToVfs(
       });
     }
     if (typeof vfsDest.statFile === "function") {
-      let storedSt: { size: number; isFile: boolean } | null = null;
+      let storedSt: { size: number; isFile: boolean } | null;
       try {
         storedSt = await vfsDest.statFile(storedPath);
       } catch {
@@ -1164,7 +1159,6 @@ export async function retrieveSaveinstanceExport(
   let written = 0;
   let tail: Buffer = Buffer.alloc(0);
   let first = true;
-  let streamErrored = false;
   let cleanupAttempted = false;
   const cleanup = async (): Promise<void> => {
     if (cleanupAttempted || typeof vfsDest.delfile !== "function") return;
@@ -1203,11 +1197,9 @@ export async function retrieveSaveinstanceExport(
     }
   } catch (err) {
     if (err instanceof SaveinstanceRetrieveError) throw err;
-    streamErrored = true;
     await cleanup();
     throw new SaveinstanceRetrieveError("io", `reading source failed: ${errMessage(err)}`, { reason: "fs_read_failed" });
   }
-  if (streamErrored) throw new SaveinstanceRetrieveError("io", "reading source failed");
   if (first) {
     // Empty source file: still create the destination file.
     try {
@@ -1228,7 +1220,7 @@ export async function retrieveSaveinstanceExport(
     });
   }
   if (typeof vfsDest.statFile === "function") {
-    let storedSt: { size: number; isFile: boolean } | null = null;
+    let storedSt: { size: number; isFile: boolean } | null;
     try {
       storedSt = await vfsDest.statFile(storedPath);
     } catch {

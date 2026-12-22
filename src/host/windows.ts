@@ -140,9 +140,7 @@ export const INPUT_SETTLE_MS = 60;
 /** Longest accepted sendType text (single action boundary). */
 export const MAX_TYPE_LENGTH = 1024;
 
-// ---------------------------------------------------------------------------
 // Quoting + transport
-// ---------------------------------------------------------------------------
 
 /**
  * Quote a value as a PowerShell single-quoted literal. Inside single quotes
@@ -338,9 +336,7 @@ export async function commandExists(tool: string, options: HostOptions = {}): Pr
   }
 }
 
-// ---------------------------------------------------------------------------
 // Pure helpers (exported for tests)
-// ---------------------------------------------------------------------------
 
 function toInt(value: unknown, fallback = 0): number {
   if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
@@ -471,9 +467,7 @@ function requireInt(value: unknown, name: string, min = 1, max = Number.MAX_SAFE
   return value;
 }
 
-// ---------------------------------------------------------------------------
 // listRoblox
-// ---------------------------------------------------------------------------
 
 const HOST_ENUM_CS = [
   "using System;",
@@ -536,9 +530,7 @@ export async function listRoblox(options: HostOptions = {}): Promise<RobloxClien
   return parseRobloxListing(data);
 }
 
-// ---------------------------------------------------------------------------
 // focus
-// ---------------------------------------------------------------------------
 
 /** Plain SetForegroundWindow fails the foreground lock; AttachThreadInput works here. */
 const HOST_FOCUS_CS = [
@@ -643,9 +635,7 @@ export async function focus(target: FocusTarget, options: HostOptions = {}): Pro
   };
 }
 
-// ---------------------------------------------------------------------------
 // Graceful close (shared by restart + host_close_roblox)
-// ---------------------------------------------------------------------------
 
 /**
  * Shared graceful-close script lines: CloseMainWindow (WM_CLOSE) on $p, then
@@ -736,9 +726,7 @@ export async function host_close_roblox(
 /** CamelCase alias for host_close_roblox. */
 export const closeRoblox = host_close_roblox;
 
-// ---------------------------------------------------------------------------
 // restart
-// ---------------------------------------------------------------------------
 
 export interface RestartOptions {
   /** Graceful wait for WM_CLOSE exit (ms). Default 8000. */
@@ -821,9 +809,7 @@ export async function restart(
   };
 }
 
-// ---------------------------------------------------------------------------
 // launchUri
-// ---------------------------------------------------------------------------
 
 export const ALLOWED_URI_SCHEMES = ["roblox://", "roblox-player:"] as const;
 
@@ -883,9 +869,7 @@ export async function launchUri(uri: string, options: HostOptions = {}): Promise
   return { launched: data.launched === true, uri: safe };
 }
 
-// ---------------------------------------------------------------------------
 // SendInput (single human-paced action per call)
-// ---------------------------------------------------------------------------
 
 /**
  * C# SendInput layer (C#5-safe for PowerShell 5.1 Add-Type). INPUT structs
@@ -1039,13 +1023,13 @@ export interface SendClickArgs {
   x: number;
   y: number;
   button?: "left" | "right" | "middle";
-  /** MB-04: scope the click to a specific Roblox pid (foreground must match). */
+  /** scope the click to a specific Roblox pid (foreground must match). */
   pid?: number;
-  /** MB-04: scope the click to an exact window handle (foreground must match). */
+  /** scope the click to an exact window handle (foreground must match). */
   hwnd?: number;
 }
 
-/** MB-04: additive screen-geometry diagnostics carried by host input results. */
+/** additive screen-geometry diagnostics carried by host input results. */
 export interface ForegroundEcho {
   foreground: boolean;
   foregroundProcess: string;
@@ -1188,9 +1172,9 @@ export interface SendKeyArgs {
   key?: string;
   /** Raw Windows virtual-key code (1..254); mutually exclusive with key. */
   vk?: number;
-  /** MB-04: scope the keypress to a specific Roblox pid (foreground must match). */
+  /** scope the keypress to a specific Roblox pid (foreground must match). */
   pid?: number;
-  /** MB-04: scope the keypress to an exact window handle (foreground must match). */
+  /** scope the keypress to an exact window handle (foreground must match). */
   hwnd?: number;
 }
 
@@ -1263,9 +1247,9 @@ export async function sendKey(args: SendKeyArgs, options: HostOptions = {}): Pro
 
 export interface SendTypeArgs {
   text: string;
-  /** MB-04: scope typing to a specific Roblox pid (foreground must match). */
+  /** scope typing to a specific Roblox pid (foreground must match). */
   pid?: number;
-  /** MB-04: scope typing to an exact window handle (foreground must match). */
+  /** scope typing to an exact window handle (foreground must match). */
   hwnd?: number;
 }
 

@@ -72,9 +72,7 @@
 import { directionForMethod, normalizeDirection } from "./remoteShadow.js";
 import type { ShadowDirection, StoredEvent } from "./remoteShadow.js";
 
-// ---------------------------------------------------------------------------
 // remote path normalization
-// ---------------------------------------------------------------------------
 //
 // Feeds disagree on how a remote path is written:
 //   - `game.Workspace.GameService.Oven`   (shadow, canonical)
@@ -128,9 +126,7 @@ function eventRawPath(evt: Record<string, unknown>): unknown {
   return evt["remotePath"] ?? evt["path"] ?? evt["remote"] ?? evt["name"];
 }
 
-// ---------------------------------------------------------------------------
 // Constants
-// ---------------------------------------------------------------------------
 
 /** Default cap on returned remotes. */
 export const DEFAULT_MAX_REMOTES = 500;
@@ -157,9 +153,7 @@ export interface ObservedCall {
   argTypes: string[];
 }
 
-// ---------------------------------------------------------------------------
 // Public shapes
-// ---------------------------------------------------------------------------
 
 export type SchemaConfidence = "low" | "medium" | "high";
 
@@ -250,9 +244,7 @@ export interface RemoteSchemaPersistedState {
   schemas: RemoteSchema[];
 }
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -381,9 +373,7 @@ function confidenceFor(samples: number): SchemaConfidence {
   return "low";
 }
 
-// ---------------------------------------------------------------------------
 // RemoteSchemaLearner
-// ---------------------------------------------------------------------------
 
 export class RemoteSchemaLearner {
   private readonly store: RemoteSchemaStoreLike;

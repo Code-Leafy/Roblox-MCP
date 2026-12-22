@@ -80,12 +80,10 @@ function rawReq(port: number, path: string, headers: Record<string, string>, met
   });
 }
 
-// ---------------------------------------------------------------------------
 // 1. AUTH COVERAGE: every route requires the token when one is configured.
 //    Decision: /health is NOT public when a token is set (its client list is
 //    not for unauthenticated callers); with no token at all the bridge is
 //    loopback-only by design (see bridge.ts `authorized` comment).
-// ---------------------------------------------------------------------------
 
 test("auth matrix: no/wrong token -> 401 on every route; correct token reaches handlers", { timeout: 20000 }, async () => {
   const { bridge, base } = await startBridge();
@@ -141,9 +139,7 @@ test("auth matrix: no/wrong token -> 401 on every route; correct token reaches h
   } finally { await bridge.stop(); }
 });
 
-// ---------------------------------------------------------------------------
 // 2. /fs per-client namespace: sanitization collisions + legacy-root bleed
-// ---------------------------------------------------------------------------
 
 test("/fs namespace: '#'-vs-'_' and %2F collisions isolated; legacy root cannot reach client dirs", { timeout: 20000 }, async () => {
   const { bridge, base, root } = await startBridge();
@@ -186,9 +182,7 @@ test("/fs namespace: '#'-vs-'_' and %2F collisions isolated; legacy root cannot 
   } finally { await bridge.stop(); rmSync(root, { recursive: true, force: true }); }
 });
 
-// ---------------------------------------------------------------------------
 // 3/4. Poll waiter storms + session TTL races
-// ---------------------------------------------------------------------------
 
 test("poll: second poll from the SAME session replaces the first (204), job goes to the new waiter", { timeout: 15000 }, async () => {
   const { bridge, base } = await startBridge();
@@ -233,9 +227,7 @@ test("session TTL prune rejects DELIVERED pending jobs promptly (no hang to job 
   } finally { await bridge.stop(); rmSync(root, { recursive: true, force: true }); }
 });
 
-// ---------------------------------------------------------------------------
 // 5. Host/Origin validation BEFORE auth + loader token distribution + handshake
-// ---------------------------------------------------------------------------
 
 test("Host/Origin: browser-shaped requests -> 403 browser_origin_rejected before auth; loopback Host passes", { timeout: 15000 }, async () => {
   const { bridge, base } = await startBridge();

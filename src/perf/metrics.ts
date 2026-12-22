@@ -83,7 +83,6 @@ export class Histogram {
       this.cursor = (this.cursor + 1) % this.cap;
     }
   }
-  // Alias matching common histogram vocabulary.
   record(value: number): void {
     this.observe(value);
   }

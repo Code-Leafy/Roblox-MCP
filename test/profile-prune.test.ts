@@ -17,9 +17,7 @@ import {
 } from "../dist/analyze/profile.js";
 import type { GameProfileStoreOptions } from "../dist/analyze/profile.js";
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 const NOW = Date.parse("2026-12-17T12:00:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -65,9 +63,7 @@ async function profileFiles(dir: string): Promise<string[]> {
   }
 }
 
-// ===========================================================================
 // Basics
-// ===========================================================================
 
 test("defaults are exported and constructor option is exposed", async () => {
   assert.equal(DEFAULT_PRUNE_MAX_PROFILES, 50);
@@ -87,9 +83,7 @@ test("prune on a missing directory returns empty result", async () => {
   assert.equal(path.basename(dir), "profiles");
 });
 
-// ===========================================================================
 // Count cap
-// ===========================================================================
 
 test("prune by count removes oldest updatedAt first, removed sorted, kept counted", async () => {
   const { dir, store } = await tmpStore();
@@ -135,9 +129,7 @@ test("prune({}) applies its own defaults: 50 profiles / 90 days", async () => {
   assert.equal(files.includes("r00.json"), false);
 });
 
-// ===========================================================================
 // Age cap
-// ===========================================================================
 
 test("prune by age removes profiles older than maxAgeMs", async () => {
   const { dir, store } = await tmpStore();
@@ -172,9 +164,7 @@ test("maxAgeMs 0 disables age eviction", async () => {
   await assert.rejects(() => store.prune(null as unknown as object), ProfileError);
 });
 
-// ===========================================================================
 // Combined caps + corrupt tolerance
-// ===========================================================================
 
 test("age eviction runs before count eviction", async () => {
   const { dir, store } = await tmpStore();
@@ -228,9 +218,7 @@ test("non-profile files in the directory are never removed", async () => {
   assert.deepEqual(files, ["README.txt", "bad name.json", "notes.json.bak-1", "p1.json.tmp"].sort());
 });
 
-// ===========================================================================
 // Constructor options applied on ingest
-// ===========================================================================
 
 test("constructor maxProfiles is applied on every ingest", async () => {
   const { dir, store } = await tmpStore({ maxProfiles: 2 });

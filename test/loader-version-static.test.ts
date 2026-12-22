@@ -31,9 +31,7 @@ const githubSection: string = section("local function checkGithubLoaderVersion("
 const pollSection: string = section("local function pollLoop()", "-- Fetch + run the pure-Luau polyfill");
 const bootstrapIdx: number = src.indexOf("local function bootstrap()");
 
-// ---------------------------------------------------------------------------
 // TS mirror of the §3.1 spec (steps implemented exactly, suffix ignored)
-// ---------------------------------------------------------------------------
 
 function parseParts(v: unknown): [number, number, number] | null {
   if (typeof v !== "string") return null;
@@ -101,9 +99,7 @@ test("compare mirror: §3.1 frozen vector table", () => {
   }
 });
 
-// ---------------------------------------------------------------------------
 // Static pins
-// ---------------------------------------------------------------------------
 
 test("anchor: exactly one assignment, equals package.json, before STATE.loaderVersion and pollLoop", () => {
   const assignments = src.match(/local LOADER_VERSION\s*=\s*"/g) ?? [];

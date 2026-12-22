@@ -134,9 +134,9 @@ export interface JobRecord {
   bridgeJobId?: string;
   /** Per-step outcomes for compound jobs (empty until the first step settles). */
   steps?: JobStepResult[];
-  /** True for compound (steps) jobs (MB-52); absent on single jobs. */
+  /** True for compound (steps) jobs; absent on single jobs. */
   compound?: boolean;
-  /** Number of steps in a compound job (MB-52); absent on single jobs. */
+  /** Number of steps in a compound job; absent on single jobs. */
   stepCount?: number;
   /** Epoch ms at which a scheduled job will (or would have) started. */
   scheduledFor?: number;
@@ -144,7 +144,7 @@ export interface JobRecord {
   delayMs?: number;
 }
 
-/** Additive result of `cancelOutcome()` (MB-52 cancel-unknown symmetry). */
+/** Result of `cancelOutcome()` (cancel-unknown symmetry). */
 export interface CancelOutcome {
   cancelled: boolean;
   code: "cancelled" | "not_found" | "already_terminal";

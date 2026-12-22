@@ -155,9 +155,7 @@ function isRequiresConfirmWarning(w: unknown): boolean {
   return typeof w === "string" && /requires explicit confirm:true before dispatch/.test(w);
 }
 
-// ---------------------------------------------------------------------------
 // (a) MB-01: join / teleport / server_hop require confirm:true pre-dispatch
-// ---------------------------------------------------------------------------
 
 test("MB-01: roblox_join_server / teleport_to_place / server_hop refuse without confirm and dispatch nothing", async (t) => {
   const s = await setup(t);
@@ -194,9 +192,7 @@ test("MB-01: roblox_join_server / teleport_to_place / server_hop refuse without 
   assert.deepEqual(s.calls.map((c) => c.kind).slice(-2), ["teleport_to_place", "server_hop"]);
 });
 
-// ---------------------------------------------------------------------------
 // (b) MB-02: executor_execute policy is consistent (no warn-then-dispatch)
-// ---------------------------------------------------------------------------
 
 test("MB-02: executor_execute never warns requires-confirm on a dispatched call; preflight hits still refuse", async (t) => {
   const s = await setup(t);
@@ -231,9 +227,7 @@ test("MB-02: executor_execute never warns requires-confirm on a dispatched call;
   assert.equal(legacy.ok, true, JSON.stringify(legacy));
 });
 
-// ---------------------------------------------------------------------------
 // (c) MB-03: per-action tier decoration
-// ---------------------------------------------------------------------------
 
 test("MB-03: read actions of game_profile/flow_recorder/signal_extras/registry_table carry no destructive or mutating warning", async (t) => {
   const s = await setup(t);
@@ -296,9 +290,7 @@ test("MB-03: read actions of game_profile/flow_recorder/signal_extras/registry_t
   assert.equal(confirmationWarnings("read-only", "game_profile").length, 0);
 });
 
-// ---------------------------------------------------------------------------
 // (d) MB-16: deep envelope wrapping of game-derived string leaves
-// ---------------------------------------------------------------------------
 
 test("MB-16: wrapGameResultBody deep-wraps every string leaf in tables/arrays/nested objects", () => {
   const publisher = "Solara#1";
@@ -365,9 +357,7 @@ test("MB-16: dispatched table returns, ui_text entries, and instance properties 
   assert.equal((inner.Position as Record<string, unknown>).x, 1, "numeric props unchanged");
 });
 
-// ---------------------------------------------------------------------------
 // (e) MB-17: stable envelope shapes
-// ---------------------------------------------------------------------------
 
 test("MB-17: stable shape helpers keep null/missing/number/envelope values unchanged", () => {
   const publisher = "Solara#1";

@@ -2,7 +2,7 @@
 /**
  * Roblox-MCP server entry point — start here if you only have the code.
  *
- * WHAT:  MCP server (stdio, 177 tools) + loopback bridge (127.0.0.1) linking
+ * WHAT:  MCP server (stdio) + loopback bridge (127.0.0.1) linking
  *        your AI client to roblox/loader.lua inside a Roblox executor.
  * RUN:   npm install && npm run build && npm start
  *        — or point your MCP client at dist/server.js (see mcp.example.json).
@@ -112,7 +112,7 @@ async function main(): Promise<void> {
   writeServerLock(bridge.port, anchoredStateDir(), { nonce: bridge.lockNonce, token: bridge.getBridgeToken() });
   console.error(`[roblox-mcp] bridge listening on http://127.0.0.1:${bridge.port} | ${WATERMARK}`);
 
-  const server = new McpServer({ name: "roblox-mcp", version: "1.0.3" });
+  const server = new McpServer({ name: "roblox-mcp", version: "1.0.4" });
   const web = createRobloxWebClient();
   const cache = new ResultCache();
   const STATE_DIR = anchoredStateDir();
@@ -131,19 +131,23 @@ async function main(): Promise<void> {
   const durabilityState: { savedAt: number | null; restored: boolean; filePath?: string } = { savedAt: null, restored: false };
   const durability = new DurabilityStore({ dir: STATE_DIR, logs: bridge });
   durabilityState.filePath = durability.filePath;
-  let watcherEngineRef: WatcherEngine | undefined;
-  let jobRegistryRef: JobRegistry | undefined;
-  let remoteShadowStoreRef: RemoteShadowStore | undefined;
-  let probeRunnerRef: ProbeRunner | undefined;
-  let remoteSchemaStoreRef: RemoteSchemaStore | undefined;
+  // Engines are constructed after scheduleDurability, which closes over them
+  // (constructors need the callback; the callback needs the engines).
+  const engineRefs: {
+    watchers?: WatcherEngine;
+    jobs?: JobRegistry;
+    shadow?: RemoteShadowStore;
+    probes?: ProbeRunner;
+    schemas?: RemoteSchemaStore;
+  } = {};
   const scheduleDurability = (): void => {
     try {
       durability.schedule({
-        watchers: watcherEngineRef?.exportState(),
-        jobs: jobRegistryRef?.exportState(),
-        shadow: remoteShadowStoreRef?.exportState(),
-        probes: probeRunnerRef?.exportState(),
-        schemas: remoteSchemaStoreRef?.exportState(),
+        watchers: engineRefs.watchers?.exportState(),
+        jobs: engineRefs.jobs?.exportState(),
+        shadow: engineRefs.shadow?.exportState(),
+        probes: engineRefs.probes?.exportState(),
+        schemas: engineRefs.schemas?.exportState(),
         logs: bridge.exportLogs(),
       });
       durabilityState.savedAt = Date.now();
@@ -168,19 +172,19 @@ async function main(): Promise<void> {
     }
   };
   const watcherEngine = new WatcherEngine({ bridge: bridgeSubmitter as never, onChange: scheduleDurability }); // watch_* tools
-  watcherEngineRef = watcherEngine;
+  engineRefs.watchers = watcherEngine;
   const jobRegistry = new JobRegistry({ bridge: bridgeSubmitter as never, onChange: scheduleDurability }); // job_* async tools
-  jobRegistryRef = jobRegistry;
+  engineRefs.jobs = jobRegistry;
   const remoteShadowStore = new RemoteShadowStore({ onChange: scheduleShadowDurability }); // store defaults (200/remote, 10000 global, 16KiB)
-  remoteShadowStoreRef = remoteShadowStore;
+  engineRefs.shadow = remoteShadowStore;
   const remoteSchemaStore = new RemoteSchemaStore({ onChange: scheduleDurability });
-  remoteSchemaStoreRef = remoteSchemaStore;
+  engineRefs.schemas = remoteSchemaStore;
   const probeRunner = new ProbeRunner({
     bridge,
     bridgeUrl: `http://127.0.0.1:${bridge.port}`,
     onRunComplete: () => scheduleDurability(),
   });
-  probeRunnerRef = probeRunner;
+  engineRefs.probes = probeRunner;
   try {
     const restored = await durability.restore();
     durabilityState.restored = restored.restored;
@@ -281,11 +285,7 @@ async function main(): Promise<void> {
 
   // Serve the same McpServer over MCP Streamable HTTP at the bridge's /mcp
   // endpoint (duplicate spawns become shims proxying here). Attached AFTER the
-  // stdio connect: SDK 1.32.2 Protocol.connect() is once-only and the bridge
-  // decides its mode lazily at the first /mcp session — with stdio already
-  // owning the transport the bridge uses its swap path and never attempts a
-  // second connect(). Optional call so builds pass whether or not the bridge
-  // side has landed.
+  // stdio connect: connect() is once-only, so the bridge uses its swap path.
   const mcpHost = bridge as unknown as { setMcpServer?: (s: McpServer) => void };
   if (typeof mcpHost.setMcpServer === "function") {
     try {

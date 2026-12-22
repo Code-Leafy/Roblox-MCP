@@ -35,9 +35,7 @@ const heapRegion: string = sliceBetween(
 );
 const heapBlock: string = sliceBetween("HANDLERS.heap_strings = function", "-- AI-assistance jobs: players_snapshot");
 
-// ---------------------------------------------------------------------------
 // Registration + ordering
-// ---------------------------------------------------------------------------
 
 test("loader heap static: HANDLERS.heap_strings is registered as a function", () => {
   assert.match(src, /HANDLERS\.heap_strings\s*=\s*function\s*\(payload\)/, "HANDLERS.heap_strings registered as a function");
@@ -60,9 +58,7 @@ test("loader heap static: additive after ui_text, before poll loop; prior handle
   }
 });
 
-// ---------------------------------------------------------------------------
 // Zero new top-level locals (200-register cap)
-// ---------------------------------------------------------------------------
 
 test("loader heap static: section adds no top-level locals and no top-level local function heap", () => {
   assert.match(heapRegion, /Luau 200-register cap/, "register-cap rationale documented in section");
@@ -74,9 +70,7 @@ test("loader heap static: section adds no top-level locals and no top-level loca
   assert.match(heapBlock, /pcall\(function\(\)/);
 });
 
-// ---------------------------------------------------------------------------
 // getgc capability gate + include-tables fallback
-// ---------------------------------------------------------------------------
 
 test("loader heap static: gated on getgc via resolveName with missing-capability error", () => {
   assert.match(heapBlock, /local getgcFn = resolveName\("getgc"\)/);
@@ -90,9 +84,7 @@ test("loader heap static: getgc(true) first, fallback to no-arg getgc(), table c
   assert.match(heapBlock, /if type\(heap\) ~= "table" then\s*\n\s*error\("getgc returned " \.\. typeofSafe\(heap\) \.\. " \(table expected\)", 0\)\s*\n\s*end/);
 });
 
-// ---------------------------------------------------------------------------
 // Caps + query
-// ---------------------------------------------------------------------------
 
 test("loader heap static: maxScan defaults 50000 and clamps 1..200000", () => {
   assert.match(heapBlock, /local maxScan = numField\(payload, "maxScan", 50000\)/);
@@ -117,9 +109,7 @@ test("loader heap static: empty query treated as nil; non-empty query is case-in
   assert.match(heapBlock, /string\.find\(string\.lower\(v\), queryLower, 1, true\) == nil/);
 });
 
-// ---------------------------------------------------------------------------
 // String filtering, dedupe, sort, response shape
-// ---------------------------------------------------------------------------
 
 test("loader heap static: string values (top-level + inside tables), >= 4 chars, printable-ish pattern", () => {
   // Header documents pass-2 table scanning; keys only collected with a query.

@@ -35,7 +35,7 @@ export interface Brief {
   title: string;
   headline: string;
   counts: BriefCounts;
-  /** Validated numeric placeId when supplied (MB-20); absent otherwise. */
+  /** Validated numeric placeId when supplied; absent otherwise. */
   placeId?: number;
   topRemotes: BriefTopRemote[];
   entryPoints: BriefEntryPoint[];

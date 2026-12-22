@@ -37,9 +37,7 @@ function catalogNames(): string[] {
   return [...block.matchAll(/"([^"]+)"/g)].map((m: RegExpMatchArray) => m[1] as string);
 }
 
-// ---------------------------------------------------------------------------
 // Handler registrations
-// ---------------------------------------------------------------------------
 
 const FIX18_KINDS: string[] = [
   "drawing_create", "drawing_update", "drawing_remove", "drawing_list",
@@ -78,9 +76,7 @@ test("fix18 static: fix18 handlers sit before dispatchJob and dispatch wiring un
   assert.ok(mustIdx("HANDLERS.instance_destroy = function") < pollIdx, "mutation handlers precede poll loop");
 });
 
-// ---------------------------------------------------------------------------
 // 121-name scan parity
-// ---------------------------------------------------------------------------
 
 test("fix18 static: CATALOG is exactly the 121 unc-proof names, in order, 25 dotted", () => {
   assert.equal(uncNames.length, 121, "unc-proof.json carries 121 items");
@@ -141,9 +137,7 @@ test("fix18 static: scan report uses suffixed CLIENT_KEY in body and %23-encoded
   assert.match(scanPost, /"\/capabilities\?client_key="\s*\.\.\s*CLIENT_KEY_ENC/);
 });
 
-// ---------------------------------------------------------------------------
 // CLIENT_KEY suffix
-// ---------------------------------------------------------------------------
 
 test("fix18 static: CLIENT_KEY keeps unknown literal, then appends #rand4 once before encoding", () => {
   assert.match(src, /local CLIENT_KEY\s*=\s*"unknown"/, "unknown literal preserved (loader-static pins it)");
@@ -162,9 +156,7 @@ test("fix18 static: CLIENT_KEY keeps unknown literal, then appends #rand4 once b
   assert.match(src, /STATE\.sessionKey = CLIENT_KEY \.\. "@" \.\. osDateISO\(\)/);
 });
 
-// ---------------------------------------------------------------------------
 // Drawing jobs
-// ---------------------------------------------------------------------------
 
 test("fix18 static: drawing_* gated on Drawing.new (typeof before call), caps + scalar props", () => {
   const gate: string = slice("local function requireDrawingNew()", "-- Apply scalar props");
@@ -195,9 +187,7 @@ test("fix18 static: drawing_* gated on Drawing.new (typeof before call), caps + 
   assert.match(src, /HANDLERS\.drawing_list = function/, "drawing_list registered");
 });
 
-// ---------------------------------------------------------------------------
 // WebSocket jobs
-// ---------------------------------------------------------------------------
 
 test("fix18 static: ws_* gated on WebSocket.connect then WebSocket.new, capped buffer", () => {
   const factory: string = slice("local function resolveWebSocketFactory()", "local function wsPushMessage");
@@ -231,9 +221,7 @@ test("fix18 static: ws_* gated on WebSocket.connect then WebSocket.new, capped b
   assert.match(src, /OnMessage/, "incoming messages tapped via OnMessage when present");
 });
 
-// ---------------------------------------------------------------------------
 // getconnections / GC scan / saveinstance / gethui
-// ---------------------------------------------------------------------------
 
 test("fix18 static: getconnections gated, read-only descriptors, connection.Function never called", () => {
   const block: string = slice("HANDLERS.getconnections = function", "-- GC scan (gc_scan");
@@ -311,9 +299,7 @@ test("fix18 static: gethui_tree gated on gethui, Instance-checked, root mode sup
   assert.match(alias, /jobInstanceTree\(payload\)/);
 });
 
-// ---------------------------------------------------------------------------
 // Telemetry
-// ---------------------------------------------------------------------------
 
 test("fix18 static: telemetry returns fps/pingMs/memoryKb with named sources, honest unavailable", () => {
   const block: string = slice("HANDLERS.telemetry = function", "-- Instance mutation:");
@@ -336,9 +322,7 @@ test("fix18 static: telemetry returns fps/pingMs/memoryKb with named sources, ho
   assert.match(block, /out\.sources\.memoryKb = memSrc/);
 });
 
-// ---------------------------------------------------------------------------
 // Instance mutation
-// ---------------------------------------------------------------------------
 
 test("fix18 static: instance_set_properties per-key pcall writes, capped, game root refused", () => {
   const block: string = slice("HANDLERS.instance_set_properties = function", "HANDLERS.instance_create = function");
@@ -374,9 +358,7 @@ test("fix18 static: instance_destroy refuses the DataModel root, destroys under 
   assert.match(block, /cannot be destroyed/, "empty path error names the root rule");
 });
 
-// ---------------------------------------------------------------------------
 // Preservation: prior handlers, empty-Headers, service probe, polyfill shells
-// ---------------------------------------------------------------------------
 
 test("fix18 static: prior handler kinds intact (additive only)", () => {
   const PRIOR: string[] = [

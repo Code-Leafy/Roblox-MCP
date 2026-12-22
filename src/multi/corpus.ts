@@ -93,7 +93,7 @@ export interface CorpusSearchHit {
   kind: CorpusKind;
 }
 
-/** MB-31: detailed result from ScriptCorpus.searchDetailed(). */
+/** Detailed result from ScriptCorpus.searchDetailed(). */
 export interface CorpusSearchResult {
   hits: CorpusSearchHit[];
   /** All matching lines found within the scan budget (lower bound when scanTruncated). */
@@ -574,7 +574,7 @@ export class ScriptCorpus {
     this.indexVersion++;
     this.warnings.length = 0;
     this.rebuiltFromFiles = false;
-    let raw: string | null = null;
+    let raw: string;
     try {
       raw = await this.vfs.readfile(INDEX_FILE);
     } catch (err) {

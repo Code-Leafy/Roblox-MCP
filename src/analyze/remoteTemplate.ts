@@ -46,9 +46,7 @@ const MAX_PLAIN_DEPTH = 16;
 /** Longest sanitized remote variable name. */
 const MAX_VAR_NAME = 64;
 
-// ---------------------------------------------------------------------------
 // Per-call rendering controls (Wish 11)
-// ---------------------------------------------------------------------------
 
 /** Bounds for the per-call `depth` option. */
 export const MIN_TABLE_DEPTH_LIMIT = 0;
@@ -140,9 +138,7 @@ const LUA_KEYWORDS = new Set<string>([
   "while",
 ]);
 
-// ---------------------------------------------------------------------------
 // Small helpers
-// ---------------------------------------------------------------------------
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -170,9 +166,7 @@ function capText(s: string, maxLength: number): string {
   return s.slice(0, max - 3) + "...";
 }
 
-// ---------------------------------------------------------------------------
 // Luau argument renderer (mirrors flowReplay.ts decode)
-// ---------------------------------------------------------------------------
 
 /** Luau double-quoted string literal. */
 function luaString(s: string): string {
@@ -372,9 +366,7 @@ export function renderArgsLuau(
   }
 }
 
-// ---------------------------------------------------------------------------
 // Plain-value copy
-// ---------------------------------------------------------------------------
 
 function clonePlain(value: unknown, depth: number, active: Set<object>): unknown {
   if (value === null || value === undefined) return value;
@@ -412,9 +404,7 @@ function plainArgs(args: unknown): unknown[] {
   return [clonePlain(args, 0, active)];
 }
 
-// ---------------------------------------------------------------------------
 // Template building
-// ---------------------------------------------------------------------------
 
 interface Group {
   remote: string;

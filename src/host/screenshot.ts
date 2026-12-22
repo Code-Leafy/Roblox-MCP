@@ -4,7 +4,7 @@
  *
  * Flag 2 is MANDATORY for the DirectX-rendered Roblox window: flags 0 and 1
  * return True while producing a blank single-colour image (false success,
- * reproduced live in ). BitBlt from the window DC
+ * confirmed live). BitBlt from the window DC
  * is used ONLY as a fallback when PrintWindow itself returns false.
  * CopyFromScreen (captureDesktop) captures on-screen pixels including
  * occluders - diagnostic/desktop capture only.
@@ -43,7 +43,7 @@ import {
 /**
  * Primary window-capture method on win32. Exported so callers/tests can pin
  * the DWM-skip verdict: PrintWindow(PW_RENDERFULLCONTENT=2) is the ONLY
- * primary window capture path (research fix18 dwm: SKIP — no DWM thumbnail
+ * primary window capture path (DWM: SKIP — no DWM thumbnail
  * capture path is implemented, see module header).
  */
 export const CAPTURE_METHOD = "printwindow" as const;
@@ -429,9 +429,7 @@ export async function captureDesktop(options: CaptureOptions = {}): Promise<Scre
 // settle constant without a second import (documentation convenience only).
 export { INPUT_SETTLE_MS };
 
-// ---------------------------------------------------------------------------
 // Capped video capture (bounded PrintWindow frame loop, win32 only)
-// ---------------------------------------------------------------------------
 
 /**
  * Hard limits for video capture. Every limit is a hard cap: the caller may

@@ -425,7 +425,7 @@ export function applyEnablement(
   const server = opts.server ?? null;
   if (server && typeof server.sendToolListChanged === "function" && toggles.length > 1) {
     const orig = server.sendToolListChanged.bind(server);
-    let shadowed = false;
+    let shadowed: boolean;
     try { (server as { sendToolListChanged?: () => void }).sendToolListChanged = () => undefined; shadowed = true; } catch { shadowed = false; }
     try { for (const e of toggles) applyOne(e); }
     finally {
@@ -598,7 +598,6 @@ export function shadowToFlowEvent(e: unknown): { t?: number; remote: string; met
   };
 }
 
-// ---------------------------------------------------------------------------
 // Tools <-> loader contract (canonical tagged-prop shape).
 //
 // Loader deserializeValue (roblox/loader.lua, remote_fire + Drawing props)
@@ -618,7 +617,6 @@ export function shadowToFlowEvent(e: unknown): { t?: number; remote: string; met
 // are preserved for well-formed calls that fail at assignment time.
 // Array sugar (drawing only): From/To/Position/Size [x,y] -> tagged Vector2 ([x,y,z] drops z);
 // Color / *Color [r,g,b] -> tagged Color3.
-// ---------------------------------------------------------------------------
 
 /** Loader HANDLERS kinds in roblox/loader.lua (job_start allowlist). */
 export const LOADER_JOB_KINDS: string[] = [
@@ -1183,7 +1181,7 @@ function bridgeCapabilitiesFor(bridge: BridgeLike, key: string | null, capsMap?:
   if (key && typeof bridge.getCapabilitiesFor === "function") {
     try { const r = bridge.getCapabilitiesFor(key); if (r) return r; } catch { /* fall through */ }
   }
-  let global: CapabilityReport | null = null;
+  let global: CapabilityReport | null;
   try { global = typeof bridge.getCapabilities === "function" ? bridge.getCapabilities() : null; } catch { global = null; }
   if (!global) return key ? (capsMap?.get(key) ?? null) : null;
   if (!key) return global;
@@ -1309,7 +1307,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   const snapshots = new Map<string, unknown>();
   const snapshotOrder: string[] = [];
 
-  // --- Host/web dependency resolution (additive; defaults are real modules) ---
+  // Host/web dependency resolution (defaults are the real modules).
   const platform = deps.platform ?? deps.host?.platform ?? process.platform;
   const defaultWeb = createRobloxWebClient();
   const hostList = deps.host?.listRoblox ?? (async () => hostListRoblox());
@@ -2137,7 +2135,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         if (eff && library && typeof library.onClientScan === "function") {
           const scan = await library.onClientScan(eff);
           const runRes = typeof library.runAutoexecFor === "function" ? await library.runAutoexecFor(eff) : null;
-          let results: Array<Record<string, unknown>> = (runRes?.results ?? []) as Array<Record<string, unknown>>;
+          const results: Array<Record<string, unknown>> = (runRes?.results ?? []) as Array<Record<string, unknown>>;
           // Real ScriptLibrary: onClientScan drains the queue, so runAutoexecFor
           // then sees nothing. Execute the drained scan jobs here instead.
           if (results.length === 0 && scan.jobs.length > 0 && typeof library.autoexecEnabled === "boolean" && !runRes?.skipped) {
@@ -2163,13 +2161,9 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       } catch (ae) {
         autoexec = { clientKey: client ?? null, error: ae instanceof Error ? ae.message : String(ae), results: [], count: 0 };
       }
-      // Friction fix: a successful scan now awaits probe completion (bounded
-      // 20s) via the shared probe runner's coalescing runForClient path
-      // (mirroring executor_selftest: probeReports.set + re-apply enablement),
-      // so gated tools are correctly listed immediately after the first caps
-      // call instead of only after a later selftest. Cache/coalescing in the
-      // runner keeps repeat scans fast. Dynamic-tools-off skips entirely.
-      // Timeout/failure never fails the scan: return it + probesPending:true.
+      // A successful scan awaits probe completion (bounded 20s) through the
+      // shared runner's coalescing path, so gated tools list immediately;
+      // timeout/failure returns probesPending instead of failing the scan.
       let probesPending = false;
       let probesSummary: ProbeReport["summary"] | undefined;
       const dynamicOn = deps.dynamicTools ?? dynamicToolsEnabled();
@@ -2405,7 +2399,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       if (typeof bridge.listClients === "function") clients = bridge.listClients();
     } catch { /* keep status.clients fallback */ }
     // Additive: append-only audit log tail (flush pending writes first; never fails).
-    let auditTail: unknown[] = [];
+    let auditTail: unknown[];
     try { auditTail = await readAuditTail(20); } catch { auditTail = []; }
     return textResult({
       // Real clientKey persisted by the bridge from the loader's polls/logs/
@@ -3268,8 +3262,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   }, async (a: Args) => {
     const bad = limitInvalid("console_read", a.limit);
     if (bad) return bad;
- // accept seq numbers and ISO strings (schema previously stripped
-    // strings); reject unparseable values typed BEFORE dispatch.
+    // Reject unparseable `since` before dispatch; accept seq numbers and ISO strings.
     if (a.since !== undefined) {
       if (typeof a.since === "number") {
         if (!Number.isFinite(a.since)) return errResult("console_read: since must be a finite seq number or ISO-8601 timestamp", "invalid_argument");
@@ -3446,9 +3439,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     return textResult({ ok: true, count: hits.length, notes: hits });
   });
 
-  // ---------------------------------------------------------------------------
   // Host tools (win32-gated; single-action boundary in host/windows.ts)
-  // ---------------------------------------------------------------------------
 
   regTool("host_list_roblox", {
     description: "List running RobloxPlayerBeta processes and their game windows (Windows only).",
@@ -3562,9 +3553,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       ...(typeof a.hwnd === "number" ? { hwnd: a.hwnd } : typeof a.pid === "number" ? { pid: a.pid } : {}),
     })));
 
-  // ---------------------------------------------------------------------------
   // Roblox web tools (ungated; unauthenticated public API, no cookies sent)
-  // ---------------------------------------------------------------------------
 
   regTool("roblox_place_info", {
     description: "Place/universe info via the public Roblox web API (no auth, no gate).",
@@ -3762,7 +3751,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   }, async (a: Args) => {
       let uri: string;
       let verified = false;
-      let notes = "";
+      let notes: string;
       let format: string | undefined;
       if (typeof a.shareLink === "string" && a.shareLink.length > 0) {
         try {
@@ -3797,9 +3786,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       }
     });
 
-  // ---------------------------------------------------------------------------
   // Loader jobs: game_info / teleport / server_hop / hook-free spy poll
-  // ---------------------------------------------------------------------------
 
   regTool("game_info", {
     description: "Read-only game/player/camera summary from the loader (no capability gate).",
@@ -3833,9 +3820,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
       return dispatch("remote_spy_poll", stripTimeout(a), { timeoutMs, client: clientOf(a) });
     });
 
-  // ---------------------------------------------------------------------------
   // DISCOVER tools: script_analyze / bytecode_constants / game_profile
-  // ---------------------------------------------------------------------------
 
   regTool("script_analyze", {
     description: "Analyze Luau source server-side (strings, urls, remote names, numbers, requires). Pass source to analyze directly with no client round-trip; otherwise decompiles path/name first (decompile/getscriptbytecode gate). Decompile failures are typed (errorCategory decompile_failed), never analyzed as source. Additive source stats (sourceChars/totalLength/truncated/offset/nextOffset) disclose when only a paged slice was analyzed. decode:true also tries to decode obfuscated string candidates.",
@@ -4082,9 +4067,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     }
   });
 
-  // ---------------------------------------------------------------------------
   // Script library tools (host-side store; run/broadcast via ScriptLibrary)
-  // ---------------------------------------------------------------------------
 
   regTool("script_library_save", {
     description: "Save (create/overwrite) a Lua script in the host script library (.roblox-mcp/library). autoRun records opt-in for env-gated autoexec; never writes to executor folders.",
@@ -4124,11 +4107,9 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     } catch (e) { return libraryErrorResult(e); }
   });
 
-  // ---------------------------------------------------------------------------
   // COVERAGE tools: remote_shadow_start/stop/events/query, scripts_harvest,
   // coverage_report. Loader job shapes verbatim from
  // (shadow_start/stop/events).
-  // ---------------------------------------------------------------------------
 
   // Decode a script_bytecode job value to a latin1 string (same shapes as
   // bytecode_constants: chunks / base64 / bytecode string / bytes array).
@@ -4557,11 +4538,9 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     });
   });
 
-  // ---------------------------------------------------------------------------
   // fix18 wiring: Drawing / WebSocket / connections / GC / saveinstance /
   // telemetry / instance mutation + undo / host_close / projection /
   // tool_search. Loader job kinds verbatim from roblox/loader.lua HANDLERS.
-  // ---------------------------------------------------------------------------
 
   const jobArgs = { timeoutMs: num, client: str };
   // Canonical tagged-prop shape (see LOADER_DESERIALIZE_TAGS above): scalars
@@ -4650,7 +4629,6 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     description: "Scan the client Lua registry (getreg/debug.getregistry; loader registry_find job, gated on getreg) for tables containing ALL of `keys` — e.g. keys=[\"FireServer\",\"BindEvents\"] locates the game's Network library table. Read-only descriptors: matching tables' string key lists only (values never called).",
     inputSchema: { keys: z.array(z.string()), limit: num, ...jobArgs },
   }, async (a: Args) => jobTool("registry_find", "registry_find", a));
-  // ---------------------------------------------------------------------------
   // saveinstance_export — design §5 / §9 (D1–D12 frozen).
   // Host-side contract: strict arg validation (unknown keys rejected), caps
   // clamped per §5.5 (clamps reported in capsEffective), derived bridge
@@ -4659,7 +4637,6 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   // five-code failure taxonomy, and R4 export-record persistence.
   // Always listed (D11); the handler inspects the cached scan itself for the
   // executor fallback instead of a listing gate.
-  // ---------------------------------------------------------------------------
   const SI_MAX_INSTANCES_DEFAULT = 200000;
   const SI_MAX_INSTANCES_HARD = 1_000_000;
   const SI_MAX_BYTES_DEFAULT = 268435456;
@@ -5315,11 +5292,9 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     } catch (e) { return errResult(e instanceof Error ? e.message : String(e), "invalid_argument"); }
   });
 
-  // ---------------------------------------------------------------------------
   // FIX-8 wiring: remote_fire (loader job), watch_* (WatcherEngine over the
   // bridge), job_* (async JobRegistry wrapping the bridge), corpus search,
   // and saveinstance retrieval into the exports VFS.
-  // ---------------------------------------------------------------------------
 
   regTool("remote_fire", {
     description: "FireServer RemoteEvent / InvokeServer RemoteFunction (invoke:true) via loader remote_fire. eventId replays path/args from RemoteShadowStore event (explicit path/args/invoke override). Invoke timeout loader-clamped; yielding→timedOut/pending. verify:true (targeted only) snapshots pre/post (executor_execute{diff} path)→verify:{accepted,summary,beforeId,afterId}; snapshot fail→verify:{error}, fire kept. causal:true (verify only, else ignored): pre-fire shadow-seq watermark, waits causalWindowMs (def 1500, clamp 250..5000), correlates post-watermark (epoch-ms→correlateResponses mode timestamp; else mode sequence, deltaMs null — shadow gameTime is os.clock s not epoch, noted in result); fail→verify.causal:{error}, rest kept.",
@@ -6419,14 +6394,12 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     }
   });
 
-  // ---------------------------------------------------------------------------
   // saveinstance_bytecode_extract — A3 §3.3 (host-only, server-side: works
   // offline on a retrieved file with no client connected; sidecar writes
   // make it tier "mutating" via MUTATING_TOOLS). Parses embedded
   // roblox-mcp-bc-b64/v1 bytecode out of a binary .rbxl/.rbxm artifact,
   // verifies length+md5 per entry (corrupt entries counted, never emitted,
   // never fatal), and writes one verified .luac sidecar per unique hash.
-  // ---------------------------------------------------------------------------
   const SI_EXTRACT_ARG_KEYS = new Set([
     "exportId", "sourcePath", "storedPath", "pathFilter", "bytecodeHash",
     "maxBytes", "maxExtractions", "allowPartial", "writeSidecars", "returnBytes",
@@ -6576,13 +6549,11 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     }
   });
 
-  // ---------------------------------------------------------------------------
   // Round2 wiring: remote_schema (server-side learning over the shadow
   // store), game_dump (composite bundle), autoexec_install (win32 host,
   // confirmed gate), screenshot_diff + profile_prune (server-side), and the
   // gated loader jobs (fpscap / thread identity / actors / metatable /
   // hidden props / signal extras / teleport queue / provenance / pill).
-  // ---------------------------------------------------------------------------
 
   regTool("remote_schema", {
     description: "Server-side per-remote arg schemas from RemoteShadowStore: type distribution per arg index, optionality, ≤3 smallest samples, confidence low/medium/high (≥3/≥10 samples). Filters: remotePath, clientKey. remotePath canonical-dot normalized (game.Workspace.X, game://Workspace/X, missing-game all match); unknown→remote_path_not_found+known paths. Zero traffic→no_traffic; filtered-empty→ok:true schemas:[]+caveat. direction: in=received(FireClient/InvokeClient), out=sent(FireServer/InvokeServer).",
@@ -7130,7 +7101,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         async (_uri: unknown, variables: Record<string, unknown>) => {
           const rawId = Array.isArray(variables.placeId) ? variables.placeId[0] : variables.placeId;
           const placeId = String(rawId ?? "");
-          let profile: unknown = null;
+          let profile: unknown;
           try { profile = await profileStore.get(placeId); } catch { profile = null; }
           const body = profile === null || profile === undefined
             ? { ok: false, code: "not_found", error: `no stored profile for place ${placeId}`, placeId }
@@ -7170,7 +7141,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         "roblox://clients",
         { mimeType: "application/json", description: "Connected bridge clients + status JSON." },
         async () => {
-          let status: unknown = null;
+          let status: unknown;
           try { status = bridge.clientStatus(); } catch { status = null; }
           return { contents: [{ uri: "roblox://clients", mimeType: "application/json", text: JSON.stringify({ ok: true, clients: bridgeClientsOf(bridgeLike) ?? [], status }, null, 2) }] };
         },
@@ -7182,7 +7153,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
         async (_uri: unknown, variables: Record<string, unknown>) => {
           const rawId = Array.isArray(variables.placeId) ? variables.placeId[0] : variables.placeId;
           const placeId = String(rawId ?? "");
-          let profile: unknown = null;
+          let profile: unknown;
           try { profile = await profileStore.get(placeId); } catch { profile = null; }
           if (profile === null || profile === undefined) {
             const body = { ok: false, code: "not_found", error: `no stored profile for place ${placeId}`, placeId, remotes: [], count: 0 };
@@ -7328,9 +7299,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     }
   } catch { /* prompts are additive; never block tool registration (fake servers in tests lack registerPrompt) */ }
 
-  // ---------------------------------------------------------------------------
   // Meta tools (dynamic enablement; ALWAYS enabled)
-  // ---------------------------------------------------------------------------
 
   regTool("executor_selftest", {
     description: "Run the capability probe suite against the target client (default: authoritative/selected client) and re-apply probe-driven tool enablement. deep:true also runs behavioral (decompile/Drawing) probes.",
@@ -7596,8 +7565,7 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
   }, async (a: Args) => {
     const bad = limitInvalid("connections_of", a.limit);
     if (bad) return bad;
-    // Loader reads payload.signal/event; keep the old signalName alias working
-    // by normalizing it here (it was previously stripped/ignored).
+    // Loader reads payload.signal/event; normalize the signalName alias here.
     const payload: Args = { ...a };
     if (typeof payload.signal !== "string" && typeof a.signalName === "string") payload.signal = a.signalName;
     return jobTool("connections_of", "connections_of", payload, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined);
@@ -7614,11 +7582,9 @@ export function registerTools(server: McpServer, bridge: Bridge, deps: RegisterT
     },
   }, async (a: Args) => jobTool("upvalues", "upvalues", a, typeof a.timeoutMs === "number" ? a.timeoutMs : undefined));
 
-  // ---------------------------------------------------------------------------
   // ai-assistance tools (Waves 1-3 of the ai-assistance plan). Each is a typed
   // wrapper whose loader job kind is the tool name; REQUIRED mirrors the
   // handler's own internal capability check.
-  // ---------------------------------------------------------------------------
   regTool("module_dump", {
     description: "Require a ModuleScript in the client and serialize its export (loader module_dump job; DataModel only, ungated). require() runs the module's code, so optIn:true is mandatory and enforced before dispatch. timeoutMs bounds the require wait (loader clamps it to 10s; the bridge waits that clamped wait plus 5s grace, floor 30s, so the loader's abandonedThread result returns). Returns the loader result {ok,path,className,value,valueType,abandonedThread,...}.",
     inputSchema: { path: str, name: str, script: str, target: str, optIn: z.boolean().optional(), timeoutMs: num, client: str },

@@ -5,7 +5,7 @@
 // touches the network/filesystem. Every read is bounds-checked; the public
 // entry point never throws.
 //
-// Format sources (see ,json}):
+// Format sources:
 //   - Common/include/Luau/Bytecode.h            (LBC_VERSION_MIN=3 .. MAX=14, CLASSES=100)
 //   - Bytecode/src/BytecodeBuilder.cpp          (writeStringTable / finalize / writeFunction)
 //   - Bytecode/include/Luau/BytecodeBuilder.h   (getOpLength -> AUX opcode set)
@@ -220,9 +220,7 @@ export interface BytecodeDisasmResult {
   evidence?: BytecodeDisasmEvidence;
 }
 
-// ---------------------------------------------------------------------------
 // Limits and constants
-// ---------------------------------------------------------------------------
 
 const VERSION_MIN = 3;
 const VERSION_MAX = 14;
@@ -246,9 +244,7 @@ const DEFAULT_DISASM_MAX_INSTRUCTIONS_PER_PROTO = 10_000;
 const DEFAULT_DISASM_MAX_PROTOS = 500;
 const ABS_MAX_DISASM_INSTRUCTIONS_PER_PROTO = 1_000_000;
 
-// ---------------------------------------------------------------------------
 // Opcode tables
-// ---------------------------------------------------------------------------
 
 // Master LuauOpcode enum (LOP__COUNT = 95). Order-sensitive; values are baked
 // into bytecode. Deprecated slot names for older versions are applied in
@@ -374,9 +370,7 @@ function opcodeLength(op: number, version: number): number {
   return AUX_OPCODES.has(op) ? 2 : 1;
 }
 
-// ---------------------------------------------------------------------------
 // Low-level reader (internal; throws ReadError, caught at the public boundary)
-// ---------------------------------------------------------------------------
 
 class ReadError extends Error {
   code: string;
@@ -471,9 +465,7 @@ class Reader {
   }
 }
 
-// ---------------------------------------------------------------------------
 // Input normalization
-// ---------------------------------------------------------------------------
 
 function latin1ToBytes(s: string): Uint8Array {
   const out = new Uint8Array(s.length);
@@ -528,9 +520,7 @@ function normalizeInput(input: Uint8Array | string): Uint8Array {
   return latin1ToBytes(input);
 }
 
-// ---------------------------------------------------------------------------
 // Parser internals
-// ---------------------------------------------------------------------------
 
 // Disassembly capture (only populated when disassembleBytecode runs; parseBytecode
 // passes null and takes the exact same read paths, so its results are unchanged).
@@ -1103,9 +1093,7 @@ function clampCap(v: unknown, fallback: number): number {
   return Math.floor(v);
 }
 
-// ---------------------------------------------------------------------------
 // Public API
-// ---------------------------------------------------------------------------
 
 /**
  * Parse a Luau bytecode blob into a structural summary. Never throws.
@@ -1302,9 +1290,7 @@ export function luauOpcodeName(op: number, version: number = VERSION_MAX): strin
 /** Number of known opcodes in the master Luau enum. */
 export const LUAU_OPCODE_COUNT = OPCODE_NAMES.length;
 
-// ---------------------------------------------------------------------------
 // Disassembly v2 (additive; reuses the parser core above)
-// ---------------------------------------------------------------------------
 
 function clampDisasmInstructions(v: unknown): number {
   const n = clampCap(v, DEFAULT_DISASM_MAX_INSTRUCTIONS_PER_PROTO);
@@ -1426,9 +1412,7 @@ function instructionConstants(
   return out.length > 0 ? out : undefined;
 }
 
-// ---------------------------------------------------------------------------
 // Disassembly v2.1 helpers: jump targets, basic blocks, safe constant folds
-// ---------------------------------------------------------------------------
 
 /** Operand width that carries a jump's relative word offset. */
 function jumpOperandKind(op: number): "D" | "E" | null {

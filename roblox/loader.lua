@@ -27,9 +27,7 @@
        /result. A long execute/wait_for/teleport job therefore never blocks
        the next poll, the console ring, or another job's result.
 
-  ---------------------------------------------------------------------------
   SECURITY WARNING
-  ---------------------------------------------------------------------------
   The bridge URL below is a LOOPBACK HTTP endpoint, but anything that can
   reach it can ask this loader to execute arbitrary Luau code inside your
   Roblox client (job kind "execute"), inspect the game, and drive input.
@@ -71,9 +69,7 @@ end
 local _origPrint = print
 local _origWarn = warn
 
-----------------------------------------------------------------------
 -- Small safe helpers (pcall everywhere; this chunk must never hard-crash)
-----------------------------------------------------------------------
 
 local function safeIndex(t, key)
   if t == nil then return nil end
@@ -136,9 +132,7 @@ local function osClockMs()
   return 0
 end
 
-----------------------------------------------------------------------
 -- Environment resolution: getgenv() -> shared -> _G
-----------------------------------------------------------------------
 
 local function resolveEnvTable()
   local ok, env = pcall(function()
@@ -278,9 +272,7 @@ local function instancePath(inst)
   return table.concat(segments, ".")
 end
 
-----------------------------------------------------------------------
 -- Double-load guard via getgenv()/shared/_G
-----------------------------------------------------------------------
 
 local GUARD_KEY = "__ROBLOX_MCP_LOADER_LOADED__"
 local SPY_ENV_KEY = "__ROBLOX_MCP_REMOTE_SPY__"
@@ -302,24 +294,13 @@ end
 
 local existing = existingGuard()
 
--- Reload takeover. Replaces the old "already loaded; ignoring duplicate load"
--- early return: reloads left zombie instances behind (their pollLoop and
--- postLogEntry threads kept running). Now an existing STATE is deactivated
--- (active=false, pollRunning=false) so its pollLoop exits at the top of its
--- next iteration and its appendConsole/postLogEntry early-return, and this
--- chunk installs fresh state on top.
---
--- Restore design: we have no handle to run or uninstall the old chunk's
--- closures, so we (a) deactivate the old STATE (stale wrappers then skip
--- buffering/posting and just forward once to the original), (b) adopt the
--- old STATE's originalPrint/originalWarn as our _origPrint/_origWarn so the
--- new wrappers wrap the TRUE originals and never chain onto the old wrapper,
--- and (c) reset the print/warn globals to the originals only when the current
--- global still equals the wrapper ref the old STATE recorded at install
--- (printOverride/warnOverride). If the ref is missing we assume any
--- non-original print/warn global is a stale loader wrapper and reset it
--- anyway (best-effort pcall); the new installConsoleOverrides then wraps the
--- originals. If something is uncertain we still proceed.
+-- Reload takeover: deactivate the previous STATE (active=false,
+-- pollRunning=false, draining=true) so its poll loop exits and wrappers stop
+-- buffering/posting; adopt its originalPrint/originalWarn so new wrappers wrap
+-- the true originals, and reset print/warn globals only when they still equal
+-- the recorded wrappers (assumed stale when no ref was recorded). Running
+-- workers cannot be preempted in Luau and may still POST a late /result,
+-- which the bridge accepts or 404s.
 local PREV_STATE = nil
 if type(existing) == "table" then
   PREV_STATE = existing
@@ -330,7 +311,7 @@ if type(existing) == "table" then
   -- late /result for their current job. That is acceptable - the bridge either
   -- resolves the original promise or answers 404 for an expired id.
   pcall(function() existing.draining = true end)
-  -- Round2: previous instance's status pill must not outlive the takeover.
+  -- The previous instance's status pill must not outlive the takeover.
   pcall(function()
     local prevPill = safeIndex(existing, "statusPillGui")
     if prevPill ~= nil then
@@ -371,9 +352,7 @@ if type(existing) == "table" then
   pcall(_origPrint, "[roblox-mcp] loader reloaded; previous instance deactivated")
 end
 
-----------------------------------------------------------------------
 -- Shared loader state
-----------------------------------------------------------------------
 
 local STATE = {
   active = true,
@@ -548,7 +527,6 @@ local function waitSeconds(sec)
   end
 end
 
-----------------------------------------------------------------------
 -- Thread-per-job dispatch: FIFO queue + concurrency semaphore.
 --   * The poll loop only parses, enqueues and re-polls; it never runs a
 --     handler, so a long execute/wait_for/teleport job cannot block the
@@ -569,7 +547,6 @@ end
 --     currentThreadRef). Prints from child threads a handler spawned are
 --     untagged and get claimed by the first job that finishes after them -
 --     best effort, documented (spec 5).
-----------------------------------------------------------------------
 
 local MAX_INFLIGHT = 4
 local DRAIN_GRACE_SECONDS = 5
@@ -775,9 +752,7 @@ local function collectJobLogs(jobId, startSeq)
   return out
 end
 
-----------------------------------------------------------------------
 -- JSON: HttpService when available, small pure-Lua fallback otherwise
-----------------------------------------------------------------------
 
 local function getHttpService()
   if GAME == nil then return nil end
@@ -963,10 +938,8 @@ local function jsonDecode(str)
   return value
 end
 
-----------------------------------------------------------------------
 -- Serializer: depth 4, strings cut at SERIALIZE_STRING_LIMIT
 -- (20000000 chars), cycle-safe, Roblox types tagged so they survive JSON.
-----------------------------------------------------------------------
 
 local SERIALIZE_MAX_DEPTH = 4
 local SERIALIZE_STRING_LIMIT = 20000000
@@ -1067,11 +1040,9 @@ serializeValue = function(v, depth, seen)
   return out
 end
 
-----------------------------------------------------------------------
 -- Bounded snapshot caches. Short TTL, keyed, LRU-capped,
 -- with an explicit refresh bypass. A cached entry is a plain table the
 -- caller owns; the cache only stamps createdAt/lastUsed/ageMs/snapshotId.
-----------------------------------------------------------------------
 
 local function newSnapshotCache(cap)
   local n = math.floor(tonumber(cap) or 1)
@@ -1143,12 +1114,10 @@ local function snapshotSig(parts)
   return table.concat(out, "\1")
 end
 
-----------------------------------------------------------------------
 -- Deterministic ordering + offset paging for list-style jobs (wish 4):
 -- remote_list / network_list / script_list page a FILTERED list sorted by
 -- path, then name, then class, so page N+1 continues exactly where page N
 -- stopped (no overlap, no gap) for a stable game.
-----------------------------------------------------------------------
 
 local function entrySortPath(e)
   if type(e.remotePath) == "string" then return e.remotePath end
@@ -1195,15 +1164,13 @@ local function attachPaging(out, offset, pageSize, total)
   return out
 end
 
-----------------------------------------------------------------------
 -- Client identity. CLIENT_KEY is computed once at load (identifyexecutor()
 -- name, or "unknown") and sent on every bridge call so the bridge can tell
 -- loader instances apart: poll GET query, /capabilities query + body, /log body.
-----------------------------------------------------------------------
 
 -- Loader release version: bumped with package.json on every release that
 -- changes this file; the bridge parses it from the anchor, never a copy in src/.
-local LOADER_VERSION = "1.0.3" -- ROBLOX_MCP_LOADER_VERSION
+local LOADER_VERSION = "1.0.4" -- ROBLOX_MCP_LOADER_VERSION
 
 -- Round2 wire protocol version. Sent as the X-Roblox-Mcp-Protocol header on
 -- every httpRequest (poll/log/caps/result). If the bridge replies on poll
@@ -1343,11 +1310,9 @@ STATE.clientKey = CLIENT_KEY
 STATE.loaderVersion = LOADER_VERSION
 STATE.sessionKey = CLIENT_KEY .. "@" .. osDateISO()
 
-----------------------------------------------------------------------
 -- HTTP resolver + normalized requests
 -- Runtime type-check, in order: request, http_request, syn.request,
 -- syn.http_request. Response normalized to {Status, Body}.
-----------------------------------------------------------------------
 
 local HTTP_CANDIDATES = { "request", "http_request", "syn.request", "syn.http_request" }
 
@@ -1460,10 +1425,8 @@ local function httpPostJson(path, payload)
   return httpRequest("POST", BRIDGE_BASE .. path, body, { ["Content-Type"] = "application/json" })
 end
 
-----------------------------------------------------------------------
 -- Console ring buffer (capacity 500). Overrides print/warn at load,
 -- restore-safe, and POSTs each entry to /log best-effort.
-----------------------------------------------------------------------
 
 local CONSOLE_CAP = 500
 
@@ -1638,18 +1601,15 @@ local function checkGithubLoaderVersion()
     .. " Releases: https://github.com/Code-Leafy/Roblox-MCP/releases")
 end
 
-----------------------------------------------------------------------
 -- Capability scanner.
--- CATALOG lists all 121 unc-proof item names, in fixture order --
--- no invented names. It replaces the old
--- 74-name executor-api catalog so scan parity is 121/121 on every scan.
+-- CATALOG lists all 121 unc-proof item names, in fixture order -- no invented
+-- names -- so scan parity is 121/121 on every scan.
 -- Plain globals (96) are resolved as a global in the getgenv env (then
 -- _G/shared) and reported with typeof; the 25 dotted namespace members
 -- (crypt.hash, syn.request, Drawing.new, debug.getproto, cache.invalidate,
 -- WebSocket.connect, Drawing.Fonts, ...) are probed as parent table typeof
 -- == "table" first, then the member lookup in pcall. Present keys are the
 -- canonical/dotted names exactly as in unc-proof.json.
-----------------------------------------------------------------------
 
 local CATALOG = {
   "getgc",
@@ -1916,9 +1876,7 @@ local function scanAndPost()
   return report
 end
 
-----------------------------------------------------------------------
 -- Instance helpers for jobs
-----------------------------------------------------------------------
 
 local function readonlyChildren(inst)
   local ok, kids = pcall(function() return inst:GetChildren() end)
@@ -2170,9 +2128,7 @@ local function scriptEntry(inst)
   return { name = instanceName(inst), class = instanceClass(inst), path = instancePath(inst) }
 end
 
-----------------------------------------------------------------------
 -- Job helpers
-----------------------------------------------------------------------
 
 local function packResults(...)
   return { n = select("#", ...), ... }
@@ -2216,11 +2172,9 @@ local function ciContains(haystack, needle)
   return string.find(h, n, 1, true) ~= nil
 end
 
-----------------------------------------------------------------------
 -- Jobs. Every handler capability-checks first and names the missing
 -- capability in its error. A handler returns (value, logs?) or throws;
 -- the dispatcher turns throws into {ok=false, error=...}.
-----------------------------------------------------------------------
 
 local HANDLERS = {}
 
@@ -2394,13 +2348,11 @@ HANDLERS.instance_search = function(payload)
   }
 end
 
-----------------------------------------------------------------------
 -- Explorer jobs: instance_properties / instance_find / class_histogram /
 -- services_inventory. All read-only: no writes, no SetAttribute/AddTag,
 -- no service creation. Every walk is bounded by a hard cap and reports
 -- truncation explicitly. No property catalog is embedded here; tools
 -- wiring passes an explicit property list in payload.properties.
-----------------------------------------------------------------------
 
 local EXPLORER_MAX_PROPS = 200
 local EXPLORER_FIND_MAX_LIMIT = 500
@@ -3563,7 +3515,6 @@ HANDLERS.network_list = function(payload)
   return attachPaging(result, offset, #out, total)
 end
 
-----------------------------------------------------------------------
 -- remote_fire: fire a RemoteEvent (FireServer) or invoke a
 -- RemoteFunction (InvokeServer) from the local client.
 --
@@ -3586,7 +3537,6 @@ end
 -- Returns { fired: true, invoke: bool, method: "FireServer"|"InvokeServer",
 --           path, class, argsCount, sizeEstimate } plus { result? } for
 -- InvokeServer.
-----------------------------------------------------------------------
 
 local REMOTE_FIRE_MAX_ARGS = 32
 local REMOTE_FIRE_MAX_BYTES = 65536
@@ -4234,7 +4184,6 @@ HANDLERS.remote_events = function(payload)
   }
 end
 
-----------------------------------------------------------------------
 -- Shadow jobs: hook-free additive listeners for incoming traffic.
 --
 -- Contract: +
@@ -4258,7 +4207,6 @@ end
 -- checks STATE.active at entry: after a reload takeover or shutdown the old
 -- STATE is inactive, so a stale callback disconnects ITSELF and returns
 -- without recording (game handlers are never touched).
-----------------------------------------------------------------------
 
 -- Caps (mirror section 1.3 + src/multi/remoteShadow.ts
 -- DEFAULT_MAX_ARG_BYTES = 16 * 1024).
@@ -5237,9 +5185,7 @@ HANDLERS.registry_table = function(payload)
   end
   table.sort(allKeys)
   local totalKeys = #allKeys
- -- limit/depth are honoured here : the old code always emitted the
-  -- first 100 keys at depth 0 and reported truncated=false. The 100-key hard
-  -- cap is disclosed instead of being silent.
+  -- limit/depth honoured here; the 100-key hard cap is disclosed, not silent.
   local limit = math.floor(numField(payload, "limit", 100))
   if limit < 0 then error("invalid_argument: limit must be >= 0 (got " .. tostring(limit) .. ")", 0) end
   local hardCap = 100
@@ -6599,7 +6545,6 @@ HANDLERS.mouse_button = function(payload)
 end
 end)()
 
-----------------------------------------------------------------------
 -- Round2 gated jobs (fpscap / thread identity / actors / metatable
 -- read-only / hidden props / signal extras / teleport queue / script
 -- provenance / status pill). Every handler is typeof-gated via
@@ -6611,7 +6556,6 @@ end)()
 -- sethiddenproperty/isscriptable/setscriptable, getsignalarguments/
 -- setconnectionenabled/replicatesignal, getteleportqueue/clearteleportqueue
 -- and clear_teleport_queue, getcallingscript/getscriptfromthread).
-----------------------------------------------------------------------
 
 local ROUND2_CAP = 50
 
@@ -7575,12 +7519,10 @@ HANDLERS.remote_spy_poll = function(payload)
   }
 end
 
-----------------------------------------------------------------------
 -- Discover jobs: services_list / modules_list / module_dump (opt-in) /
 -- tags_attributes / gui_buttons / nil_instances (executor-gated) /
 -- script_bytecode (chunked latin1, tool parses server-side). Read-only
 -- except module_dump with explicit optIn, which runs require() by design.
-----------------------------------------------------------------------
 
 -- Same register-budget treatment as the input section above: discover /
 -- drawing / websocket / connections / gc / inventory / flow helpers are
@@ -7982,7 +7924,6 @@ HANDLERS.script_bytecode = function(payload)
   }
 end
 
-----------------------------------------------------------------------
 -- Fix18 gated jobs: Drawing, WebSocket, getconnections, GC scan,
 -- saveinstance, telemetry, and instance mutation (set/create/destroy).
 --
@@ -7993,7 +7934,6 @@ end
 -- records previous values). Connection descriptors are read-only: a
 -- connection's Function is only tostring'd, never called, and Fire/Disconnect
 -- are never invoked.
-----------------------------------------------------------------------
 
 local DRAWING_MAX_OBJECTS = 64
 local WS_MAX_SOCKETS = 16
@@ -8007,12 +7947,10 @@ local GC_SAMPLE_MAX = 200
 local MUTATION_MAX_PROPERTIES = 100
 local INVENTORY_SUMMARY_CAP = 50000
 
-----------------------------------------------------------------------
 -- Drawing jobs: drawing_create / drawing_update / drawing_remove / drawing_list
 -- Gated on Drawing.new. Props are scalars (boolean/number/string) or canonical
 -- tagged tables rebuilt via deserializeValue (Vector3/Color3/UDim2/Enum/...);
 -- live objects are tracked in STATE.drawings[id] = {obj, type, seq}.
-----------------------------------------------------------------------
 
 local function requireDrawingNew()
   local newFn = resolveName("Drawing.new")
@@ -8240,12 +8178,10 @@ HANDLERS.drawing_list = function(payload)
   return res
 end
 
-----------------------------------------------------------------------
 -- WebSocket jobs: ws_connect / ws_send / ws_poll / ws_close.
 -- Gated on WebSocket.connect then WebSocket.new (presence matrix). Incoming
 -- messages buffer in STATE.websockets[id].messages, capped at WS_MESSAGE_CAP
 -- (oldest dropped, `dropped` counted). State is removed on ws_close.
-----------------------------------------------------------------------
 
 local function resolveWebSocketFactory()
   local connectFn = resolveName("WebSocket.connect")
@@ -8440,13 +8376,11 @@ HANDLERS.ws_close = function(payload)
   return { id = id, url = rec.url, closed = true, messagesDropped = rec.dropped or 0 }
 end
 
-----------------------------------------------------------------------
 -- getconnections: gated on getconnections(signal). Read-only descriptors:
 -- {closure?, closureType?, state?, enabled?}. connection.Function is only
 -- tostring'd, never called. Signal resolves from {instancePath?|path?,
 -- signalName?} or a dotted signalName ("game.Workspace.ChildAdded") or a
 -- bare signal name on game / LocalPlayer.
-----------------------------------------------------------------------
 
 local function resolveSignalFromPayload(payload)
   local instancePath = payload.instancePath
@@ -8556,13 +8490,11 @@ HANDLERS.getconnections = function(payload)
   }
 end
 
-----------------------------------------------------------------------
 -- GC scan (gc_scan, alias search_gc): gated on getgc. getgc(includeTables)
 -- where includeTables = (payload.includeTables == true); falls back to a
 -- no-arg call for executors whose getgc takes no parameter. Returns a type
 -- histogram + a capped sample of serialized values (functions are described
 -- by tostring only, never called).
-----------------------------------------------------------------------
 
 local function gcScanHandler(payload)
   payload = payloadTable(payload)
@@ -8677,13 +8609,11 @@ HANDLERS.gc_scan = gcScanHandler
 -- Alias: the tool requirements name this job search_gc; same handler/payload.
 HANDLERS.search_gc = gcScanHandler
 
-----------------------------------------------------------------------
 -- saveinstance_export: built-in pure-Luau serializer (closure-wrapped
 -- below; writes loader-FS slices direct to the final .rbxl/.rbxm path, chunk-job fallback, executor
 -- saveinstance() only as scan-gated arg-free fallback). buildInventorySummary
 -- is retained as the legacy bounded-histogram helper for older static
 -- consumers; the serializer's own histogram respects maxInstances.
-----------------------------------------------------------------------
 
 local function buildInventorySummary()
   if GAME == nil then
@@ -10185,14 +10115,10 @@ local function siCaptureScript(inst, className, ctx)
       end
     end
   end
-  -- Per-script timeout budget allocation (A3 §1.6): fair-share allocMs
-  -- over the attempt-based estimator; rung-1 cap1 = min(1000, callerCap)
-  -- floor when allocMs is below it -- a smaller caller cap always wins
-  -- (the old max(200, allocMs) override silently raised sub-200ms caps
-  -- and replaced 3000ms caller caps with 200ms at place scale), and a
-  -- known-large (>64KiB captured) script gets a 2000ms floor when the
-  -- caller cap allows. Cache stages above already ran, so budget/gate
-  -- placeholders here can never deny a cache-servable clone.
+  -- Per-script timeout budget: fair-share allocMs over the estimator; rung-1
+  -- cap1 = min(1000, callerCap) floored only when a smaller caller cap does
+  -- not win; >64KiB captured scripts get a 2000ms floor when allowed. Cache
+  -- stages already ran, so budget/gate placeholders cannot deny a cached clone.
   local callerCap = ctx.perScriptTimeoutMs or SI_DEFAULT_SCRIPT_TIMEOUT_MS
   local cap1 = callerCap
   do
@@ -10372,13 +10298,11 @@ local function siCaptureScript(inst, className, ctx)
       end
       return srcOut, "decompiled"
     end
-    -- Final failure: negative-store (hash-keyed only; gate/alloc stops
-    -- store nothing so the next clone retries fresh), then embed
-    -- bytecode when saveBytecodeIfNoDecompile opted in (A3 §1.10) --
-    -- this is the path that makes the old :10941 flag inertness gone:
-    -- embed works WITH a decompiler present, on failure only.
-    -- bytecodeMode's raw-bytecode-as-Source path below is unchanged and
-    -- remains the only counter for scripts.bytecodeStored.
+    -- Final failure: negative-store (hash-keyed only; gate/alloc stops store
+    -- nothing so the next clone retries fresh), then embed bytecode when
+    -- saveBytecodeIfNoDecompile opted in -- embed works with a decompiler
+    -- present, on failure only. bytecodeMode's raw path below is unchanged
+    -- and remains the only counter for scripts.bytecodeStored.
     if finalReason == nil then finalReason = "decompile_timeout_race" end
     if className == "Script" and (finalReason == "decompile_failed" or finalReason == "decompile_timeout_alloc_exceeded" or finalReason == "decompile_timeout_orphan_gate") then
       return placeholder("server_only")
@@ -11859,8 +11783,7 @@ local function siRunBuiltin(ctx)
         end
       end
     end
-    -- Probe once (A3 §2.3): the old #sstrList > 1 gate is deleted --
-    -- probe success alone decides; "" then correctly hashes to MD5("").
+    -- Probe once: success alone decides; "" correctly hashes to MD5("").
     local sstrProbeStartMs = osClockMs()
     siSstrProbe()
     ctx.sstrHashMs = osClockMs() - sstrProbeStartMs
@@ -12595,11 +12518,9 @@ HANDLERS.saveinstance_export_chunk = function(payload)
   return out
 end
 end)()
-----------------------------------------------------------------------
 -- telemetry: {fps, pingMs, memoryKb}. Each value is probed from several known
 -- sources under pcall; unavailable values are left nil (honest null) with
 -- sources.<field> = "unavailable" and the source used recorded otherwise.
-----------------------------------------------------------------------
 
 HANDLERS.telemetry = function(payload)
   payload = payloadTable(payload)
@@ -12744,11 +12665,9 @@ HANDLERS.telemetry = function(payload)
   return out
 end
 
-----------------------------------------------------------------------
 -- Instance mutation: instance_set_properties / instance_create /
 -- instance_destroy. Per-key pcall writes with per-key ok/error results and
 -- caps; the loader records NO undo (the host bridge undo ledger does).
-----------------------------------------------------------------------
 
 -- Instance property writes accept the narrow Cell C subset below (tools.ts
 -- normalizeInstancePropertyValues validates the same list before dispatch) and
@@ -12981,7 +12900,6 @@ HANDLERS.instance_destroy = function(payload)
   }
 end
 
-----------------------------------------------------------------------
 -- Remote flow recorder + CFrame bookmarks.
 --
 -- Contract shared with the host summarizer:
@@ -13001,7 +12919,6 @@ end
 --   * __ROBLOX_MCP_BOOKMARKS__ = { name -> { cf = {12 CFrame components},
 --     at = epoch seconds } }. bookmark_goto rebuilds the CFrame with
 --     CFrame.new(12 components) and zeroes velocities (pcall-guarded).
-----------------------------------------------------------------------
 
 -- Consolidated into ONE table local: Luau caps a chunk at 200 local
 -- registers and this loader is close; per-name locals here broke compile.
@@ -13316,14 +13233,12 @@ HANDLERS.bookmark_delete = function(payload)
   return { name = name, deleted = existed }
 end
 
-----------------------------------------------------------------------
 -- UI text extraction: readable text from PlayerGui + CoreGui.
 --
 -- Same register discipline as FLOW_BM above: Luau caps a chunk at 200
 -- local registers and this loader is close, so this section adds ZERO
 -- new top-level locals - every helper is nested inside the handler body
 -- and HANDLERS.ui_text needs no local for itself.
-----------------------------------------------------------------------
 
 -- ui_text: walk LocalPlayer.PlayerGui and (when resolvable) gethui()'s
 -- CoreGui, collecting TextLabel/TextButton/TextBox Text values.
@@ -13468,7 +13383,6 @@ HANDLERS.ui_text = function(payload)
   return { entries = entries, count = #entries, truncated = truncated, roots = roots }
 end
 
-----------------------------------------------------------------------
 -- Heap string harvest (heap_strings): gated on getgc. Scans at most
 -- maxScan GC entries (default 50000, clamped 1..200000) from
 -- getgc(true) - tables included - with a fallback to getgc() for
@@ -13486,7 +13400,6 @@ end
 -- where truncated is true when more entries existed beyond maxScan or
 -- candidates were dropped by the limit. Zero new top-level locals
 -- (Luau 200-register cap): helpers live inside the handler body.
-----------------------------------------------------------------------
 
 HANDLERS.heap_strings = function(payload)
   payload = payloadTable(payload)
@@ -13589,7 +13502,6 @@ HANDLERS.heap_strings = function(payload)
 end
 end)()
 
-----------------------------------------------------------------------
 -- AI-assistance jobs: players_snapshot / workspace_raycast (engine APIs),
 -- function_info / function_constants / function_protos (closure
 -- inspection via the function-handle store), genv_get / genv_set (typed
@@ -13598,7 +13510,6 @@ end)()
 -- inventory of loader-installed + AI-registered hooks). Closure-wrapped
 -- like the other big sections so these locals never join the main chunk;
 -- contents are indented so static region anchors stay stable.
-----------------------------------------------------------------------
 ;(function()
   HANDLERS.players_snapshot = function(payload)
     payload = payloadTable(payload)
@@ -14175,7 +14086,6 @@ end)()
   end
 end)()
 
-----------------------------------------------------------------------
 -- Epic2 loader gaps: http_request, the fire family, teleport_queue_write,
 -- clipboard_read/write, crypt_op, executor instance lists,
 -- compareinstances, identifyexecutor. One-shot closure (Luau 200-local
@@ -14184,7 +14094,6 @@ end)()
 -- call, pcalls the documented catalog signature only, and names the
 -- missing capability in its typed error. Arg shapes come from
 -- capabilities.json signatures / probe bodies, cited per handler.
-----------------------------------------------------------------------
 
 ;(function()
 local EPIC2_LIST_CAP = 10000
@@ -14753,14 +14662,12 @@ HANDLERS.identifyexecutor = function(payload)
 end
 end)()
 
-----------------------------------------------------------------------
 -- Poll loop: GET /poll -> enqueue -> re-poll. Thread-per-job.
 -- The loop thread never runs a handler: each dequeued job runs in its own
 -- thread (runJobThread) and POSTs its own /result exactly once, so a 10s
 -- execute job never blocks the next poll, the console ring, or another job.
 -- Transport errors back off 1s; the loop body is fully pcall-wrapped so a bad
 -- job or a dead bridge can never crash it.
-----------------------------------------------------------------------
 
 -- One job, on its own thread: look up the handler, run it under pcall, build
 -- the result from THIS job's console slice, POST it exactly once.
@@ -15060,9 +14967,7 @@ local function pollLoop()
   discardQueuedJobs("poll loop stopped")
 end
 
-----------------------------------------------------------------------
 -- Bootstrap (wrapped in pcall at the bottom; failures are logged).
-----------------------------------------------------------------------
 
 -- Fetch + run the pure-Luau polyfill pack from the bridge. pcall-isolated:
 -- any failure (404/offline/no loadstring/compile/run error) warns via

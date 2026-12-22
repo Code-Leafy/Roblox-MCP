@@ -20,9 +20,7 @@ async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-// ---------------------------------------------------------------------------
 // record / list / undoLast inverse semantics
-// ---------------------------------------------------------------------------
 
 test("record returns the stored entry with generated id + ts; list is newest-first copies", () => {
   const ledger = new UndoLedger();
@@ -132,9 +130,7 @@ test("undoLast: destroy inverse is create with className from createdClass or be
   assert.equal("className" in spec!, false);
 });
 
-// ---------------------------------------------------------------------------
 // clientKey filtering, stack ordering, capacity eviction
-// ---------------------------------------------------------------------------
 
 test("undoLast(clientKey): pops the newest entry for that client, leaving others intact", () => {
   const ledger = new UndoLedger();
@@ -194,9 +190,7 @@ test("record validates input and throws UndoLedgerError('invalid_entry')", () =>
   assert.equal(ledger.list().length, 0);
 });
 
-// ---------------------------------------------------------------------------
 // Persistence (atomic JSON; corrupt tolerance)
-// ---------------------------------------------------------------------------
 
 test("persistence round-trip: records survive reopen, undo/clear persist too", async () => {
   await withTempDir(async (dir) => {

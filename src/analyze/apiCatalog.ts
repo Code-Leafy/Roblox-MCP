@@ -19,9 +19,8 @@
 //   COMPLETE (every documented Instance method/property/event, plus the
 //   PVInstance pivot methods every BasePart/Model has): apiGuard.ts treats
 //   Instance members as valid on every non-datatype receiver, so a gap here
-//   turns valid Luau into a false-positive typo warning (e.g. the old
-//   "Unknown receiver: 'GetAttributes' looks like 'GetAttribute'"). Add the
-//   real member rather than narrowing the guard.
+//   turns valid Luau into a false-positive typo warning. Add the real member
+//   rather than narrowing the guard.
 // - Datatypes (CFrame, Vector3, UDim2, Color3) and Enum categories are
 //   included as pseudo-classes so lookup/search behave uniformly.
 // - Signatures are Luau-flavoured approximations of the documented
@@ -826,9 +825,7 @@ export function listClasses(): string[] {
   return API_CATALOG.map((e) => e.className).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-// ---------------------------------------------------------------------------
-// wish-17: api_lookup suggestions + list mode (additive; no new MCP tools).
-// ---------------------------------------------------------------------------
+// api_lookup suggestions and list mode.
 
 /** Levenshtein distance (case-insensitive) with early-out above maxDist. */
 function apiLev(aRaw: string, bRaw: string, maxDist: number): number {

@@ -195,9 +195,7 @@ const lastCall = (s: { calls: Call[] }, kind: string): Call => {
   return c;
 };
 
-// ---------------------------------------------------------------------------
 // MB-05: filter forwarded for remote_list / network_list / script_list
-// ---------------------------------------------------------------------------
 
 test("MB-05: filter passes through and differing filters produce different pages", async (t) => {
   const s = await setup(t);
@@ -215,9 +213,7 @@ test("MB-05: filter passes through and differing filters produce different pages
   assert.deepEqual((unwrapDeep(l.value) as Array<Record<string, unknown>>).map((r) => r.name), ["DialogService"]);
 });
 
-// ---------------------------------------------------------------------------
 // MB-06: instance_tree maxDepth/maxChildren forwarding + effective echoes
-// ---------------------------------------------------------------------------
 
 test("MB-06: instance_tree maps maxDepth->depth, forwards maxChildren, echoes effective bounds", async (t) => {
   const s = await setup(t);
@@ -233,9 +229,7 @@ test("MB-06: instance_tree maps maxDepth->depth, forwards maxChildren, echoes ef
   assert.equal(r.truncated, false);
 });
 
-// ---------------------------------------------------------------------------
 // MB-07: snapshot_take root/path/bounds forwarded + cache + echo (MB-17 value)
-// ---------------------------------------------------------------------------
 
 test("MB-07: snapshot_take forwards root/maxDepth/maxChildren and echoes effective bounds", async (t) => {
   const s = await setup(t);
@@ -259,9 +253,7 @@ test("MB-07: snapshot_take forwards root/maxDepth/maxChildren and echoes effecti
   assert.equal(s.calls.filter((c) => c.kind === "snapshot_take").length, 2);
 });
 
-// ---------------------------------------------------------------------------
 // MB-08: instance_search maxResults -> limit and {value,totalCount,truncated}
-// ---------------------------------------------------------------------------
 
 test("MB-08: instance_search honours maxResults and returns totals envelope", async (t) => {
   const s = await setup(t);
@@ -278,9 +270,7 @@ test("MB-08: instance_search honours maxResults and returns totals envelope", as
   assert.equal(lastCall(s, "instance_search").payload.maxResults, 3);
 });
 
-// ---------------------------------------------------------------------------
 // MB-09: registry_table limit/depth forwarded; truncated passes through
-// ---------------------------------------------------------------------------
 
 test("MB-09: registry_table forwards limit/depth and surfaces truncated/totalKeys", async (t) => {
   const s = await setup(t);
@@ -295,9 +285,7 @@ test("MB-09: registry_table forwards limit/depth and surfaces truncated/totalKey
   assert.equal(v.truncated, true, "truncated true when limit < totalKeys");
 });
 
-// ---------------------------------------------------------------------------
 // MB-11: console_read since: numeric seq + ISO string accepted; garbage typed
-// ---------------------------------------------------------------------------
 
 test("MB-11: console_read since numeric/ISO filtering and typed invalid_argument", async (t) => {
   const s = await setup(t);
@@ -321,9 +309,7 @@ test("MB-11: console_read since numeric/ISO filtering and typed invalid_argument
   assert.equal(s.calls.length, before, "invalid since never dispatches");
 });
 
-// ---------------------------------------------------------------------------
 // MB-12: game_dump unknown include key -> typed invalid_argument, no dispatch
-// ---------------------------------------------------------------------------
 
 test("MB-12: game_dump unknown include key rejected typed before any dispatch", async (t) => {
   const s = await setup(t);
@@ -340,9 +326,7 @@ test("MB-12: game_dump unknown include key rejected typed before any dispatch", 
   assert.notEqual(inc?._def?.unknownKeys, "strip", "include schema uses passthrough so unknown keys reach handler");
 });
 
-// ---------------------------------------------------------------------------
 // MB-13: uniform limit<=0 policy (typed invalid_argument, no clamping)
-// ---------------------------------------------------------------------------
 
 test("MB-13: limit 0 / negative rejected typed on every limit-taking tool", async (t) => {
   const s = await setup(t);
@@ -376,9 +360,7 @@ test("MB-13: limit 0 / negative rejected typed on every limit-taking tool", asyn
   assert.equal(typeof ok.truncated, "boolean");
 });
 
-// ---------------------------------------------------------------------------
 // MB-14: unknown fields named in caveats/unknownFields
-// ---------------------------------------------------------------------------
 
 test("MB-14: unknown projection fields are disclosed (caveat + unknownFields)", async (t) => {
   const s = await setup(t);
@@ -392,9 +374,7 @@ test("MB-14: unknown projection fields are disclosed (caveat + unknownFields)", 
   assert.equal(ok.caveats, undefined);
 });
 
-// ---------------------------------------------------------------------------
 // MB-15: roblox_servers effective-limit echo
-// ---------------------------------------------------------------------------
 
 test("MB-15: roblox_servers echoes limitRequested/effectiveLimit/limitClamped/limitDefaulted", async (t) => {
   const s = await setup(t);
@@ -412,9 +392,7 @@ test("MB-15: roblox_servers echoes limitRequested/effectiveLimit/limitClamped/li
   assert.equal(def.limitClamped, false);
 });
 
-// ---------------------------------------------------------------------------
 // MB-17: world_to_screen stable value envelope (flat keys preserved)
-// ---------------------------------------------------------------------------
 
 test("MB-17: world_to_screen returns under value while keeping flat keys", async (t) => {
   const s = await setup(t);
@@ -429,9 +407,7 @@ test("MB-17: world_to_screen returns under value while keeping flat keys", async
   assert.equal(v.cameraSource, "arg");
 });
 
-// ---------------------------------------------------------------------------
 // MB-28: maxChars truncates on item boundary / marker, never mid-token
-// ---------------------------------------------------------------------------
 
 test("MB-28: maxChars keeps value valid JSON on item boundary; summaryOnly marker", () => {
   const items = [
@@ -467,9 +443,7 @@ test("MB-28: remote_list maxChars output is parsable JSON (tool path)", async (t
   assert.ok(Array.isArray(parsed));
 });
 
-// ---------------------------------------------------------------------------
 // MB-36: instance_find cursor normalized + passed through
-// ---------------------------------------------------------------------------
 
 test("MB-36: instance_find forwards normalized cursor and rejects malformed", async (t) => {
   const s = await setup(t);

@@ -303,9 +303,7 @@ const lastCall = (s: { calls: Call[] }, kind: string): Call => {
   return c;
 };
 
-// ---------------------------------------------------------------------------
 // MB-18: decompile_failed propagates as typed isError (never ok:true source)
-// ---------------------------------------------------------------------------
 
 test("MB-18: script_decompile/script_beautify surface decompile_failed (value table + legacy string)", async (t) => {
   const s = await setup(t);
@@ -334,9 +332,7 @@ test("MB-18: script_decompile/script_beautify surface decompile_failed (value ta
   assert.equal(b.source, undefined, "no source returned on decompile failure");
 });
 
-// ---------------------------------------------------------------------------
 // MB-45: world_to_screen position-only game_info fallback + value envelope
-// ---------------------------------------------------------------------------
 
 test("MB-45: world_to_screen position-only fills camera/viewport/fov from game_info", async (t) => {
   const s = await setup(t);
@@ -369,9 +365,7 @@ test("MB-45: world_to_screen position-only fills camera/viewport/fov from game_i
   assert.equal(body.code, "no_camera");
 });
 
-// ---------------------------------------------------------------------------
 // MB-50: snapshot_diff requires both ids + resolves instancePath
-// ---------------------------------------------------------------------------
 
 test("MB-50: snapshot_diff missing idB is typed invalid_argument and changes carry instancePath", async (t) => {
   const s = await setup(t);
@@ -410,9 +404,7 @@ test("MB-50: snapshot_diff missing idB is typed invalid_argument and changes car
   assert.equal(changes[0].instancePath, "game.Workspace.Part.Name");
 });
 
-// ---------------------------------------------------------------------------
 // MB-21: asset_info does not fabricate placeId when assetId was supplied
-// ---------------------------------------------------------------------------
 
 test("MB-21: asset_info emits placeId only for placeId requests", async (t) => {
   const s = await setup(t);
@@ -428,9 +420,7 @@ test("MB-21: asset_info emits placeId only for placeId requests", async (t) => {
   assert.equal(place.assetId, 99);
 });
 
-// ---------------------------------------------------------------------------
 // MB-32: game_dump summaryOnly actually bounds + maxChars trims incrementally
-// ---------------------------------------------------------------------------
 
 test("MB-32: game_dump summaryOnly collapses bulk sections and maxChars bounds output incrementally", async (t) => {
   const s = await setup(t);
@@ -472,9 +462,7 @@ test("MB-32: game_dump summaryOnly collapses bulk sections and maxChars bounds o
   assert.equal((capped.caveats as string[]).some((c) => c.includes("fields:[...]") || c.includes("raise maxChars")), true);
 });
 
-// ---------------------------------------------------------------------------
 // MB-48: screenshot value shape in the second text block
-// ---------------------------------------------------------------------------
 
 test("MB-48: screenshot keeps image block first and appends JSON value shape", async (t) => {
   const s = await setup(t);
@@ -509,9 +497,7 @@ test("MB-48: screenshot keeps image block first and appends JSON value shape", a
   assert.ok(s.hostCalls.some((c) => c.fn === "listRoblox"));
 });
 
-// ---------------------------------------------------------------------------
 // MB-51: ui_text pins PlayerGui default roots; includeCoreGui adds CoreGui
-// ---------------------------------------------------------------------------
 
 test("MB-51: ui_text pins roots explicitly (PlayerGui default, CoreGui opt-in, explicit override)", async (t) => {
   const s = await setup(t);
@@ -529,9 +515,7 @@ test("MB-51: ui_text pins roots explicitly (PlayerGui default, CoreGui opt-in, e
   assert.deepEqual(lastCall(s, "ui_text").payload, { roots: ["ReplicatedStorage"] });
 });
 
-// ---------------------------------------------------------------------------
 // MB-37: wait_for schema accepts code/condition and rejects empty condition
-// ---------------------------------------------------------------------------
 
 test("MB-37: wait_for schema exposes code/condition and empty condition fails typed", async (t) => {
   const s = await setup(t);
@@ -560,9 +544,7 @@ test("MB-37: wait_for schema exposes code/condition and empty condition fails ty
   assert.equal(lastCall(s, "wait_for").payload.path, "game.Workspace.Part");
 });
 
-// ---------------------------------------------------------------------------
 // MB-52: job_start createdAt/startedAt + scheduled + compound + cancel codes
-// ---------------------------------------------------------------------------
 
 test("MB-52: job_start echoes createdAt/startedAt; scheduled null startedAt; compound; cancelOutcome", async (t) => {
   const s = await setup(t);
@@ -606,9 +588,7 @@ test("MB-52: job_start echoes createdAt/startedAt; scheduled null startedAt; com
   assert.ok(String(unknown.error).includes("unknown job"));
 });
 
-// ---------------------------------------------------------------------------
 // MB-04: host_click NOT_FOREGROUND refusal mapping + pid/hwnd forwarding
-// ---------------------------------------------------------------------------
 
 test("MB-04: host_click NOT_FOREGROUND yields typed refusal and forwards pid/hwnd", async (t) => {
   const s = await setup(t);
@@ -631,9 +611,7 @@ test("MB-04: host_click NOT_FOREGROUND yields typed refusal and forwards pid/hwn
   assert.deepEqual(clicks[1].args, { x: 1, y: 2, button: "left", hwnd: 777 });
 });
 
-// ---------------------------------------------------------------------------
 // MB-31: scripts_search_corpus typed invalid_argument / no_corpus + detail echoes
-// ---------------------------------------------------------------------------
 
 test("MB-31: scripts_search_corpus returns typed errors and searchDetailed echoes", async (t) => {
   const s = await setup(t);
@@ -667,9 +645,7 @@ test("MB-31: scripts_search_corpus returns typed errors and searchDetailed echoe
   assert.equal(r.scanTruncated, false);
 });
 
-// ---------------------------------------------------------------------------
 // MB-19: remote_schema normalizes paths and lists known paths on miss
-// ---------------------------------------------------------------------------
 
 test("MB-19: remote_schema normalizes game:// paths and answers misses with knownRemotePaths", async (t) => {
   const s = await setup(t);
@@ -695,9 +671,7 @@ test("MB-19: remote_schema normalizes game:// paths and answers misses with know
   assert.ok(String(m.error).includes("game.Workspace.GameService.OvenPizzaReadyAnimation"));
 });
 
-// ---------------------------------------------------------------------------
 // MB-20: game_brief rejects non-numeric placeId instead of fabricating a brief
-// ---------------------------------------------------------------------------
 
 test("MB-20: game_brief invalid placeId fails typed before any work", async (t) => {
   const s = await setup(t);
@@ -713,9 +687,7 @@ test("MB-20: game_brief invalid placeId fails typed before any work", async (t) 
   assert.equal(s.calls.length, 0, "no bridge dispatch for invalid placeId");
 });
 
-// ---------------------------------------------------------------------------
 // MB-49: drawing_list declares scope:"tool" + caveat
-// ---------------------------------------------------------------------------
 
 test("MB-49: drawing_list declares scope tool and caveat", async (t) => {
   const s = await setup(t);
@@ -730,9 +702,7 @@ test("MB-49: drawing_list declares scope tool and caveat", async (t) => {
   assert.equal(lastCall(s, "drawing_list").kind, "drawing_list");
 });
 
-// ---------------------------------------------------------------------------
 // MB-24 / wish-15: reference_graph summary surfaces local callee caveats
-// ---------------------------------------------------------------------------
 
 test("MB-24: reference_graph summary reports excluded local callees + caveat", async (t) => {
   const s = await setup(t);
@@ -748,11 +718,9 @@ test("MB-24: reference_graph summary reports excluded local callees + caveat", a
   assert.deepEqual(b.topRemotes, [{ name: "BuyItem", calls: 1 }]);
 });
 
-// ---------------------------------------------------------------------------
 // MB-35 (superseded by frozen design §5.7/§9): saveinstance_export honours
 // timeoutMs, derives it from timeBudgetMs when unset, and maps failures to
 // the five-code typed taxonomy (no `options` passthrough, no bounded hint).
-// ---------------------------------------------------------------------------
 
 test("MB-35: saveinstance_export honours timeoutMs now typed timeout/bridge_timeout + io/executor_failed", async (t) => {
   const s = await setup(t);
@@ -812,9 +780,7 @@ test("MB-35: saveinstance_export honours timeoutMs now typed timeout/bridge_time
   assert.equal(lastCall(s, "saveinstance_export").third, 10000, "default targeted dispatch passes timeoutMs numerically");
 });
 
-// ---------------------------------------------------------------------------
 // MB-29: outline/analyze disclose source stats when only a paged slice was read
-// ---------------------------------------------------------------------------
 
 test("MB-29: script_outline/script_analyze disclose sourceChars/totalLength/truncated/nextOffset", async (t) => {
   const s = await setup(t);

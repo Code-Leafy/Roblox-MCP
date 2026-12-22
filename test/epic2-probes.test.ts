@@ -143,9 +143,10 @@ test("Epic2 catalog: 37 total (14 presence / 23 behavioral), 8 new behavioral de
   assert.equal(new Set(PROBES.map((p) => p.name)).size, PROBES.length);
 });
 
-test("Epic2 header: probes.ts documents 37 probes (14 presence-tier, 23 behavioral)", () => {
+test("header documents the current probe counts", () => {
   const src = readFileSync(new URL("../src/probe/probes.ts", import.meta.url), "utf8");
-  assert.ok(src.includes("8 Epic2 liveness probes = 37: 14 presence-tier, 23 behavioral"), "header count updated");
+  const counts = `${PROBES.length} probes (${PRESENCE_PROBES.length} presence-tier, ${BEHAVIORAL_PROBES.length} behavioral)`;
+  assert.ok(src.includes(counts), `header must document: ${counts}`);
 });
 
 test("Epic2 snippets: no forbidden calls (fire/invoke at game, input senders, clipboard, getgenv, draw-cache clear, hook installs)", () => {

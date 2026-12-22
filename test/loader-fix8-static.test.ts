@@ -29,9 +29,7 @@ function slice(fromMarker: string, toMarker: string): string {
   return src.slice(start, end);
 }
 
-// ---------------------------------------------------------------------------
 // Regions under test
-// ---------------------------------------------------------------------------
 
 // remote_fire section: constants + deserializeValue + handler, ending where
 // the pre-existing remote spy section begins.
@@ -40,9 +38,7 @@ const fireBlock: string = slice("HANDLERS.remote_fire = function", "-- Remote sp
 const deserBlock: string = slice("local deserializeValue", "local unpackArgs =");
 const setPropsBlock: string = slice("HANDLERS.instance_set_properties = function", "HANDLERS.instance_create = function");
 
-// ---------------------------------------------------------------------------
 // Registration + placement (additive only)
-// ---------------------------------------------------------------------------
 
 test("fix8 static: HANDLERS.remote_fire registered as a function handler before dispatchJob", () => {
   assert.match(src, /HANDLERS\.remote_fire\s*=\s*function\s*\(/, "HANDLERS.remote_fire is a function handler");
@@ -68,9 +64,7 @@ test("fix8 static: prior remote/instance handlers stay intact (additive change o
   assert.match(src, /local MAX_INFLIGHT = 4/, "thread-per-job MAX_INFLIGHT=4 untouched");
 });
 
-// ---------------------------------------------------------------------------
 // remote_fire: payload validation + IsA gating
-// ---------------------------------------------------------------------------
 
 test("fix8 static: remote_fire validates path and gates IsA RemoteEvent / RemoteFunction", () => {
   assert.match(fireBlock, /payload = payloadTable\(payload\)/);
@@ -101,9 +95,7 @@ test("fix8 static: remote_fire gates BEFORE any Fire/Invoke call and checks meth
   assert.match(fireBlock, /missing capability: " \.\. tostringSafe\(cls\) \.\. ":" \.\. methodName/, "structured missing-capability error");
 });
 
-// ---------------------------------------------------------------------------
 // remote_fire: pcall Fire/Invoke + result shape
-// ---------------------------------------------------------------------------
 
 test("fix8 static: remote_fire runs FireServer/InvokeServer under pcall and returns {fired:true, result?}", () => {
   assert.match(fireBlock, /packResults\(pcall\(function\(\) return inst:FireServer\(unpackArgs\(args, 1, argCount\)\) end\)\)/,
@@ -124,9 +116,7 @@ test("fix8 static: remote_fire runs FireServer/InvokeServer under pcall and retu
   assert.match(fireBlock, /if not invoke then/, "FireServer returns the base shape without result");
 });
 
-// ---------------------------------------------------------------------------
 // remote_fire: caps + timeout
-// ---------------------------------------------------------------------------
 
 test("fix8 static: remote_fire caps args count (32) and serialized size estimate", () => {
   assert.match(remoteSection, /local REMOTE_FIRE_MAX_ARGS = 32/, "args cap = 32");
@@ -161,9 +151,7 @@ test("fix8 static: remote_fire InvokeServer soft timeout on its own thread (canc
   assert.match(fireBlock, /remote_fire: could not spawn invoke thread/);
 });
 
-// ---------------------------------------------------------------------------
 // remote_fire: deserializeValue (inverse of serializer tags)
-// ---------------------------------------------------------------------------
 
 test("fix8 static: deserializeValue declares the supported tag list and refuses unknown tags", () => {
   const listMatch = /local REMOTE_DESERIALIZE_TAGS = \{([^}]+)\}/.exec(remoteSection);
@@ -232,9 +220,7 @@ test("fix8 static: remote_fire deserializes args per index and names the failing
   assert.ok(deserIdx < invokeIdx, "args deserialized before the invoke closure is built");
 });
 
-// ---------------------------------------------------------------------------
 // instance_set_properties: before-values (read before write)
-// ---------------------------------------------------------------------------
 
 test("fix8 static: set_properties reads + serializes the BEFORE value before writing", () => {
   const readIdx: number = setPropsBlock.indexOf("local okRead, cur = pcall(function() return inst[propName] end)");

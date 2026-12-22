@@ -41,9 +41,7 @@ function fakeBridge(handler: Handler): { submitJob: SubmitJobFn; calls: Call[]; 
   return { submitJob, calls, kinds: () => calls.map((c) => c.kind) };
 }
 
-// ---------------------------------------------------------------------------
 // Compound sequences
-// ---------------------------------------------------------------------------
 
 test("sequence: steps run strictly in order, results collected, overall done", async () => {
   const order: string[] = [];
@@ -206,9 +204,7 @@ test("sequence: invalid steps shapes throw typed invalid_job errors", () => {
   assert.equal(reg.start("single", {}).jobId, "job-1");
 });
 
-// ---------------------------------------------------------------------------
 // Scheduled jobs (delayMs)
-// ---------------------------------------------------------------------------
 
 test("delayMs: job is scheduled until the delay elapses, then runs and completes", async () => {
   const fake = fakeBridge(() => ({ ok: true, value: "ran" }));
@@ -287,9 +283,7 @@ test("delayMs: scheduled records are never pruned; prune only evicts terminal re
   assert.equal(reg.cancel(s), true);
 });
 
-// ---------------------------------------------------------------------------
 // Durability: export / restore
-// ---------------------------------------------------------------------------
 
 test("durability: export includes scheduled + terminal; restore converts scheduled/running to failed/interrupted_by_restart", async () => {
   const fake = fakeBridge(() => ({ ok: true, value: 1 }));
@@ -367,9 +361,7 @@ test("durability: an interrupted sequence restores as failed with partial steps 
   assert.equal(reg.start("next", {}).jobId, "job-4");
 });
 
-// ---------------------------------------------------------------------------
 // Back-compat: single jobs unchanged alongside sequences
-// ---------------------------------------------------------------------------
 
 test("single jobs still behave as before when no steps/delay are passed", async () => {
   const fake = fakeBridge(() => ({ ok: true, value: { ok: true } }));

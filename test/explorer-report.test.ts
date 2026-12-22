@@ -162,9 +162,7 @@ test("renderExplorerSummary: deterministic readable text with golden substrings"
   assert.match(partial, /^- truncated: .*lower bound$/m);
 });
 
-// ---------------------------------------------------------------------------
 // MB-26: bounded-tree coverage is labelled honestly, never a completeness claim
-// ---------------------------------------------------------------------------
 
 test("MB-26: depth/budget-limited tree discloses treeLimits and coverageBasis instead of bare 1% coverage", () => {
   // 3-node tree where the deepest node still reports childCount=4 (loader

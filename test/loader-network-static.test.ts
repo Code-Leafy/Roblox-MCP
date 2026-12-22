@@ -37,9 +37,7 @@ const scriptListBlock: string = sliceBetween("HANDLERS.script_list = function", 
 const executeBlock: string = sliceBetween("HANDLERS.execute = function", "HANDLERS.compile = function");
 const dispatchBlock: string = sliceBetween("local function dispatchJob(ticket)", "runJobThread = function(ticket)");
 
-// ---------------------------------------------------------------------------
 // LC helpers: one top-level local, Network-module blanked-name resolution
-// ---------------------------------------------------------------------------
 
 test("loader network static: LC is the single new top-level local and resolves blanked names via the live Network module, not a registry index", () => {
   assert.match(lcBlock, /^local LC = \{\}/m);
@@ -67,9 +65,7 @@ test("loader network static: registry scan fallback keys on FireServer presence,
   assert.match(lcBlock, /rawget\(entry, "FireServer"\) ~= nil/);
 });
 
-// ---------------------------------------------------------------------------
 // network_list / remote_list shape
-// ---------------------------------------------------------------------------
 
 test("loader network static: network_list is a distinct Network-module view with the same entry aliases + totalCount", () => {
   assert.match(src, /HANDLERS\.network_list = function\(payload\)/);
@@ -85,9 +81,7 @@ test("loader network static: network_list is a distinct Network-module view with
   assert.match(networkListBlock, /byInstance\[descs\[i\]\]/);
 });
 
-// ---------------------------------------------------------------------------
 // network_fire / remote_fire aliases
-// ---------------------------------------------------------------------------
 
 test("loader network static: network_fire wraps remote_fire and prefixes its own errors", () => {
   assert.match(src, /HANDLERS\.network_fire = function\(payload\)/);
@@ -118,9 +112,7 @@ test("loader network static: resolveRemoteInstance never computes paths for ever
   assert.doesNotMatch(resolveBlock, /for j = 1, #descs do\s*\n\s*local p = instancePath\(descs\[j\]\)/);
 });
 
-// ---------------------------------------------------------------------------
 // registry_table
-// ---------------------------------------------------------------------------
 
 test("loader network static: registry_table resolves a registry_find index/key/handle to a stored safe handle", () => {
   assert.match(registryTableBlock, /LC\.findRegistryEntry\(payload\)/);
@@ -147,9 +139,7 @@ test("loader network static: registry_table serializes entries safely and only i
   assert.ok(invokeIdx >= 0 && callIdx > invokeIdx, "member invocation is explicit-invoke gated");
 });
 
-// ---------------------------------------------------------------------------
 // connections_of / upvalues
-// ---------------------------------------------------------------------------
 
 test("loader network static: connections_of uses getconnections on OnClientEvent/Event with a Connect-hook fallback tap", () => {
   assert.match(connectionsBlock, /resolveName\("getconnections"\)/);
@@ -173,9 +163,7 @@ test("loader network static: upvalues handler resolves functions via handle/path
   assert.match(lcBlock, /depth > 4/);
 });
 
-// ---------------------------------------------------------------------------
 // decompile guard
-// ---------------------------------------------------------------------------
 
 test("loader network static: decompile guard never returns error text as source and falls back to bytecode/constants", () => {
   assert.match(decompileBlock, /looksLikeErrorText/);
@@ -206,9 +194,7 @@ test("loader network static: decompile resolution never substitutes a prefix-sib
   assert.doesNotMatch(decompileBlock, /ciContains\(e\.name, target\) or ciContains\(e\.path, target\)/);
 });
 
-// ---------------------------------------------------------------------------
 // executor_execute logs on every call
-// ---------------------------------------------------------------------------
 
 test("loader network static: executor_execute aliases execute and returns logs on success AND error paths", () => {
   assert.match(src, /HANDLERS\.executor_execute = HANDLERS\.execute/);
@@ -222,9 +208,7 @@ test("loader network static: executor_execute aliases execute and returns logs o
   assert.match(dispatchBlock, /valueOrErr = valueOrErr\.error/);
 });
 
-// ---------------------------------------------------------------------------
 // script_list filters
-// ---------------------------------------------------------------------------
 
 test("loader network static: script_list filters exclude/class/root/gameOnly with totalCount/truncated", () => {
   assert.match(scriptListBlock, /payload\.exclude/);

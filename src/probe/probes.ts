@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Code-Leafy. MIT License - see LICENSE.
 /**
- * Capability probe suite ( probes[], 20 original
- * probes + 7 fix18-scan probes + probe.decompile_quality + probe.hooks_liveness
- * + 8 Epic2 liveness probes = 37: 14 presence-tier, 23 behavioral).
+ * Capability probe suite: 37 probes (14 presence-tier, 23 behavioral);
+ * order in PROBES below.
  * Every snippet is a self-contained Luau
  * chunk for the loader "execute" job: the runner prepends PRELUDE below and
  * each body returns one serializable table { ok = boolean, detail = ... }
