@@ -6,6 +6,26 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+## [1.0.4] - 2026-12-22
+
+### Changed
+
+- Node.js 22+ is now required (Node 20 is end-of-life). `package.json`,
+  `.nvmrc`, CI, `START.bat`, and the docs agree on the same minimum.
+- Lint is warning-free: dead stores flagged by `no-useless-assignment` and
+  `prefer-const` were removed across the source.
+- Comment cleanup across TypeScript, Luau, and tests: decorative separator
+  banners, ticket labels, and change narration removed; broken research
+  citations repaired. No behavior change.
+
+### Added
+
+- Protocol parity test: `BRIDGE_PROTOCOL_VERSION` in the bridge and
+  `PROTOCOL_VERSION` in the loader can no longer drift apart silently.
+- Product version parity test across `package.json`, the MCP server
+  identity, and the shim client identity.
+- Coverage gate: `npm run test:coverage` runs the built-in Node coverage
+  with thresholds and is wired into CI.
 ## [1.0.3] - 2026-12-22
 
 ### Added
@@ -124,6 +144,7 @@ First stable release of Roblox-MCP.
   Node + a supporting executor do.
 - `npm test` builds first, then runs the suite with Node type-stripping.
 
+[1.0.4]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.4
 [1.0.3]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.3
 [1.0.2]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.2
 [1.0.1]: https://github.com/Code-Leafy/Roblox-MCP/releases/tag/v1.0.1
