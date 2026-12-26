@@ -48,7 +48,7 @@
     "test:coverage": "npm run build && node --experimental-strip-types --test --experimental-test-coverage --test-coverage-lines=70 --test-coverage-branches=70 --test-coverage-functions=65 \"test/**/*.test.ts\""
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -56,6 +56,6 @@
     "@types/node": "^22.0.0",
     "eslint": "^10.17.0",
     "typescript": "^5.5.0",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   }
 }
